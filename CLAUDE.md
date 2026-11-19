@@ -17,4 +17,6 @@ A series of 30 robotics projects, one folder each under `projects/NN-slug/`, all
 `make setup` · `make demo P=…` · `make new P=…` · `make test` · `make lint` · `make fmt`
 
 ## Environment
-The dev machine is WSL2 (RTX 4080, no display): rendering goes through EGL, and ffmpeg is the `imageio-ffmpeg` binary (v9; mediapy's reader passes `-vsync`, which v9 removed, so use `common.video.read_video`). The build guides assume macOS; translate `brew` steps accordingly.
+The dev machine is WSL2 with an RTX 4080. Rendering goes through EGL on Mesa's D3D12 driver; `common` sets `MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA`, because the default adapter is the Intel iGPU (64.5 vs 8.5 ms per 1080² frame). A WSLg display is available at `DISPLAY=:0` (agent shells don't export it) for `mujoco.viewer` windows. Project-local environments for vendor code (e.g. `projects/01-duck-brain/vendor/Open_Duck_Playground`) live in their own `.venv`, so heavy deps (jax, tensorflow) stay out of the workspace lock; resolve unpinned third-party repos with `uv sync --exclude-newer <their last commit date>`.
+
+ffmpeg is the `imageio-ffmpeg` binary (v9; mediapy's reader passes `-vsync`, which v9 removed, so use `common.video.read_video`). The build guides assume macOS; translate `brew` steps accordingly.

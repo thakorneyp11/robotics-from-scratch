@@ -17,7 +17,7 @@
 
 The demo renders the series sting (`hero.gif`) and a kit showcase (`long.mp4`): one pendulum with three dampings side by side, live energy readouts, an energy chart strip that grows in sync, and a 0.25× slow-motion replay.
 
-**Result:** the sting renders in about 8 s and the 18 s showcase in about 40 s, headless on WSL2 (EGL, no display). The hero GIF is 1.75 MB.
+**Result:** the whole demo (the sting plus the 18 s showcase) renders in 38.5 s headless on WSL2 (EGL on the RTX 4080; about 48 s before `common` stopped Mesa defaulting to the Intel iGPU). The hero GIF is 1.75 MB.
 
 **Surprise:** the "undamped" pendulum first lost 98 % of its energy in 8 s. The arm was grinding against the pivot cylinder. The pivot is welded to the world, so MuJoCo's parent/child contact filter doesn't apply to it. With `contype="0"` on the pivot, it keeps 99.8 % after 8 s (damping 0.05 keeps 65 %, damping 0.2 keeps 16 %). Also, an orbiting camera made the GIF 7.6 MB, because every pixel of the checker floor changed each frame. A fixed camera brought it to 1.75 MB.
 

@@ -1,0 +1,178 @@
+# 01 · duck-brain
+
+![hero](media/hero.gif)
+
+**Question:** what happens between a walking robot's IMU and its motors, 50 times a second? This project traces it through [Open Duck Mini v2](https://github.com/apirrone/Open_Duck_Mini), a 3D-printed open-source biped whose training code, trained policy and onboard runtime are all public.
+
+**Build:**
+1. Clone the three Open Duck repos at pinned commits.
+2. Port the sim inference loop so it runs headless, and prove the port matches the original **bit for bit**.
+3. Log every stage of every control step to `trace.parquet`.
+4. Read the robot's onboard loop next to the sim's to map each arrow to a file and line.
+5. Run 115 simulated walks to measure what each sim-vs-robot difference does.
+
+![stack map](media/stack_map.png)
+
+## Result
+
+The published policy (`BEST_WALK_ONNX_2.onnx`) walks in MuJoCo straight from the checkpoint. Its 101-number observation matches the layout read from the code:
+
+`gyro 3 · accel 3 · command 7 · q−q₀ 14 · 0.05·q̇ 14 · last 3 actions 42 · motor targets 14 · foot contacts 2 · phase [cos, sin] 2`
+
+Commanded 0.15 m/s, it walks at **0.096 m/s** (64 % of the command) and never falls.
+
+The policy is a small MLP, read from the ONNX graph: 101 → 512 → 256 → 128 → 28 with SiLU (`x·sigmoid(x)`) activations, 220,060 parameters. The observation is normalised inside the graph (a baked-in mean and std), and the 28 outputs are split in two, with `tanh` on the 14 actions. That is why every action stays in (−1, 1).
+
+**Videos** (`media/`, not committed; `make demo` writes them):
+- `long.mp4` (64 s): the traced walk with the live stack, then **0.1× slow motion**, re-simulated at 2 ms resolution. One 20 ms control step spans 5 frames, one stage per frame, and a translucent orange "ghost" shows the duck posed at its motor targets, so you can see the motors chasing them. After that come the control-rate race, the ablation race, the chart and the stack map.
+- `explainer.mp4` (59 s): one stage per chapter, each with its own overlay and live numbers:
+  1. the loop
+  2. IMU, shown as the measured acceleration arrow inside a see-through body
+  3. joint encoders, one dot per servo
+  4. foot contacts and forces, plus the gait clock dial
+  5. the 101-number observation
+  6. the network
+  7. action → target, with the target ghost
+  8. the PD motors at 0.1×, knee target vs actual at 2 ms resolution
+- `how_it_works.mp4` (261 s): the slow, deep version, meant for understanding the whole machine. Nine chapters, in slow motion (0.1–0.25×) wherever something moves:
+  1. **Anatomy:** callouts anchored at the real 3D positions of the IMU, all 14 joints (with servo bus IDs and rotation axes) and both foot soles, then a sim-vs-robot table for every input. Saved as `media/sensor_map.png`, below.
+  2. **IMU:** gyro and accelerometer, with live traces and arrows. Standing still, the accelerometer reads +9.64 m/s² on z, because gravity counts.
+  3. **Joint encoders:** all 14 angles and speeds, as the policy sees them.
+  4. **Foot contacts:** the switches. The policy only gets 1 or 0, never MuJoCo's contact force.
+  5. **The two inputs that aren't sensors:** the command and the gait clock.
+  6. **The observation:** the 101 numbers of one real step, filled slice by slice from their sources.
+  7. **The policy, layer by layer:** raw → normalised → 512 → 256 → 128 → 28 → tanh, as heatmaps. The 14 dropped spread outputs are marked, and each layer-3 unit's exact share of the left-knee action is shown.
+  8. **Actuators:** action → target → speed clip → torque = kp·(ctrl − q), for the left knee at 2 ms resolution. In 4–12 s its torque peaks at 3.01 of the ±3.23 N·m allowed.
+  9. **The whole loop,** then the live stack at real time.
+
+![sensor map](media/sensor_map.png)
+
+Every number in `how_it_works.mp4` is read from the run, the compiled model, the ONNX file or the pinned vendor sources. GPIO pins, servo IDs, baud rate, kp registers and every `file:line` are parsed out of the vendor code, so a changed pin fails the build instead of going stale. Before drawing anything, `how_it_works.py` asserts four things:
+- The network, re-implemented in numpy from the ONNX initializers, matches onnxruntime on all 800 traced observations (max |diff| 4.17e-07).
+- Every observation slice equals its source: the sensors, the previous three actions, the previous targets and the clock.
+- MuJoCo's `actuator_force` equals clip(kp·(ctrl − q), ±3.23 N·m).
+- The 128 layer-3 shares plus the bias add up to the knee's pre-activation.
+
+![chart](media/chart.png)
+
+| Experiment (5 seeds each, 16 s, 0.15 m/s command) | Speed | vs baseline | Falls |
+|---|---|---|---|
+| Baseline: vendor sim settings, 50 Hz | 0.0959 m/s | | 0/5 |
+| **41.7 Hz control, phase clock ticks once per step** (as both loops are written) | 0.0562 | −41 % | 0/5 |
+| 41.7 Hz control, phase clock kept in real time | 0.0918 | −4 % | 0/5 |
+| 31.2 Hz control, phase clock per step | 0.0196 | −80 % | 0/5 |
+| Accelerometer x offset 0 instead of +1.3 (what the training and robot code add) | 0.1101 | **+15 %** | 0/5 |
+| Robot phase order (build obs, then advance the clock) | 0.0959 | 0 % | 0/5 |
+| No speed clip (the robot has it commented out) | 0.0943 | −2 % | 0/5 |
+| All three robot settings together | 0.1074 | +12 % | 0/5 |
+| **Last three actions zeroed in the observation** | 0.0147 | **−85 %** | 0/5 |
+
+All 115 runs stayed upright: the base never dropped below 0.152 m (0.154 m standing), and the up-vector test never fired. The seeds add ±0.05 m/s of base velocity at reset, which moves speed by at most 0.0013 m/s. The vendor's own `MjInfer` walks at 0.0962 m/s under MuJoCo 4.0.1 and 0.0981 m/s under MuJoCo 3.3.4, so effects within about 2 % (phase order, speed clip) are within the version spread.
+
+## Watching it learn
+
+![training](media/training.gif)
+
+I retrained the policy from scratch with the vendor's own training code, unchanged: `joystick.Joystick` with the imitation reward, `randomize.domain_randomize`, and Brax PPO with the vendor runner's hyperparameters. The only change is the schedule: 1,000 PPO iterations of 163,840 simulated control steps each (164 M in total), with a checkpoint every 100. It took **21.6 minutes on the RTX 4080**. Every exported checkpoint matches its JAX policy to within 0.0024 on fixed probe inputs.
+
+Each checkpoint then gets two tests in `DuckSim`, with the observation built as in training (accelerometer +0):
+- **Walk test:** 0.15 m/s forward, 12 s, 5 starts.
+- **Shove test:** 0.3–1.0 m/s added to the base velocity at 4 s and 8 s, from 8 directions, the same kind of push training uses.
+
+| Iteration | Training reward | Training episode (of 1,000 steps) | Walk test | Speed (m/s) | Falls at a 0.6 m/s shove |
+|---|---|---|---|---|---|
+| 0 | 14.8 | 55 | falls forward (3/5) | 0.000 | 5/8 |
+| 100 | 208.3 | 510 | stands, never steps | −0.001 | 4/8 |
+| 200 | 204.2 | 466 | stands, never steps | 0.000 | 5/8 |
+| 400 | 274.8 | 600 | walks, drifts off course | 0.116 | 2/8 |
+| 600 | 252.0 | 538 | walks, drifts off course | 0.116 | 7/8 |
+| 800 | 284.3 | 608 | walks, drifts off course | 0.105 | 3/8 |
+| 1000 | 272.4 | 585 | walks, drifts off course | 0.112 | 5/8 |
+| published `BEST_WALK_ONNX_2` | n/a | n/a | walks | 0.110 | 3/8 |
+
+What the numbers show:
+- **It learns to stand before it learns to walk.** By iteration 100 the reward has jumped from 15 to 208 without a single step. The +20 per-step "alive" reward pays for not falling, and standing still is the cheapest way to collect it (alive is 9,328 of the iteration-200 episode's per-term totals). Stepping appears between iterations 300 and 400.
+- **After that, the walk test is solved and drift is what fails.** From iteration 400 on, every checkpoint walks at 0.105–0.116 m/s (18 strides in 11 s). Most end up 0.3–0.5 m off to the side or turned 15–48°: the command asks for vy = 0 and yaw = 0, and the policy only roughly holds them. Iterations 700 and 900 stay on course.
+- **Shoves are what keep the training score from improving.** No checkpoint falls at 0.3 m/s, every one falls at 1.0 m/s (the published policy too), and at 0.6 m/s it's a coin flip that doesn't improve with training. Training shoves are uniform in 0.1–1.0 m/s every 5–10 s, so most 20 s episodes include one that topples the duck. That is why the training episode length plateaus near 600/1,000 and the reward plateaus with it.
+- **Only the foot soles have collision geometry** (2 of the model's 46 robot geoms). A fallen duck would sink through the floor, which training never sees, because it ends the episode as soon as the trunk tips past horizontal. The video freezes there too.
+
+`training.mp4` (71 s) shows:
+- every checkpoint side by side on the walk test, then on the 0.6 m/s shove test
+- one close-up per checkpoint: its training score, where that score comes from, our test results, how it fails, and falls replayed at 0.25×
+- the chart
+
+```bash
+vendor/Open_Duck_Playground/.venv/bin/python train_progress.py   # ~22 min on an RTX 4080 -> data/training/
+uv run python training_eval.py                                    # walk + shove tests -> data/training_*.parquet
+uv run python training_video.py                                   # media/training.{mp4,gif}, training_chart.png
+```
+
+![training chart](media/training_chart.png)
+
+## Sim vs real: the diff table
+
+Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Real means `Open_Duck_Mini_Runtime/` at `376de65`, where `scripts/v2_rl_walk_mujoco.py` (class `RLWalk`) is the loop that runs on the duck's Raspberry Pi. The Microduck column is from `pollen-robotics/microduck_rl` at `0daab16`, `tasks/microduck_velocity_env_cfg.py`, which is Pollen Robotics' commercial successor; "not checked" means I didn't verify it there.
+
+| Stage | Sim | Real | Why it differs | Microduck (`microduck_rl`) |
+|---|---|---|---|---|
+| IMU source | MuJoCo `gyro` + `accelerometer` sensors, read at the control instant (`mujoco_infer_base.py:239,242`) | BNO055 over I2C in NDOF mode with an axis remap. A thread samples at the control rate; the loop takes the latest queued sample (`raw_imu.py:123,150`) | The real IMU has its own clock, mounting and fusion mode. Sim has none of that. | The actor sees angular velocity + **projected gravity**, not the raw accelerometer (`USE_PROJECTED_GRAVITY = True`). IMU mounting error randomised up to 6°; 0–1 step delay. |
+| Accelerometer offset | `accel[0] += 1.3` (`mujoco_infer.py:74`). The training env writes `accelerometer.at[0].set(...)` and discards the result, so its code adds +0 (`joystick.py:502`) | `accelero[0] -= x_offset`, with `x_offset = 0` in code because `tare_x()` is commented out (`raw_imu.py:139`). Any physical sensor bias is not modelled. | Only the inference script adds the offset. Measured: removing it makes the sim walk **15 % faster** with less drift. | n/a (no raw accelerometer in the actor) |
+| Joint velocity | `qvel`, exact (`mujoco_infer.py:77`) | Servo-reported velocity over the serial bus, rounded to 0.001 (`rustypot_position_hwi.py:148`) | Sim gives true velocity for free; the robot has to read it from the servo. Training adds ±2.5 rad/s of uniform noise to cover the gap. | Noise ±0.25 rad/s, fixed 1-step delay |
+| Joint position | `qpos` of the 14 actuated joints | Servo position minus a per-joint calibration offset, rounded to 0.001 (`rustypot_position_hwi.py:146`) | Calibration error exists only on the robot. Training adds 0.03–0.08 rad of noise. | Per-joint encoder bias ±0.015 rad, noise ±0.001 |
+| Foot contacts | Any MuJoCo contact between a foot body and the floor body (`mujoco_infer_base.py:259`) | Two GPIO switches with pull-ups, pins D22 and D27 (`feet_contacts.py:18`) | Sim reports exact contact; a switch is a binary threshold with its own bounce. | not checked |
+| Phase clock | Advance `imitation_i`, then build obs (`mujoco_infer.py:176`) | Build obs, then advance, plus a `phase_frequency_factor_offset` from `duck_config.json` (`v2_rl_walk_mujoco.py:257`) | Order differs by one tick. Measured: no effect on speed. | no phase term in this file (the mjlab base template wasn't checked) |
+| Action → target | `q₀ + 0.25·action`, q₀ = keyframe `home` (`mujoco_infer.py:212`) | `init_pos + 0.25·action` (`v2_rl_walk_mujoco.py:290`); `init_pos` equals `home` exactly | Same. | not checked |
+| Filtering | Clip to ±5.24 rad/s × 20 ms; low-pass commented out (`mujoco_infer.py:217`) | Clip commented out. Optional low-pass on *targets* (only with `--cutoff_frequency`), after 1 s. Head targets += gamepad (`v2_rl_walk_mujoco.py:301,310`) | The robot smooths at the servo instead. The clip binds on only 0.8 % of joint-steps in the trace. Measured: removing it has no effect beyond the version spread. | not checked |
+| Loop timing | 10 × `mj_step(2 ms)` per control step, exactly 50 Hz in sim time (`mujoco_infer_base.py:15-16`) | `sleep(1/50 − took)`; prints a warning when a step overruns (`v2_rl_walk_mujoco.py:325-328`) | The robot can be late; sim never is. Training adds a 0–2 step random action delay. | Trained at 50 Hz (README) |
+| Servo control | `<position>` actuator, kp 13.37, torque ≤ 3.23 N·m, damping 0.56, armature 0.027 (`xmls/open_duck_mini_v2.xml:49`) | Feetech STS3215's own PD: register kp 30 (head 8), kd 0 (`v2_rl_walk_mujoco.py:179`) | Different units: sim kp is N·m/rad, the servo's is a register value. The MuJoCo knee lags its target by **80 ms** (4 control steps). | BAM actuator model; joint friction and armature randomised ±10 %; kp randomisation present but switched off |
+| Randomisation | Training: gyro ±0.1, accel ±0.05, joint pos/vel noise, pushes, 0–2 step action delay. Its 0–2 step IMU delay is applied to gravity, which **is not in the actor's observation** (`joystick.py:522`) | n/a | The IMU delay never reaches the policy as written. | CoM ±3 mm (curriculum to ±8 mm), mass/inertia ±5 %, foot friction 0.7–1.3, pushes ±0.3 m/s, encoder bias, IMU tilt; backlash model variants (`config_mjcf_walk_backlash.json`); PPO via rsl_rl on mjlab 1.3.0 |
+
+## Surprise
+
+- **The official sim script doesn't match the training code.** `mujoco_infer.py` adds 1.3 m/s² to the accelerometer's x axis. The training env tries the same with JAX's `.at[0].set(...)` but never assigns the result, so as written it adds nothing, and the robot code adds nothing either.
+  - `joystick.py` last changed on 2025-03-24, nine days before `BEST_WALK_ONNX_2.onnx` was uploaded (2025-04-02). The checkpoint was most likely trained with this code, but the repo doesn't record that.
+  - Taking the offset out makes the simulated duck walk **15 % faster** (0.110 vs 0.096 m/s) and drift less sideways (0.12 vs 0.19 m over 15 s).
+- **The sim code no longer installs as written.** `Open_Duck_Playground` ships without a lockfile and pins `playground>=0.0.3`. Today that resolves to MuJoCo Playground 1.0.1, which no longer has `mujoco_playground._src.mjx_env` or `ml_collections`, so `mujoco_infer.py` dies at import. Resolving dependencies as of the repo's last commit fixed it:
+  ```bash
+  uv sync --exclude-newer 2025-08-06T00:00:00Z
+  ```
+  That gives playground 0.0.5, MuJoCo 3.3.4 and jax 0.7.0. The script then ran unmodified in a window under WSLg: 1,393 control steps of 101-D observations, standing upright.
+- **MuJoCo 3.3.4 and 4.0.1 differ from the first 20 ms.** The difference shows before the policy acts: the accelerometer z reads 12.8 vs 8.8 m/s² at step 0. Both settle into the same stance (difference 6e-5 after 28 s) and walk within 2 % of each other.
+
+## Expert check
+
+1. **Why offsets around a default pose, not absolute angles?** Action 0 means "stand in `home`", so a fresh network starts upright and only has to learn corrections. In the trace, |action| ≤ 0.955, so every target stays within 0.24 rad of a known-safe pose. The servos still need absolute targets, which `q₀ + 0.25·a` provides.
+2. **Why feed the last three actions back in?** The joints lag their commands: the knee follows its target 80 ms late, at 0.83 of the amplitude. The policy can't tell what is still in flight unless it sees what it sent. Zeroing that history cut speed by 85 %, and the left foot never left the ground for 80 ms or more: the duck shuffled instead of stepping.
+3. **What is phase `[cos, sin]` for, and why not a raw counter?** It is the gait's metronome: the policy steps in time with it. In 21 of the 22 configurations where the duck steps, measured stride frequency is within 5 % of the clock's (1.538 vs 1.543 Hz at 41.7 Hz). The exception is 31 Hz with the per-step clock: the clock says 1.16 Hz and the stride falls apart to 0.52 Hz. On a circle, step 26 sits next to step 0. A raw counter would jump from 26 to 0, and a lone sine takes each value twice per cycle.
+4. **What breaks first at 40 Hz?** Not balance: none of the 85 control-rate runs fell between 31 and 62 Hz. MuJoCo at 2 ms can't do exactly 40 Hz, so I used 41.7 and 38.5 Hz. What breaks is the gait clock. Both loops advance the phase once per control step, so at 41.7 Hz the clock runs 17 % slow, stride drops from 1.84 to 1.54 Hz, steps shorten from 5.2 to 3.7 cm, and speed falls 41 %. Advancing it by `50/41.7` per step brings speed back to within 4 %. At 31 Hz the per-step clock breaks the gait outright (−80 %), while the corrected clock still walks at 0.093 m/s.
+
+**Timing on this PC** (wall-clock, not robot timing): one control step takes 45–47 µs (median, two runs) from sense to ctrl, against a 20 ms budget. The ONNX forward pass is 21–23 µs, and 10 physics steps 110–112 µs.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `fetch_vendor.py` | Clones the three repos into `vendor/` at pinned SHAs (idempotent; `vendor/` is gitignored) |
+| `duck.py` | `DuckSim`, a headless port of `MjInfer` with experiment knobs, plus a per-stage record of every control step |
+| `check_parity.py` | Gate: the port equals the vendor's `MjInfer.run()` bit for bit, and the themed scene has identical physics. `demo.py` runs it first. |
+| `trace.py` | One 16 s walk → `data/trace.parquet` (800 rows × 236 columns). `--view` opens a live viewer paced to real time (needs a display, e.g. `DISPLAY=:0` on WSLg); same trajectory, but `us_physics` then includes the sleeps. |
+| `experiments.py` | The 115-run sweep → `data/experiments.parquet` |
+| `vendor_walk.py` | Drives the vendor's own `MjInfer` headless. Run it in either environment to compare MuJoCo versions. |
+| `stack_map.py` | `media/stack_map.png` |
+| `train_progress.py` | Retrains with the vendor code in the vendor env, a checkpoint every 100 PPO iterations |
+| `training_eval.py` / `training_video.py` | Walk + shove tests per checkpoint; `training.mp4`, `training.gif`, `training_chart.png` |
+| `report.py` | Prints every number quoted in this README from the parquet files |
+| `viz.py` | The traced walk replayed at every 2 ms physics step, plus duck renders with overlays (IMU arrow, joint dots, contacts, target ghost, x-ray) and a 3D-to-pixel projection for callouts. Visual only: frames are re-rendered from recorded state. |
+| `explainer.py` | `media/explainer.mp4`, the step-by-step chapters |
+| `how_it_works.py` | `media/how_it_works.mp4` and `media/sensor_map.png`: the slow walkthrough, from sensors to policy layers to actuators. It includes a numpy re-implementation of the policy, checked against onnxruntime. `uv run python how_it_works.py policy` renders a single chapter to check it. |
+| `demo.py` | All of the above, then `hero.gif` (duck walking toward the camera), `long.mp4`, `explainer.mp4`, `how_it_works.mp4` and `chart.png` |
+
+```bash
+make demo P=01-duck-brain        # ~7 min; first run also clones the vendor repos (~260 MB)
+
+# the guide's Step 2, literally (own env, resolved as of the repo's last commit):
+cd projects/01-duck-brain/vendor/Open_Duck_Playground
+uv sync --python 3.12 --exclude-newer 2025-08-06T00:00:00Z   # ~5 min (jax, tensorflow)
+# first import of mujoco_playground clones mujoco_menagerie: another ~5 min, once
+DISPLAY=:0 uv run --no-sync playground/open_duck_mini_v2/mujoco_infer.py -o ../Open_Duck_Mini/BEST_WALK_ONNX_2.onnx
+```
