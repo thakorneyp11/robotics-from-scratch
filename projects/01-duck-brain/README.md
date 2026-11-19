@@ -29,13 +29,13 @@ Commanded 0.15 m/s, it walks at **0.096 m/s** (64 % of the command) and never fa
 | **41.7 Hz control, phase clock ticks once per step** (as both loops are written) | 0.0562 | −41 % | 0/5 |
 | 41.7 Hz control, phase clock kept in real time | 0.0918 | −4 % | 0/5 |
 | 31.2 Hz control, phase clock per step | 0.0196 | −80 % | 0/5 |
-| Accelerometer x offset 0 instead of +1.3 (training and robot use 0) | 0.1101 | **+15 %** | 0/5 |
+| Accelerometer x offset 0 instead of +1.3 (what the training and robot code add) | 0.1101 | **+15 %** | 0/5 |
 | Robot phase order (build obs, then advance the clock) | 0.0959 | 0 % | 0/5 |
 | No speed clip (the robot has it commented out) | 0.0943 | −2 % | 0/5 |
 | All three robot settings together | 0.1074 | +12 % | 0/5 |
 | **Last three actions zeroed in the observation** | 0.0147 | **−85 %** | 0/5 |
 
-All 115 runs stayed upright. The seeds add ±0.05 m/s of base velocity at reset, which moves speed by at most 0.0013 m/s. The vendor's own `MjInfer` walks at 0.0962 m/s under MuJoCo 4.0.1 and 0.0981 m/s under MuJoCo 3.3.4, so effects within about 2 % (phase order, speed clip) are within the version spread.
+All 115 runs stayed upright: the base never dropped below 0.152 m (0.154 m standing), and the up-vector test never fired. The seeds add ±0.05 m/s of base velocity at reset, which moves speed by at most 0.0013 m/s. The vendor's own `MjInfer` walks at 0.0962 m/s under MuJoCo 4.0.1 and 0.0981 m/s under MuJoCo 3.3.4, so effects within about 2 % (phase order, speed clip) are within the version spread.
 
 ## Sim vs real: the diff table
 
@@ -44,7 +44,7 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 | Stage | Sim | Real | Why it differs | Microduck (`microduck_rl`) |
 |---|---|---|---|---|
 | IMU source | MuJoCo `gyro` + `accelerometer` sensors, read at the control instant (`mujoco_infer_base.py:239,242`) | BNO055 over I2C in NDOF mode with an axis remap. A thread samples at the control rate; the loop takes the latest queued sample (`raw_imu.py:123,150`) | The real IMU has its own clock, mounting and fusion mode. Sim has none of that. | The actor sees angular velocity + **projected gravity**, not the raw accelerometer (`USE_PROJECTED_GRAVITY = True`). IMU mounting error randomised up to 6°; 0–1 step delay. |
-| Accelerometer offset | `accel[0] += 1.3` (`mujoco_infer.py:74`). Training writes `accelerometer.at[0].set(...)` and discards the result, so it trains with +0 (`joystick.py:502`) | `accelero[0] -= x_offset`, with `x_offset = 0` because `tare_x()` is commented out (`raw_imu.py:139`) | Looks like a leftover experiment in the inference script. Measured: removing it makes the sim walk **15 % faster** with less drift. | n/a (no raw accelerometer in the actor) |
+| Accelerometer offset | `accel[0] += 1.3` (`mujoco_infer.py:74`). The training env writes `accelerometer.at[0].set(...)` and discards the result, so its code adds +0 (`joystick.py:502`) | `accelero[0] -= x_offset`, with `x_offset = 0` in code because `tare_x()` is commented out (`raw_imu.py:139`). Any physical sensor bias is not modelled. | Only the inference script adds the offset. Measured: removing it makes the sim walk **15 % faster** with less drift. | n/a (no raw accelerometer in the actor) |
 | Joint velocity | `qvel`, exact (`mujoco_infer.py:77`) | Servo-reported velocity over the serial bus, rounded to 0.001 (`rustypot_position_hwi.py:148`) | Sim gives true velocity for free; the robot has to read it from the servo. Training adds ±2.5 rad/s of uniform noise to cover the gap. | Noise ±0.25 rad/s, fixed 1-step delay |
 | Joint position | `qpos` of the 14 actuated joints | Servo position minus a per-joint calibration offset, rounded to 0.001 (`rustypot_position_hwi.py:146`) | Calibration error exists only on the robot. Training adds 0.03–0.08 rad of noise. | Per-joint encoder bias ±0.015 rad, noise ±0.001 |
 | Foot contacts | Any MuJoCo contact between a foot body and the floor body (`mujoco_infer_base.py:259`) | Two GPIO switches with pull-ups, pins D22 and D27 (`feet_contacts.py:18`) | Sim reports exact contact; a switch is a binary threshold with its own bounce. | not checked |
@@ -57,7 +57,9 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 
 ## Surprise
 
-- **The official sim script doesn't match its own training.** `mujoco_infer.py` adds 1.3 m/s² to the accelerometer's x axis. Training tries the same with JAX's `.at[0].set(...)` but never assigns the result, so the policy was trained with +0, and the robot uses +0 too. Taking the offset out makes the simulated duck walk **15 % faster** (0.110 vs 0.096 m/s) and drift less sideways (0.12 vs 0.19 m over 15 s).
+- **The official sim script doesn't match the training code.** `mujoco_infer.py` adds 1.3 m/s² to the accelerometer's x axis. The training env tries the same with JAX's `.at[0].set(...)` but never assigns the result, so as written it adds nothing, and the robot code adds nothing either.
+  - `joystick.py` last changed on 2025-03-24, nine days before `BEST_WALK_ONNX_2.onnx` was uploaded (2025-04-02). The checkpoint was most likely trained with this code, but the repo doesn't record that.
+  - Taking the offset out makes the simulated duck walk **15 % faster** (0.110 vs 0.096 m/s) and drift less sideways (0.12 vs 0.19 m over 15 s).
 - **The sim code no longer installs as written.** `Open_Duck_Playground` ships without a lockfile and pins `playground>=0.0.3`. Today that resolves to MuJoCo Playground 1.0.1, which no longer has `mujoco_playground._src.mjx_env` or `ml_collections`, so `mujoco_infer.py` dies at import. Resolving dependencies as of the repo's last commit fixed it:
   ```bash
   uv sync --exclude-newer 2025-08-06T00:00:00Z
@@ -81,7 +83,7 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 | `fetch_vendor.py` | Clones the three repos into `vendor/` at pinned SHAs (idempotent; `vendor/` is gitignored) |
 | `duck.py` | `DuckSim`, a headless port of `MjInfer` with experiment knobs, plus a per-stage record of every control step |
 | `check_parity.py` | Gate: the port equals the vendor's `MjInfer.run()` bit for bit, and the themed scene has identical physics. `demo.py` runs it first. |
-| `trace.py` | One 16 s walk → `data/trace.parquet` (800 rows × 236 columns). `--view` opens a live viewer (needs a display, e.g. `DISPLAY=:0` on WSLg). |
+| `trace.py` | One 16 s walk → `data/trace.parquet` (800 rows × 236 columns). `--view` opens a live viewer paced to real time (needs a display, e.g. `DISPLAY=:0` on WSLg); same trajectory, but `us_physics` then includes the sleeps. |
 | `experiments.py` | The 115-run sweep → `data/experiments.parquet` |
 | `vendor_walk.py` | Drives the vendor's own `MjInfer` headless. Run it in either environment to compare MuJoCo versions. |
 | `stack_map.py` | `media/stack_map.png` |
@@ -93,6 +95,7 @@ make demo P=01-duck-brain        # ~2 min; first run also clones the vendor repo
 
 # the guide's Step 2, literally (own env, resolved as of the repo's last commit):
 cd projects/01-duck-brain/vendor/Open_Duck_Playground
-uv sync --python 3.12 --exclude-newer 2025-08-06T00:00:00Z
+uv sync --python 3.12 --exclude-newer 2025-08-06T00:00:00Z   # ~5 min (jax, tensorflow)
+# first import of mujoco_playground clones mujoco_menagerie: another ~5 min, once
 DISPLAY=:0 uv run --no-sync playground/open_duck_mini_v2/mujoco_infer.py -o ../Open_Duck_Mini/BEST_WALK_ONNX_2.onnx
 ```

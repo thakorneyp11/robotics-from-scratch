@@ -1,7 +1,8 @@
 """Trace one walk through the whole stack, one row per 20 ms control step.
 
 uv run python trace.py            -> data/trace.parquet
-uv run python trace.py --view     also open a live viewer (needs a display, e.g. DISPLAY=:0)
+uv run python trace.py --view     also open a live viewer (needs a display, e.g. DISPLAY=:0);
+                                  paced to real time, so us_physics then includes the sleeps
 
 Per step: raw sensors (gyro, accelerometer, joint pos/vel, foot contacts) -> the 101-D
 observation (obs_000..obs_100, named slices in duck.OBS_SLICES) -> raw policy output

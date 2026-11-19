@@ -18,12 +18,13 @@ import time
 import mujoco
 import mujoco.viewer
 import numpy as np
-from fetch_vendor import ONNX, PLAYGROUND, POLY_PKL, SCENE_XML
+from fetch_vendor import ONNX, PLAYGROUND, POLY_PKL, SCENE_XML, fetch
 
 SECONDS = 12.0
 
 
 def main() -> None:
+    fetch(verbose=True)
     if importlib.util.find_spec("ml_collections") is None:  # our env: stub jax-only modules
         import check_parity
 

@@ -285,9 +285,9 @@ def main() -> None:
     diag = stack_frames(df, steps)
     walk = [np.concatenate([a, b], axis=1) for a, b in zip(duck, diag, strict=True)]
 
-    hero_lo = round(3.0 * FPS)  # 12 gait cycles of 0.54 s: the loop seam lands in step
+    hero_lo = round(3.0 * FPS)  # 12 gait cycles of 0.54 s
     hero_hi = hero_lo + round(12 * 0.54 * FPS)
-    video.write_gif(MEDIA / "hero.gif", video.loop_crossfade(walk[hero_lo:hero_hi], 10),
+    video.write_gif(MEDIA / "hero.gif", video.fade(walk[hero_lo:hero_hi], n_in=5, n_out=5),
                     fps=FPS, gif_fps=20, width=840)  # fmt: skip
 
     print("rendering races ...", flush=True)

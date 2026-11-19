@@ -24,7 +24,7 @@ import mujoco
 import mujoco.viewer
 import numpy as np
 from duck import Config, DuckSim, const_command, load_model
-from fetch_vendor import DUCK_V2, ONNX, PLAYGROUND, POLY_PKL, SCENE_XML
+from fetch_vendor import DUCK_V2, ONNX, PLAYGROUND, POLY_PKL, SCENE_XML, fetch
 
 N_PHYSICS = 3000  # 6 s, 300 control steps
 VX = 0.15
@@ -102,6 +102,7 @@ def run_port(themed: bool) -> tuple[np.ndarray, np.ndarray]:
 
 
 def main() -> None:
+    fetch(verbose=True)  # vendor/ is gitignored: clone it on a fresh checkout
     v_obs, v_q = run_vendor()
     p_obs, p_q = run_port(themed=False)
     t_obs, t_q = run_port(themed=True)
