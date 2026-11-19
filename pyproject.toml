@@ -1,0 +1,52 @@
+[project]
+name = "rfs-common"
+version = "0.1.0"
+description = "Shared demo kit for robotics-from-scratch: MuJoCo rendering, video, theme, compositing, cards."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mujoco>=3.3",
+    "mediapy>=1.2",
+    "numpy>=2.0",
+    "matplotlib>=3.9",
+    "pillow>=11.0",
+    "imageio-ffmpeg>=0.6",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["common"]
+
+# One workspace member per project folder. Each project lists its own extra
+# dependencies in projects/NN-name/pyproject.toml; `uv run` from inside the
+# folder syncs exactly that project's dependencies into the shared .venv.
+[tool.uv.workspace]
+members = ["projects/*"]
+exclude = ["projects/_template"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["projects/*/vendor"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+# `common` must be imported before `mujoco`: mujoco picks its GL backend from
+# MUJOCO_GL at import time, and common/__init__.py sets MUJOCO_GL=egl when headless.
+# A dedicated section placed before third-party keeps the sorter from reordering it.
+[tool.ruff.lint.isort]
+known-first-party = ["conftest"]
+section-order = ["future", "standard-library", "rfs-setup", "third-party", "first-party", "local-folder"]
+
+[tool.ruff.lint.isort.sections]
+rfs-setup = ["common"]

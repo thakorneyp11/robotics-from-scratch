@@ -1,0 +1,13 @@
+[project]
+name = "rfs-__NN__-__SLUG__"
+version = "0.1.0"
+description = "__NN__ · __SLUG__"
+requires-python = ">=3.12,<3.13"
+# Add this project's own dependencies here (e.g. "onnxruntime", "pandas").
+dependencies = ["rfs-common"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+rfs-common = { workspace = true }

@@ -1,0 +1,21 @@
+# private planning docs
+_docs*/
+
+# python / tooling
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# render check output
+/check.png
+
+# per-project: third-party clones, heavy or regenerable outputs
+projects/*/vendor/
+projects/*/media/*.mp4
+projects/*/data/
+*.parquet
+
+# hero.gif and chart.png ARE committed: project READMEs embed them.
