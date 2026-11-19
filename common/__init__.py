@@ -5,6 +5,8 @@ Importing ``common`` first does two pieces of environment setup:
 * On a headless Linux box (no ``DISPLAY`` / ``WAYLAND_DISPLAY``), MuJoCo is told to
   render through EGL, so offscreen rendering works on WSL and servers. An explicit
   ``MUJOCO_GL`` in the environment always wins.
+* On WSL, Mesa's D3D12 driver is pointed at the NVIDIA adapter instead of whichever GPU
+  it enumerates first (usually the integrated one).
 * mediapy is pointed at the ffmpeg binary bundled with ``imageio-ffmpeg``, so no
   system ffmpeg install is needed.
 
@@ -29,6 +31,21 @@ if (
             stacklevel=2,
         )
     os.environ["MUJOCO_GL"] = "egl"
+
+
+def _is_wsl() -> bool:
+    try:
+        with open("/proc/version") as f:
+            return "microsoft" in f.read().lower()
+    except OSError:
+        return False
+
+
+if _is_wsl():
+    # WSLg's Mesa D3D12 driver picks the first adapter, often the integrated GPU. On the
+    # dev box (Intel UHD 770 + RTX 4080) a 1080x1080 themed frame takes 64.5 ms on the
+    # iGPU vs 8.5 ms on the NVIDIA card. An explicit setting wins.
+    os.environ.setdefault("MESA_D3D12_DEFAULT_ADAPTER_NAME", "NVIDIA")
 
 import imageio_ffmpeg  # noqa: E402
 import mediapy  # noqa: E402

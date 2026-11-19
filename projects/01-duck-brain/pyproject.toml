@@ -1,0 +1,18 @@
+[project]
+name = "rfs-01-duck-brain"
+version = "0.1.0"
+description = "01 · duck-brain"
+requires-python = ">=3.12,<3.13"
+# onnxruntime runs the policy; pandas + pyarrow write data/*.parquet.
+dependencies = [
+    "onnxruntime>=1.32.0",
+    "pandas>=3.1.1",
+    "pyarrow>=26.0.1",
+    "rfs-common",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+rfs-common = { workspace = true }

@@ -9,6 +9,7 @@
 | # | Project | Question | Demo |
 |---|---|---|---|
 | 00 | [demo-kit](projects/00-demo-kit) | Can 30 demos share one look and render in minutes? | [GIF](projects/00-demo-kit/media/hero.gif) |
+| 01 | [duck-brain](projects/01-duck-brain) | What happens between a walking robot's IMU and its motors, 50 times a second? | [GIF](projects/01-duck-brain/media/hero.gif) · [stack map](projects/01-duck-brain/media/stack_map.png) |
 
 ## Layout
 
