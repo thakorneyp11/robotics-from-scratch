@@ -34,6 +34,24 @@ The policy is a small MLP, read from the ONNX graph: 101 → 512 → 256 → 128
   6. the network
   7. action → target, with the target ghost
   8. the PD motors at 0.1×, knee target vs actual at 2 ms resolution
+- `how_it_works.mp4` (261 s): the slow, deep version, meant for understanding the whole machine. Nine chapters, in slow motion (0.1–0.25×) wherever something moves:
+  1. **Anatomy:** callouts anchored at the real 3D positions of the IMU, all 14 joints (with servo bus IDs and rotation axes) and both foot soles, then a sim-vs-robot table for every input. Saved as `media/sensor_map.png`, below.
+  2. **IMU:** gyro and accelerometer, with live traces and arrows. Standing still, the accelerometer reads +9.64 m/s² on z, because gravity counts.
+  3. **Joint encoders:** all 14 angles and speeds, as the policy sees them.
+  4. **Foot contacts:** the switches. The policy only gets 1 or 0, never MuJoCo's contact force.
+  5. **The two inputs that aren't sensors:** the command and the gait clock.
+  6. **The observation:** the 101 numbers of one real step, filled slice by slice from their sources.
+  7. **The policy, layer by layer:** raw → normalised → 512 → 256 → 128 → 28 → tanh, as heatmaps. The 14 dropped spread outputs are marked, and each layer-3 unit's exact share of the left-knee action is shown.
+  8. **Actuators:** action → target → speed clip → torque = kp·(ctrl − q), for the left knee at 2 ms resolution. In 4–12 s its torque peaks at 3.01 of the ±3.23 N·m allowed.
+  9. **The whole loop,** then the live stack at real time.
+
+![sensor map](media/sensor_map.png)
+
+Every number in `how_it_works.mp4` is read from the run, the compiled model, the ONNX file or the pinned vendor sources. GPIO pins, servo IDs, baud rate, kp registers and every `file:line` are parsed out of the vendor code, so a changed pin fails the build instead of going stale. Before drawing anything, `how_it_works.py` asserts four things:
+- The network, re-implemented in numpy from the ONNX initializers, matches onnxruntime on all 800 traced observations (max |diff| 4.17e-07).
+- Every observation slice equals its source: the sensors, the previous three actions, the previous targets and the clock.
+- MuJoCo's `actuator_force` equals clip(kp·(ctrl − q), ±3.23 N·m).
+- The 128 layer-3 shares plus the bias add up to the knee's pre-activation.
 
 ![chart](media/chart.png)
 
@@ -144,12 +162,13 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 | `train_progress.py` | Retrains with the vendor code in the vendor env, a checkpoint every 100 PPO iterations |
 | `training_eval.py` / `training_video.py` | Walk + shove tests per checkpoint; `training.mp4`, `training.gif`, `training_chart.png` |
 | `report.py` | Prints every number quoted in this README from the parquet files |
-| `viz.py` | The traced walk replayed at every 2 ms physics step, plus duck renders with overlays (IMU arrow, joint dots, contacts, target ghost, x-ray). Visual only: frames are re-rendered from recorded state. |
+| `viz.py` | The traced walk replayed at every 2 ms physics step, plus duck renders with overlays (IMU arrow, joint dots, contacts, target ghost, x-ray) and a 3D-to-pixel projection for callouts. Visual only: frames are re-rendered from recorded state. |
 | `explainer.py` | `media/explainer.mp4`, the step-by-step chapters |
-| `demo.py` | All of the above, then `hero.gif` (duck walking toward the camera), `long.mp4`, `explainer.mp4` and `chart.png` |
+| `how_it_works.py` | `media/how_it_works.mp4` and `media/sensor_map.png`: the slow walkthrough, from sensors to policy layers to actuators. It includes a numpy re-implementation of the policy, checked against onnxruntime. `uv run python how_it_works.py policy` renders a single chapter to check it. |
+| `demo.py` | All of the above, then `hero.gif` (duck walking toward the camera), `long.mp4`, `explainer.mp4`, `how_it_works.mp4` and `chart.png` |
 
 ```bash
-make demo P=01-duck-brain        # ~4 min; first run also clones the vendor repos (~260 MB)
+make demo P=01-duck-brain        # ~7 min; first run also clones the vendor repos (~260 MB)
 
 # the guide's Step 2, literally (own env, resolved as of the repo's last commit):
 cd projects/01-duck-brain/vendor/Open_Duck_Playground

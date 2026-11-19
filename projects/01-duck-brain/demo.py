@@ -6,6 +6,10 @@ Writes into media/:
                   results, the stack map, end card
   chart.png       control rate vs speed, sim-vs-robot settings, one joint's chain
   stack_map.png   (from stack_map.py)
+  explainer.mp4   one control step, one stage per chapter (explainer.py)
+  how_it_works.mp4, sensor_map.png
+                  the slow, deep version: every sensor, the network layer by layer, the
+                  actuators (how_it_works.py)
 
 Run:  make demo P=01-duck-brain   (clones the pinned vendor repos on first run)
 """
@@ -18,6 +22,7 @@ from common import cards, compose, paths, render, theme, video
 import check_parity
 import experiments
 import explainer
+import how_it_works
 import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
@@ -371,7 +376,11 @@ def main() -> None:
     lag, amp = report.knee_lag(df)
     finale = walk[round(10 * FPS) : round(14 * FPS)]  # the full live stack, real time
     n = explainer.make(run, MEDIA / "explainer.mp4", lag * 20, amp, stack_clip=finale)
-    print(f"explainer.mp4: {n / FPS:.1f} s\n")
+    print(f"explainer.mp4: {n / FPS:.1f} s", flush=True)
+    print("rendering how it works ...", flush=True)
+    how_it_works.make(run, MEDIA / "how_it_works.mp4", stack_clip=finale,
+                      poster=MEDIA / "sensor_map.png")  # fmt: skip
+    print()
     report.main()
 
 

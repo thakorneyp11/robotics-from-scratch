@@ -87,7 +87,10 @@ class DuckRenderer:
     def close(self) -> None:
         self.r.close()
 
-    def frame(self, i: int, ov: Overlay | None = None, cam: dict | None = None) -> np.ndarray:
+    def frame(self, i: int, ov: Overlay | None = None, cam: dict | None = None,
+              extra=None) -> np.ndarray:  # fmt: skip
+        """Render physics step i. `extra(scn, d)` may append its own geoms after the
+        overlays (d is the posed MjData)."""
         ov = ov or Overlay()
         run, m, d = self.run, self.m, self.d
         d.qpos[:], d.qvel[:], d.ctrl[:] = run.qpos[i], run.qvel[i], run.ctrl[i]
@@ -127,7 +130,26 @@ class DuckRenderer:
             acc = R @ d.sensordata[self.acc_adr : self.acc_adr + 3]  # world frame
             _sphere(scn, p, 0.016, theme.rgba01(theme.ACCENT_2, 1.0))
             _arrow(scn, p, p + acc * 0.03, 0.012, theme.rgba01(theme.ACCENT, 1.0))
+        if extra is not None:
+            extra(scn, d)
         return self.r.render()
+
+    def project(self, pts) -> np.ndarray:
+        """World points (n, 3) -> pixel coordinates (n, 2), x right and y down, for the
+        camera of the last rendered frame. The scene holds a stereo pair (left and right
+        eye); a mono render uses their average, so the projection does too."""
+        scn = self.r.scene
+        cam = mujoco.mjv_averageCamera(scn.camera[0], scn.camera[1])
+        pos, fwd, up = (np.array(v, float) for v in (cam.pos, cam.forward, cam.up))
+        right = np.cross(fwd, up)
+        v = np.atleast_2d(np.asarray(pts, float)) - pos
+        z = v @ fwd
+        xn, yn = (v @ right) * cam.frustum_near / z, (v @ up) * cam.frustum_near / z
+        h, w = self.r.size
+        top, bottom = cam.frustum_top, cam.frustum_bottom
+        half = cam.frustum_width or (top - bottom) / 2 * w / h  # 0 = fit to the aspect
+        left = cam.frustum_center - half
+        return np.stack([(xn - left) / (2 * half) * w, (top - yn) / (top - bottom) * h], 1)
 
 
 def _add(scn) -> mujoco.MjvGeom:
