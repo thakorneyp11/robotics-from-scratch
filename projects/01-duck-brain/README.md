@@ -51,6 +51,46 @@ The policy is a small MLP, read from the ONNX graph: 101 → 512 → 256 → 128
 
 All 115 runs stayed upright: the base never dropped below 0.152 m (0.154 m standing), and the up-vector test never fired. The seeds add ±0.05 m/s of base velocity at reset, which moves speed by at most 0.0013 m/s. The vendor's own `MjInfer` walks at 0.0962 m/s under MuJoCo 4.0.1 and 0.0981 m/s under MuJoCo 3.3.4, so effects within about 2 % (phase order, speed clip) are within the version spread.
 
+## Watching it learn
+
+![training](media/training.gif)
+
+I retrained the policy from scratch with the vendor's own training code, unchanged: `joystick.Joystick` with the imitation reward, `randomize.domain_randomize`, and Brax PPO with the vendor runner's hyperparameters. The only change is the schedule: 1,000 PPO iterations of 163,840 simulated control steps each (164 M in total), with a checkpoint every 100. It took **21.6 minutes on the RTX 4080**. Every exported checkpoint matches its JAX policy to within 0.0024 on fixed probe inputs.
+
+Each checkpoint then gets two tests in `DuckSim`, with the observation built as in training (accelerometer +0):
+- **Walk test:** 0.15 m/s forward, 12 s, 5 starts.
+- **Shove test:** 0.3–1.0 m/s added to the base velocity at 4 s and 8 s, from 8 directions, the same kind of push training uses.
+
+| Iteration | Training reward | Training episode (of 1,000 steps) | Walk test | Speed (m/s) | Falls at a 0.6 m/s shove |
+|---|---|---|---|---|---|
+| 0 | 14.8 | 55 | falls forward (3/5) | 0.000 | 5/8 |
+| 100 | 208.3 | 510 | stands, never steps | −0.001 | 4/8 |
+| 200 | 204.2 | 466 | stands, never steps | 0.000 | 5/8 |
+| 400 | 274.8 | 600 | walks, drifts off course | 0.116 | 2/8 |
+| 600 | 252.0 | 538 | walks, drifts off course | 0.116 | 7/8 |
+| 800 | 284.3 | 608 | walks, drifts off course | 0.105 | 3/8 |
+| 1000 | 272.4 | 585 | walks, drifts off course | 0.112 | 5/8 |
+| published `BEST_WALK_ONNX_2` | n/a | n/a | walks | 0.110 | 3/8 |
+
+What the numbers show:
+- **It learns to stand before it learns to walk.** By iteration 100 the reward has jumped from 15 to 208 without a single step. The +20 per-step "alive" reward pays for not falling, and standing still is the cheapest way to collect it (alive is 9,328 of the iteration-200 episode's per-term totals). Stepping appears between iterations 300 and 400.
+- **After that, the walk test is solved and drift is what fails.** From iteration 400 on, every checkpoint walks at 0.105–0.116 m/s (18 strides in 11 s). Most end up 0.3–0.5 m off to the side or turned 15–48°: the command asks for vy = 0 and yaw = 0, and the policy only roughly holds them. Iterations 700 and 900 stay on course.
+- **Shoves are what keep the training score from improving.** No checkpoint falls at 0.3 m/s, every one falls at 1.0 m/s (the published policy too), and at 0.6 m/s it's a coin flip that doesn't improve with training. Training shoves are uniform in 0.1–1.0 m/s every 5–10 s, so most 20 s episodes include one that topples the duck. That is why the training episode length plateaus near 600/1,000 and the reward plateaus with it.
+- **Only the foot soles have collision geometry** (2 of the model's 46 robot geoms). A fallen duck would sink through the floor, which training never sees, because it ends the episode as soon as the trunk tips past horizontal. The video freezes there too.
+
+`training.mp4` (71 s) shows:
+- every checkpoint side by side on the walk test, then on the 0.6 m/s shove test
+- one close-up per checkpoint: its training score, where that score comes from, our test results, how it fails, and falls replayed at 0.25×
+- the chart
+
+```bash
+vendor/Open_Duck_Playground/.venv/bin/python train_progress.py   # ~22 min on an RTX 4080 -> data/training/
+uv run python training_eval.py                                    # walk + shove tests -> data/training_*.parquet
+uv run python training_video.py                                   # media/training.{mp4,gif}, training_chart.png
+```
+
+![training chart](media/training_chart.png)
+
 ## Sim vs real: the diff table
 
 Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Real means `Open_Duck_Mini_Runtime/` at `376de65`, where `scripts/v2_rl_walk_mujoco.py` (class `RLWalk`) is the loop that runs on the duck's Raspberry Pi. The Microduck column is from `pollen-robotics/microduck_rl` at `0daab16`, `tasks/microduck_velocity_env_cfg.py`, which is Pollen Robotics' commercial successor; "not checked" means I didn't verify it there.
@@ -101,6 +141,8 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 | `experiments.py` | The 115-run sweep → `data/experiments.parquet` |
 | `vendor_walk.py` | Drives the vendor's own `MjInfer` headless. Run it in either environment to compare MuJoCo versions. |
 | `stack_map.py` | `media/stack_map.png` |
+| `train_progress.py` | Retrains with the vendor code in the vendor env, a checkpoint every 100 PPO iterations |
+| `training_eval.py` / `training_video.py` | Walk + shove tests per checkpoint; `training.mp4`, `training.gif`, `training_chart.png` |
 | `report.py` | Prints every number quoted in this README from the parquet files |
 | `viz.py` | The traced walk replayed at every 2 ms physics step, plus duck renders with overlays (IMU arrow, joint dots, contacts, target ghost, x-ray). Visual only: frames are re-rendered from recorded state. |
 | `explainer.py` | `media/explainer.mp4`, the step-by-step chapters |

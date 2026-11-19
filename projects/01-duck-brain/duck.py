@@ -86,6 +86,7 @@ class Config:
     speed_clip: bool = True
     zero_history: bool = False
     seed: int | None = None  # None: vendor-identical start; int: +/-0.05 base qvel jitter
+    onnx: str | None = None  # another checkpoint with the same 101 -> 14 interface
     command: Command = field(default_factory=const_command)
 
     @property
@@ -153,7 +154,8 @@ class DuckSim:
             rng = np.random.default_rng(cfg.seed)
             self.data.qvel[:6] = rng.uniform(-0.05, 0.05, 6)
 
-        self.policy = ort.InferenceSession(str(ONNX), providers=["CPUExecutionProvider"])
+        onnx_path = str(cfg.onnx or ONNX)
+        self.policy = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
         self.nb_steps_in_period = _nb_steps_in_period()
 
         self.last_action = np.zeros(14)
@@ -262,7 +264,9 @@ class DuckSim:
         """Vendor termination: IMU up-vector z < 0 (joystick._get_termination)."""
         return self.data.sensordata[self.up_adr + 2] < 0.0
 
-    def run(self, seconds: float, on_physics: Callable | None = None) -> list[dict]:
+    def run(
+        self, seconds: float, on_physics: Callable | None = None, stop_on_fall: bool = True
+    ) -> list[dict]:
         """MjInfer.run(): mj_step, counter += 1, control every `decimation` steps.
 
         Each record also gets the state right after its control update (qpos/qvel and the
@@ -285,7 +289,7 @@ class DuckSim:
                 rec["fallen"] = self.fallen()
                 records.append(rec)
                 t_phys = time.perf_counter()
-                if rec["fallen"]:
+                if rec["fallen"] and stop_on_fall:
                     break
         if records and "physics" not in records[-1]["us"]:
             records[-1]["us"]["physics"] = np.nan
