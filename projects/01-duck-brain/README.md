@@ -21,6 +21,20 @@ The published policy (`BEST_WALK_ONNX_2.onnx`) walks in MuJoCo straight from the
 
 Commanded 0.15 m/s, it walks at **0.096 m/s** (64 % of the command) and never falls.
 
+The policy is a small MLP, read from the ONNX graph: 101 → 512 → 256 → 128 → 28 with SiLU (`x·sigmoid(x)`) activations, 220,060 parameters. The observation is normalised inside the graph (a baked-in mean and std), and the 28 outputs are split in two, with `tanh` on the 14 actions. That is why every action stays in (−1, 1).
+
+**Videos** (`media/`, not committed; `make demo` writes them):
+- `long.mp4` (64 s): the traced walk with the live stack, then **0.1× slow motion**, re-simulated at 2 ms resolution. One 20 ms control step spans 5 frames, one stage per frame, and a translucent orange "ghost" shows the duck posed at its motor targets, so you can see the motors chasing them. After that come the control-rate race, the ablation race, the chart and the stack map.
+- `explainer.mp4` (59 s): one stage per chapter, each with its own overlay and live numbers:
+  1. the loop
+  2. IMU, shown as the measured acceleration arrow inside a see-through body
+  3. joint encoders, one dot per servo
+  4. foot contacts and forces, plus the gait clock dial
+  5. the 101-number observation
+  6. the network
+  7. action → target, with the target ghost
+  8. the PD motors at 0.1×, knee target vs actual at 2 ms resolution
+
 ![chart](media/chart.png)
 
 | Experiment (5 seeds each, 16 s, 0.15 m/s command) | Speed | vs baseline | Falls |
@@ -88,10 +102,12 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 | `vendor_walk.py` | Drives the vendor's own `MjInfer` headless. Run it in either environment to compare MuJoCo versions. |
 | `stack_map.py` | `media/stack_map.png` |
 | `report.py` | Prints every number quoted in this README from the parquet files |
-| `demo.py` | All of the above, then `hero.gif`, `long.mp4` and `chart.png` |
+| `viz.py` | The traced walk replayed at every 2 ms physics step, plus duck renders with overlays (IMU arrow, joint dots, contacts, target ghost, x-ray). Visual only: frames are re-rendered from recorded state. |
+| `explainer.py` | `media/explainer.mp4`, the step-by-step chapters |
+| `demo.py` | All of the above, then `hero.gif` (duck walking toward the camera), `long.mp4`, `explainer.mp4` and `chart.png` |
 
 ```bash
-make demo P=01-duck-brain        # ~2 min; first run also clones the vendor repos (~260 MB)
+make demo P=01-duck-brain        # ~4 min; first run also clones the vendor repos (~260 MB)
 
 # the guide's Step 2, literally (own env, resolved as of the repo's last commit):
 cd projects/01-duck-brain/vendor/Open_Duck_Playground

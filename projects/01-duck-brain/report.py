@@ -11,6 +11,17 @@ import pandas as pd
 from duck import ACTION_SCALE, JOINTS, MAX_MOTOR_VELOCITY, SIM_DT, cols
 
 
+def knee_lag(df: pd.DataFrame) -> tuple[int, float]:
+    """(lag in control steps, amplitude ratio) of the left knee behind its ctrl, 4-12 s."""
+    k = JOINTS.index("left_knee")
+    w = df[(df.t >= 4) & (df.t < 12)]
+    c, q = w[f"ctrl.{JOINTS[k]}"].to_numpy(), w[f"joint_pos.{JOINTS[k]}"].to_numpy()
+    c, q = c - c.mean(), q - q.mean()
+    lags = range(0, 15)
+    corr = [np.dot(c[: len(c) - L], q[L:]) for L in lags]
+    return lags[int(np.argmax(corr))], float(q.std() / c.std())
+
+
 def main() -> None:
     df = pd.read_parquet(trace.TRACE)
     exp = pd.read_parquet(experiments.OUT)
@@ -27,15 +38,9 @@ def main() -> None:
           f"(limit {MAX_MOTOR_VELOCITY * SIM_DT * 10:.4f} rad per step)")  # fmt: skip
     print(f"|action| max {np.abs(act).max():.3f}, p99 {np.quantile(np.abs(act), 0.99):.3f} "
           f"-> |offset| <= {np.abs(act).max() * ACTION_SCALE:.3f} rad")  # fmt: skip
-    k = JOINTS.index("left_knee")
-    w = df[(df.t >= 4) & (df.t < 12)]
-    c, q = w[f"ctrl.{JOINTS[k]}"].to_numpy(), w[f"joint_pos.{JOINTS[k]}"].to_numpy()
-    c, q = c - c.mean(), q - q.mean()
-    lags = range(0, 15)
-    corr = [np.dot(c[: len(c) - L], q[L:]) for L in lags]
-    best = lags[int(np.argmax(corr))]
+    best, amp = knee_lag(df)
     print(f"left knee follows its ctrl with a lag of {best} control steps = {best * 20} ms; "
-          f"amplitude ratio (std q / std ctrl) {q.std() / c.std():.2f}")  # fmt: skip
+          f"amplitude ratio (std q / std ctrl) {amp:.2f}")  # fmt: skip
     for s in ("sense", "obs", "policy", "act", "physics"):
         us = df[f"us_{s}"].dropna()
         print(f"  {s:8s} median {us.median():6.1f} us")

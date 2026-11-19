@@ -17,13 +17,15 @@ from common import cards, compose, paths, render, theme, video
 
 import check_parity
 import experiments
+import explainer
 import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
 import pandas as pd
 import report
 import stack_map
-from duck import JOINTS, SIM_DT, Config, DuckSim, cols, to_frame
+import viz
+from duck import JOINTS, SIM_DT, Config, DuckSim, cols
 from matplotlib.patches import FancyBboxPatch
 from PIL import Image, ImageDraw
 
@@ -74,8 +76,14 @@ STAGE_OF = {"IMU": "sense", "Observation": "obs", "Policy": "policy", "Targets":
             "Motors": "physics"}  # fmt: skip
 
 
-def stack_frames(df: pd.DataFrame, steps: np.ndarray) -> list[np.ndarray]:
-    """One diagram per video frame; `steps` are the control-step rows to show."""
+FOOTER = "position PD in MuJoCo, kp 13.37 · µs = wall-clock on this PC"
+
+
+def stack_frames(
+    df: pd.DataFrame, steps: np.ndarray, lit: np.ndarray | None = None, footer: str = FOOTER
+) -> list[np.ndarray]:
+    """One diagram per video frame; `steps` are the control-step rows to show and `lit`
+    the layer to highlight per frame (default: a sweep, one layer per two frames)."""
     obs, act, tgt = cols(df, "obs_"), cols(df, "action."), cols(df, "target.")
     ctrl, qj = cols(df, "ctrl."), cols(df, "joint_pos.")
     gyro, acc = cols(df, "gyro_"), cols(df, "accel_raw_")
@@ -94,14 +102,14 @@ def stack_frames(df: pd.DataFrame, steps: np.ndarray) -> list[np.ndarray]:
         ax.set_xlim(0, W)
         ax.set_ylim(H, 0)
         ax.axis("off")
-        lit = (i // 2) % len(LAYERS)
+        on_layer = lit[i] if lit is not None else (i // 2) % len(LAYERS)
         ax.text(24, 30, f"control step {k:4d}   t = {df.t.iloc[k]:5.2f} s", color=theme.FG,
                 fontsize=13, va="center", **mono)  # fmt: skip
         ax.text(24, 58, f"cmd  vx {cmd[k, 0]:+.2f} m/s   yaw {cmd[k, 2]:+.2f} rad/s",
                 color=theme.MUTED, fontsize=11.5, va="center", **mono)  # fmt: skip
         for j, name in enumerate(LAYERS):
             y = top + j * (box_h + gap)
-            on = j == lit
+            on = j == on_layer
             ax.add_patch(FancyBboxPatch((16, y), W - 32, box_h,
                          boxstyle="round,pad=0,rounding_size=10",
                          fc=theme.PANEL, ec=theme.ACCENT if on else "#2A3340",
@@ -160,8 +168,7 @@ def stack_frames(df: pd.DataFrame, steps: np.ndarray) -> list[np.ndarray]:
                         fontsize=10.5, ha="right", va="center", **mono)  # fmt: skip
                 ax.text(W - 32, body + 26, f"knee   {qj[k, KNEE]:.3f}", color=theme.FG,
                         fontsize=10.5, ha="right", va="center", **mono)  # fmt: skip
-        ax.text(24, H - 22, "position PD in MuJoCo, kp 13.37 · µs = wall-clock on this PC",
-                color=theme.MUTED, fontsize=9.5, va="center", **mono)  # fmt: skip
+        ax.text(24, H - 22, footer, color=theme.MUTED, fontsize=9.5, va="center", **mono)
 
     return compose.chart_frames(len(steps), draw, DIAG_SIZE, setup_fn=setup)
 
@@ -261,12 +268,38 @@ def race(model, specs: list[tuple[str, dict]], seconds: float) -> list[np.ndarra
     return [compose.letterbox(f, render.WIDE) for f in grid]
 
 
+HERO_CAM = dict(lookat=(0.78, 0.0, 0.14), distance=0.8, azimuth=200, elevation=-10)
+SLOW = 0.1  # slow-motion playback speed
+SLOW_WINDOW = (6.0, 6.8)  # s of sim time: about 1.5 strides
+
+
+def slow_motion(run: viz.FineRun) -> list[np.ndarray]:
+    """True slow motion from the 2 ms state: each 20 ms control step spans 5 frames, and
+    the stack lights one stage per frame. The orange ghost is the duck at its targets."""
+    step = round(viz.physics_steps_per_frame(FPS, SLOW))  # 2 physics steps per frame
+    idx = np.arange(run.at(SLOW_WINDOW[0]), run.at(SLOW_WINDOW[1]), step)
+    x = run.qpos[idx, 0].mean()
+    cam = dict(lookat=(x, 0.0, 0.15), distance=0.8, azimuth=150, elevation=-12)
+    r = viz.DuckRenderer(run, DUCK_SIZE, cam)
+    duck = [r.frame(i, viz.Overlay(ghost=True, contacts=True)) for i in idx]
+    r.close()
+    duck = [compose.label(f, f"slow motion {SLOW:g}×  ·  orange ghost = motor targets",
+                          pos="tl", size=20) for f in duck]  # fmt: skip
+    k = np.maximum(run.k[idx], 0)
+    counter = run.counter[idx]
+    sub = counter - 10 * (k + 1)  # 1..10 physics steps into control step k
+    lit = ((sub - 1) // 2) % len(LAYERS)
+    note = f"{SLOW:g}× · 1 control step (20 ms) = 5 frames, one stage each"
+    diag = stack_frames(run.df, k, lit=lit, footer=note)
+    return [np.concatenate([a, b], axis=1) for a, b in zip(duck, diag, strict=True)]
+
+
 def main() -> None:
     print("parity gate ...", flush=True)
     check_parity.main()  # the port must equal the vendor loop before anything is measured
     print("trace ...", flush=True)
-    sim = trace.run(themed=True)
-    df = to_frame(sim.records)
+    run = viz.fine_run()  # the trace walk, plus state at every 2 ms physics step
+    df = run.df
     trace.DATA.mkdir(exist_ok=True)
     df.to_parquet(trace.TRACE)
     print("experiments ...", flush=True)
@@ -275,20 +308,28 @@ def main() -> None:
     stack_map.draw(MEDIA / "stack_map.png")
     chart = make_chart(exp, df, MEDIA / "chart.png")
 
-    model = sim.model
+    model = run.model
     qpos = cols(df, "qpos_")
     steps = np.arange(0, len(df), 2)  # 25 fps
     print(f"rendering walk ({len(steps)} frames) ...", flush=True)
+    tag = "Open Duck Mini v2 · BEST_WALK_ONNX_2 · MuJoCo"
     duck = render_qpos(model, qpos[steps], DUCK_SIZE, WALK_CAM)
-    duck = [compose.label(f, "Open Duck Mini v2 · BEST_WALK_ONNX_2 · MuJoCo", pos="tl", size=20)
-            for f in duck]  # fmt: skip
+    duck = [compose.label(f, tag, pos="tl", size=20) for f in duck]
     diag = stack_frames(df, steps)
     walk = [np.concatenate([a, b], axis=1) for a, b in zip(duck, diag, strict=True)]
 
-    hero_lo = round(3.0 * FPS)  # 12 gait cycles of 0.54 s
-    hero_hi = hero_lo + round(12 * 0.54 * FPS)
-    video.write_gif(MEDIA / "hero.gif", video.fade(walk[hero_lo:hero_hi], n_in=5, n_out=5),
+    print("rendering hero (front camera) ...", flush=True)
+    lo = round(3.0 * FPS)  # 12 gait cycles of 0.54 s, walking towards the camera
+    hero_steps = steps[lo : lo + round(12 * 0.54 * FPS)]
+    front = render_qpos(model, qpos[hero_steps], DUCK_SIZE, HERO_CAM)
+    front = [compose.label(f, tag, pos="tl", size=20) for f in front]
+    hero = [np.concatenate([a, b], axis=1)
+            for a, b in zip(front, diag[lo : lo + len(hero_steps)], strict=True)]  # fmt: skip
+    video.write_gif(MEDIA / "hero.gif", video.fade(hero, n_in=5, n_out=5),
                     fps=FPS, gif_fps=20, width=840)  # fmt: skip
+
+    print("rendering slow motion ...", flush=True)
+    slow = slow_motion(run)
 
     print("rendering races ...", flush=True)
     rate_race = race(model, [
@@ -307,6 +348,9 @@ def main() -> None:
     cut = video.concat(
         cards.title_card(NN, TITLE, QUESTION, size=render.WIDE, fps=FPS),
         walk,
+        caption("Slow motion: one control step at a time",
+                f"{SLOW:g}× speed. Sense, observe, decide, set targets, then the motors move."),
+        slow,
         caption("What breaks first at 40 Hz?",
                 f"Not balance ({int(e1.fell.sum())} falls in {len(e1)} runs, 31–62 Hz). "
                 "The gait clock."),
@@ -321,7 +365,13 @@ def main() -> None:
         cards.end_card(NN, size=render.WIDE, fps=FPS),
     )  # fmt: skip
     video.write_mp4(MEDIA / "long.mp4", cut, fps=FPS)
-    print(f"long.mp4: {len(cut) / FPS:.1f} s; hero frames {hero_hi - hero_lo}\n")
+    print(f"long.mp4: {len(cut) / FPS:.1f} s; hero frames {len(hero)}", flush=True)
+
+    print("rendering explainer ...", flush=True)
+    lag, amp = report.knee_lag(df)
+    finale = walk[round(10 * FPS) : round(14 * FPS)]  # the full live stack, real time
+    n = explainer.make(run, MEDIA / "explainer.mp4", lag * 20, amp, stack_clip=finale)
+    print(f"explainer.mp4: {n / FPS:.1f} s\n")
     report.main()
 
 
