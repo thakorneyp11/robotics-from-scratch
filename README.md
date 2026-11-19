@@ -1,1 +1,38 @@
 # robotics-from-scratch
+
+30 robotics projects in 12 weeks, none of them cartpole: uncommon physics (woks, spilled coffee, cloth, bottle flips), problems from everyday life, and frontier methods (learning from video, multilingual VLAs, playable world models). One folder per project; each ends with a demo. Tagged `#RoboticsFromScratch`.
+
+![00 · demo-kit](projects/00-demo-kit/media/hero.gif)
+
+## Projects
+
+| # | Project | Question | Demo |
+|---|---|---|---|
+| 00 | [demo-kit](projects/00-demo-kit) | Can 30 demos share one look and render in minutes? | [GIF](projects/00-demo-kit/media/hero.gif) |
+
+## Layout
+
+```
+common/               shared demo kit: render · video · theme · scene · compose · cards
+projects/NN-name/     one project: demo.py, README.md, pyproject.toml (its own deps), media/
+projects/_template/   copied by `make new`
+scripts/              render check, project scaffolding
+tests/                tests for common/
+```
+
+Every `projects/NN-name/demo.py` writes `media/hero.gif` (6–15 s loop), `media/long.mp4` (30–60 s cut) and `media/chart.png`.
+
+## Quick start
+
+Needs [uv](https://docs.astral.sh/uv/). ffmpeg comes bundled through `imageio-ffmpeg`, so no system install is needed.
+
+```bash
+make setup                         # Python 3.12 env + headless render check (writes check.png)
+make demo P=00-demo-kit            # render a project's demo into projects/00-demo-kit/media/
+make new  P=03-bike-countersteer   # scaffold a new project
+make test                          # tests for common/
+```
+
+The repo is a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/): each project's `pyproject.toml` lists only the dependencies that project needs, and running inside a project folder syncs just those.
+
+**Headless Linux / WSL:** `import common` sets `MUJOCO_GL=egl` when there's no display, so import `common` before `mujoco`. On macOS the default backend is used.

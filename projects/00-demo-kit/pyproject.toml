@@ -1,0 +1,12 @@
+[project]
+name = "rfs-00-demo-kit"
+version = "0.1.0"
+description = "00 · demo-kit: the series sting and a showcase of the shared common/ kit."
+requires-python = ">=3.12,<3.13"
+dependencies = ["rfs-common"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+rfs-common = { workspace = true }
