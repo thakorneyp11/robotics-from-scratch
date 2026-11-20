@@ -3,8 +3,10 @@ name = "rfs-01-duck-brain"
 version = "0.1.0"
 description = "01 · duck-brain"
 requires-python = ">=3.12,<3.13"
-# onnxruntime runs the policy; pandas + pyarrow write data/*.parquet.
+# onnxruntime runs the policy; pandas + pyarrow write data/*.parquet; better-actuator-models
+# (import name `bam`) is the XL330 actuator model the Microduck policies are trained against.
 dependencies = [
+    "better-actuator-models",
     "onnx>=1.23.2",
     "onnxruntime>=1.32.0",
     "pandas>=3.1.1",
@@ -17,3 +19,5 @@ package = false
 
 [tool.uv.sources]
 rfs-common = { workspace = true }
+# The rev microduck_rl @ 0daab16 locks (branch mjlab_frictionloss); see its uv.lock.
+better-actuator-models = { git = "https://github.com/Rhoban/bam.git", rev = "62bd8ce12154340be97e06f7f41a0ca8f116d967" }

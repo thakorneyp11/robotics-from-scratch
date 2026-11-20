@@ -14,7 +14,7 @@ __pycache__/
 
 # per-project: third-party clones, heavy or regenerable outputs
 projects/*/vendor/
-projects/*/media/*.mp4
+projects/*/media/**/*.mp4
 projects/*/data/
 *.parquet
 

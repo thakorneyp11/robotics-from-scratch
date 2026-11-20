@@ -24,6 +24,15 @@ wheels = [
 ]
 
 [[package]]
+name = "better-actuator-models"
+version = "1.0.1"
+source = { git = "https://github.com/Rhoban/bam.git?rev=62bd8ce12154340be97e06f7f41a0ca8f116d967#62bd8ce12154340be97e06f7f41a0ca8f116d967" }
+dependencies = [
+    { name = "colorama" },
+    { name = "numpy" },
+]
+
+[[package]]
 name = "colorama"
 version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -625,6 +634,7 @@ name = "rfs-01-duck-brain"
 version = "0.1.0"
 source = { virtual = "projects/01-duck-brain" }
 dependencies = [
+    { name = "better-actuator-models" },
     { name = "onnx" },
     { name = "onnxruntime" },
     { name = "pandas" },
@@ -634,6 +644,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "better-actuator-models", git = "https://github.com/Rhoban/bam.git?rev=62bd8ce12154340be97e06f7f41a0ca8f116d967" },
     { name = "onnx", specifier = ">=1.23.2" },
     { name = "onnxruntime", specifier = ">=1.32.0" },
     { name = "pandas", specifier = ">=3.1.1" },

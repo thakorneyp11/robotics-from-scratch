@@ -1,6 +1,6 @@
 """01 · duck-brain: what happens between the duck's IMU and its motors?
 
-Writes into media/:
+Two parts. First the Open Duck set, into media/open/ (only --duck open renders here):
   hero.gif        the duck walking + the live stack (IMU -> obs -> policy -> targets -> motors)
   long.mp4        title, the traced walk, the control-rate race, the ablation race,
                   results, the stack map, end card
@@ -11,9 +11,20 @@ Writes into media/:
                   the slow, deep version: every sensor, the network layer by layer, the
                   actuators (how_it_works.py)
 
+Then compare.py: the Open Duck vs Microduck comparison, written to media/hero.gif,
+media/long.mp4 and media/chart.png, the project contract `make demo` checks.
+
+The Microduck's own media (explainer, how_it_works, skills, training films) are not
+re-rendered here: they come from their scripts (explainer.py / how_it_works.py / skills.py /
+training_video.py --duck micro), and compare.py reads their data (data/micro/*.parquet, the
+training checkpoints) and skills.mp4 as they are. Re-run those scripts when their inputs
+change (README "Files" lists which writes what).
+
 Run:  make demo P=01-duck-brain   (clones the pinned vendor repos on first run)
+      uv run python demo.py [--duck open]
 """
 
+import argparse
 import trace
 
 import common  # noqa: F401  (headless GL + ffmpeg setup; import before mujoco)
@@ -31,12 +42,13 @@ import report
 import stack_map
 import viz
 from duck import JOINTS, SIM_DT, Config, DuckSim, cols
+from ducks import add_duck_arg, get_duck
 from matplotlib.patches import FancyBboxPatch
 from PIL import Image, ImageDraw
 
 FPS = 25  # 2 control steps per frame at 50 Hz
 NN = paths.project_number(__file__)
-MEDIA = paths.media_dir(__file__)
+MEDIA_ROOT = paths.media_dir(__file__)  # the contract files make demo checks
 TITLE = "duck-brain"
 QUESTION = "What happens between a walking robot's IMU and its motors, 50 times a second?"
 
@@ -85,13 +97,18 @@ FOOTER = "position PD in MuJoCo, kp 13.37 · µs = wall-clock on this PC"
 
 
 def stack_frames(
-    df: pd.DataFrame, steps: np.ndarray, lit: np.ndarray | None = None, footer: str = FOOTER
-) -> list[np.ndarray]:
+    df: pd.DataFrame, steps: np.ndarray, lit: np.ndarray | None = None, footer: str = FOOTER,
+    duck: str = "open",
+) -> list[np.ndarray]:  # fmt: skip
     """One diagram per video frame; `steps` are the control-step rows to show and `lit`
-    the layer to highlight per frame (default: a sweep, one layer per two frames)."""
+    the layer to highlight per frame (default: a sweep, one layer per two frames).
+    duck="micro" reads a Microduck trace: projected gravity instead of the accelerometer,
+    the 61-D observation (command, no clock or feet), target = q0 + 1.0 x action unfiltered."""
+    micro = duck == "micro"
     obs, act, tgt = cols(df, "obs_"), cols(df, "action."), cols(df, "target.")
     ctrl, qj = cols(df, "ctrl."), cols(df, "joint_pos.")
-    gyro, acc = cols(df, "gyro_"), cols(df, "accel_raw_")
+    gyro, acc = cols(df, "gyro_"), cols(df, "gravity_" if micro else "accel_raw_")
+    scale = get_duck(duck).action_scale
     contacts, cmd = cols(df, "contacts_"), cols(df, "command_")
     us = {s: df[f"us_{s}"].to_numpy() for s in STAGE_OF.values()}
     W, H = DIAG_SIZE[1], DIAG_SIZE[0]
@@ -129,17 +146,24 @@ def stack_frames(
             if name == "IMU":
                 ax.text(32, body, "gyro  " + " ".join(f"{v:+6.2f}" for v in gyro[k]) + "  rad/s",
                         color=theme.FG, fontsize=11.5, va="center", **mono)  # fmt: skip
-                ax.text(32, body + 30, "accel " + " ".join(f"{v:+6.2f}" for v in acc[k]) + "  m/s²",
-                        color=theme.FG, fontsize=11.5, va="center", **mono)  # fmt: skip
+                line = (("grav  " + " ".join(f"{v:+6.2f}" for v in acc[k]) + "  unit vector")
+                        if micro else
+                        ("accel " + " ".join(f"{v:+6.2f}" for v in acc[k]) + "  m/s²"))  # fmt: skip
+                ax.text(32, body + 30, line, color=theme.FG, fontsize=11.5, va="center",
+                        **mono)  # fmt: skip
             elif name == "Observation":
                 v = np.clip(np.abs(obs[k]) / 1.5, 0, 1)
                 x0, cw = 32, (W - 64) / len(v)
                 for n, a in enumerate(v):
                     ax.add_patch(plt.Rectangle((x0 + n * cw, body - 12), cw * 0.85, 24,
                                  color=theme.ACCENT, alpha=0.15 + 0.85 * a, lw=0))  # fmt: skip
-                c, s = obs[k, -2:]
-                lf, rf = ("●" if contacts[k, m] else "○" for m in (0, 1))
-                line = f"101 numbers   phase cos {c:+.2f} sin {s:+.2f}   feet {lf}{rf}"
+                if micro:
+                    line = (f"{obs.shape[1]} numbers   vx {cmd[k, 0]:+.2f}  yaw "
+                            f"{cmd[k, 2]:+.2f}   no clock, no feet")  # fmt: skip
+                else:
+                    c, s = obs[k, -2:]
+                    lf, rf = ("●" if contacts[k, m] else "○" for m in (0, 1))
+                    line = f"101 numbers   phase cos {c:+.2f} sin {s:+.2f}   feet {lf}{rf}"
                 ax.text(32, body + 34, line,
                         color=theme.FG, fontsize=11, va="center", **mono)  # fmt: skip
             elif name == "Policy":
@@ -154,9 +178,12 @@ def stack_frames(
                 ax.text(32, body + 44, f"ONNX -> 14 actions   left_knee {a[KNEE]:+.3f}",
                         color=theme.FG, fontsize=11, va="center", **mono)  # fmt: skip
             elif name == "Targets":
-                ax.text(32, body, f"q0 + 0.25 x {act[k, KNEE]:+.3f} = {tgt[k, KNEE]:.3f} rad",
+                s = f"{scale:.1f}" if micro else "0.25"
+                ax.text(32, body, f"q0 + {s} x {act[k, KNEE]:+.3f} = {tgt[k, KNEE]:.3f} rad",
                         color=theme.FG, fontsize=11.5, va="center", **mono)  # fmt: skip
-                ax.text(32, body + 30, f"speed clip -> ctrl  {ctrl[k, KNEE]:.3f} rad",
+                second = (f"no filter -> BAM target  {ctrl[k, KNEE]:.3f} rad" if micro
+                          else f"speed clip -> ctrl  {ctrl[k, KNEE]:.3f} rad")  # fmt: skip
+                ax.text(32, body + 30, second,
                         color=theme.FG, fontsize=11.5, va="center", **mono)  # fmt: skip
             else:  # Motors: the knee following its target over the last 2 s
                 lo = max(0, k - 100)
@@ -299,18 +326,30 @@ def slow_motion(run: viz.FineRun) -> list[np.ndarray]:
     return [np.concatenate([a, b], axis=1) for a, b in zip(duck, diag, strict=True)]
 
 
-def main() -> None:
+def main(duck: str = "open") -> None:
+    open_set(duck)  # returns before compare starts, so its frame lists are freed
+    import compare  # lazily: compare imports demo's neighbours, and demo runs as __main__
+
+    print("comparison ...", flush=True)
+    compare.main()
+
+
+def open_set(duck: str = "open") -> None:
+    d = get_duck(duck)
+    d.require("demo")
+    MEDIA = d.media_dir
     print("parity gate ...", flush=True)
-    check_parity.main()  # the port must equal the vendor loop before anything is measured
+    check_parity.main(duck)  # the port must equal the vendor loop before anything is measured
     print("trace ...", flush=True)
     run = viz.fine_run()  # the trace walk, plus state at every 2 ms physics step
     df = run.df
-    trace.DATA.mkdir(exist_ok=True)
-    df.to_parquet(trace.TRACE)
+    trace_file = trace.trace_path(duck)
+    trace_file.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(trace_file)
     print("experiments ...", flush=True)
-    experiments.main()
-    exp = pd.read_parquet(experiments.OUT)
-    stack_map.draw(MEDIA / "stack_map.png")
+    experiments.main(duck)
+    exp = pd.read_parquet(experiments.out_path(duck))
+    stack_map.draw(MEDIA / "stack_map.png", d)
     chart = make_chart(exp, df, MEDIA / "chart.png")
 
     model = run.model
@@ -371,18 +410,19 @@ def main() -> None:
     )  # fmt: skip
     video.write_mp4(MEDIA / "long.mp4", cut, fps=FPS)
     print(f"long.mp4: {len(cut) / FPS:.1f} s; hero frames {len(hero)}", flush=True)
+    finale = walk[round(10 * FPS) : round(14 * FPS)]  # the full live stack, real time
+    del cut, walk, slow, rate_race, ablation_race, hero, front, duck  # before the next renders
 
     print("rendering explainer ...", flush=True)
     lag, amp = report.knee_lag(df)
-    finale = walk[round(10 * FPS) : round(14 * FPS)]  # the full live stack, real time
     n = explainer.make(run, MEDIA / "explainer.mp4", lag * 20, amp, stack_clip=finale)
     print(f"explainer.mp4: {n / FPS:.1f} s", flush=True)
     print("rendering how it works ...", flush=True)
     how_it_works.make(run, MEDIA / "how_it_works.mp4", stack_clip=finale,
                       poster=MEDIA / "sensor_map.png")  # fmt: skip
     print()
-    report.main()
+    report.main(d.name)
 
 
 if __name__ == "__main__":
-    main()
+    main(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)
