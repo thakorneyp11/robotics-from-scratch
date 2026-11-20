@@ -3,6 +3,9 @@
 uv run python experiments.py [--duck open]   -> data/<duck>/experiments.parquet, summary printed
 uv run python experiments.py --duck micro    -> also data/micro/shove.parquet (configs below,
                                                 in the "Microduck" section)
+uv run python experiments.py --duck micro --only as_trained
+    reruns just those configs (both speeds) and splices them into experiments.parquet; the
+    reference rows are rerun too and must equal the stored ones, or nothing is written
 
 Open Duck. Every run: 1 s standing, then 15 s walking forward at 0.15 m/s. Five seeds per config;
 a seed adds +/-0.05 uniform base velocity at reset (as the training reset does). A fall is
@@ -108,6 +111,7 @@ def configs():
 #   E3    raw accelerometer (normalised, infer_policy --raw-accelerometer) for projected gravity
 #   E4    MuJoCo's XML position actuators instead of BAM (infer_policy --no-bam)
 #   E5    backlash: +/-1 deg hinge per servo, encoder through it; then the whole as_trained mode
+#         (velstand's own training robot: 70 colliding geoms, ducks/microduck.trained_robot)
 #   E6    robotd's action path: scale 0.9; low-pass 0.5/0.7; both + voltage factor = as_deployed
 #   E7    a 6.5 V pack (BAM vin): plain, and as_deployed (voltage factor 7.4/6.5)
 #   E8    rolling start (0.15 m/s only): 0.3 m/s for the first 3 s of walking, then 0.15; speed
@@ -233,19 +237,22 @@ def micro_shove(magnitude: float, direction: int):
     return hook
 
 
-def main_micro() -> None:
+def main_micro(only: tuple[str, ...] = ()) -> None:
     from ducks import microduck as md
 
     templates = _Templates()
     rows = []
+    check = ("reference (infer_policy.py)",)  # rerun with --only: must reproduce the stored rows
     for vx in MICRO_SPEEDS:
         for exp, name, kw in micro_configs():
+            if only and name not in (*only, *check):
+                continue
             for seed in SEEDS:
                 cfg = md.Config(command=micro_command(vx), seed=seed, **kw)
                 m, _ = measure_micro(cfg, templates)
                 rows.append({"exp": exp, "config": name, "vx": vx, "seed": seed,
                              "control_hz": cfg.control_hz, "params": repr(kw), **m})  # fmt: skip
-        if vx < ROLLING_VX:
+        if vx < ROLLING_VX and not only:
             for seed in SEEDS:  # E8: is "won't start" also "won't keep going"?
                 cfg = md.Config(command=micro_command(vx, ROLLING_VX), seed=seed)
                 m, _ = measure_micro(cfg, templates, t_from=STAND + 5.0)
@@ -253,10 +260,14 @@ def main_micro() -> None:
                              "control_hz": cfg.control_hz, "params": "{}", **m})  # fmt: skip
     df = pd.DataFrame(rows)
     out = out_path("micro")
+    if only:
+        df = splice(pd.read_parquet(out), df, only, check)
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out)
     print(f"wrote {out.name}: {len(df)} runs")
     print(summarize_micro(df).to_string())
+    if only:
+        return
 
     push = []
     for vx in MICRO_SPEEDS:
@@ -279,6 +290,28 @@ def main_micro() -> None:
     push.to_parquet(shove_path("micro"))
     print(f"\nwrote {shove_path('micro').name}: {len(push)} runs")
     print(shove_table(push).to_string())
+
+
+def splice(old: pd.DataFrame, new: pd.DataFrame, only, check) -> pd.DataFrame:
+    """old with the `only` configs' rows replaced by new's (same order), after asserting that
+    the `check` configs, rerun now, equal their stored rows exactly."""
+    key = ["config", "vx", "seed"]
+    for name in check:
+        a = old[old.config == name].sort_values(key).reset_index(drop=True)
+        b = new[new.config == name].sort_values(key).reset_index(drop=True)[a.columns]
+        pd.testing.assert_frame_equal(a, b, check_exact=True, check_dtype=False)
+        print(f"check: {name!r} rerun equals the stored {len(a)} rows exactly")
+    missing = set(only) - set(old.config)
+    if missing:
+        raise SystemExit(f"--only: not in {out_path('micro').name}: {sorted(missing)}")
+    out = old.copy()
+    for name in only:
+        rows = new[new.config == name].set_index(key)
+        idx = out.index[out.config == name]
+        cur = out.loc[idx].set_index(key)
+        out.loc[idx, rows.columns] = rows.loc[cur.index].to_numpy()
+        print(f"spliced {len(idx)} rows of {name!r}")
+    return out
 
 
 def summarize_micro(df: pd.DataFrame) -> pd.DataFrame:
@@ -315,10 +348,12 @@ def shove_table(push: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def main(duck: str = "open") -> None:
+def main(duck: str = "open", only: tuple[str, ...] = ()) -> None:
     get_duck(duck).require("experiments")
     if duck == "micro":
-        return main_micro()
+        return main_micro(tuple(only))
+    if only:
+        raise SystemExit("--only is for --duck micro")
     out = out_path(duck)
     rows = []
     for exp, name, kw in configs():
@@ -351,4 +386,13 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
 
 
 if __name__ == "__main__":
-    main(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)
+    ap = add_duck_arg(argparse.ArgumentParser())
+    ap.add_argument(
+        "--only",
+        nargs="+",
+        default=(),
+        metavar="CONFIG",
+        help="Microduck: rerun just these config names and splice them in",
+    )
+    a = ap.parse_args()
+    main(a.duck, a.only)

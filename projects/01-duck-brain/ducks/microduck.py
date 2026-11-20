@@ -18,12 +18,11 @@ Modes are presets over independent flags (any flag set explicitly in Config wins
 
   reference    infer_policy.py: scene.xml (robot_groundcontact.xml, no backlash), MuJoCo's
                default Euler integrator, no command delay, target = q0 + 1.0 * action
-  as_trained   what the walk policy trained on (Mjlab-VelStand-Rough-Backlash): the all-
-               collisions robot file (collisions "allcollisions": only its soles collide, as
-               _full_collision sets it; "velstand" gives mjlab's real 70 colliding geoms, and
-               "walk" the Velocity task's 5; see scene_spec), a +/-1 deg passive backlash
-               hinge per servo, the encoder
-               (obs and firmware P loop) reading through it, implicitfast with 30/50 solver
+  as_trained   the robot the policy trained on: its collision model picked per policy file
+               (trained_robot: velstand.onnx and our VelStand run -> "velstand", mjlab's 70
+               colliding geoms; alpha_walking.onnx and our walk run -> "walk", the Velocity
+               task's 5; see scene_spec), a +/-1 deg passive backlash hinge per servo, the
+               encoder (obs and firmware P loop) reading through it, implicitfast with 30/50 solver
                iterations, a BAM command delay of 3-6 physics steps resampled every step, and
                joint_vel observed one control step late. Not matched: rough terrain (flat here),
                domain randomization (vin 6.5-8.2 V, friction, masses, IMU tilt, encoder bias),
@@ -51,6 +50,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path
 
 import common  # noqa: F401  (headless GL setup; import before mujoco)
 from common import scene as kit_scene
@@ -122,6 +122,13 @@ CHAINING = ("roulade",)  # manifest "chain": true
 # Training's FULL_COLLISION (microduck_constants.py), applied to the all-collisions robot.
 FOOT_GEOMS = ("left_foot_collision", "right_foot_collision")
 
+# as_trained's robot, by policy: the task each was trained on (velstand: manifest.json task_id;
+# alpha_walking: Pollen's walk run; ours: train_progress.MICRO_TASKS) -> the collision preset
+# mjlab builds for that task (scene_spec).
+TRAINED_ON = {"velstand.onnx": "velstand", "alpha_walking.onnx": "walk"}
+TRAINED_RUNS = {"velstand": "velstand", "walk": "walk"}  # data/micro/training/<run>/*.onnx
+TRAINED = "trained"  # MODES marker: resolved per policy by trained_robot()
+
 assert len(JOINTS) == len(HOME) == 14
 assert OBS_DIM == 61, OBS_DIM
 assert abs(BASE_HZ * SIM_DT * DECIMATION - 1) < 1e-12
@@ -134,7 +141,7 @@ MODES = {
     ),
     "as_trained": dict(
         action_scale=1.0, lowpass=None, voltage_adapt=False, backlash=True,
-        collisions="allcollisions", integrator="implicitfast", solver_iterations=(30, 50),
+        collisions=TRAINED, integrator="implicitfast", solver_iterations=(30, 50),
         cmd_delay=(3, 6), joint_vel_lag=1,
     ),
     "as_deployed": dict(
@@ -151,6 +158,18 @@ def const_command(vx=0.0, vy=0.0, wz=0.0) -> Command:
     c = np.zeros(COMMAND_DIM)
     c[:3] = vx, vy, wz
     return lambda t: c
+
+
+def trained_robot(onnx: str | None) -> str:
+    """The collision preset (scene_spec) of the robot `onnx` was trained on: Pollen's shipped
+    walk policies by file name, our retrains by their run folder. Unknown policies raise, so
+    as_trained never silently runs a policy on another task's robot (set Config.collisions)."""
+    p = Path(onnx) if onnx else MICRO_WALK_ONNX
+    if p.name in TRAINED_ON:
+        return TRAINED_ON[p.name]
+    if p.parent.parent.name == "training" and p.parent.name in TRAINED_RUNS:
+        return TRAINED_RUNS[p.parent.name]
+    raise ValueError(f"as_trained: which robot was {p.name} trained on? set Config.collisions")
 
 
 def obs_slices() -> dict[str, slice]:
@@ -203,7 +222,10 @@ class Config:
         the string "mode" as their unset marker, since None is a meaningful value there.)"""
         v = getattr(self, name)
         unset = isinstance(v, str) if name in ("lowpass", "solver_iterations") else v is None
-        return MODES[self.mode][name] if unset else v
+        if not unset:
+            return v
+        v = MODES[self.mode][name]
+        return trained_robot(self.onnx) if v == TRAINED else v
 
     @property
     def decimation(self) -> int:
@@ -314,8 +336,8 @@ def scene_spec(
                        servo housings named (_name_servo_geoms), then _mjlab_collision; 70
                        robot geoms collide (checked against mjlab's own Entity build)
       "allcollisions"  the same file with _full_collision: only the *_collision geoms (the
-                       soles) collide. The as_trained default, kept so the committed
-                       experiments.py numbers reproduce; it is NOT what VelStand trains on.
+                       soles) collide. No task trains on it (as_trained used it before
+                       trained_robot existed); kept for comparison.
     scene "ball" / "rollers" loads scene_ball.xml / scene_rollers.xml (no variants)."""
     fetch(duck="micro", verbose=False)
     if scene != "default":

@@ -1537,8 +1537,8 @@ def backlash_part(D: Data, num: int) -> list:
              "no backlash, and the robot's real play is whatever its gears have.", 58, 10.5,
              theme.FG, dy=17)  # fmt: skip
         footer(ax, [f"train {f['backlash_ref']} · manifest.json task_id",
-                    "sim   ducks/microduck.py mode as_trained · scene "
-                    "robot_allcollisions_backlash.xml"])  # fmt: skip
+                    "sim   ducks/microduck.py mode as_trained · "
+                    "robot_allcollisions_backlash.xml, 70 colliding geoms (velstand)"])  # fmt: skip
 
     keys = [(int(idx[0]), True)] * round(5.0 * FPS) + [(int(p), False) for p in idx]
     cache: dict = {}

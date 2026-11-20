@@ -94,10 +94,10 @@ def _fine_run_micro(mode: str = "reference", seconds: float = trace.SECONDS,
     and in a backlash mode the backlash hinge angles. Only records; the sim is untouched."""
     from ducks import microduck as md
 
-    model = md.load_model(themed=True, collisions=md.MODES[mode]["collisions"],
-                          backlash=md.MODES[mode]["backlash"])  # fmt: skip
-    sim = md.MicroduckSim(md.Config(mode=mode, command=micro_command, ort_threads=ort_threads),
-                          model=model)  # fmt: skip
+    cfg = md.Config(mode=mode, command=micro_command, ort_threads=ort_threads)
+    model = md.load_model(themed=True, collisions=cfg.get("collisions"),
+                          backlash=cfg.get("backlash"))  # fmt: skip
+    sim = md.MicroduckSim(cfg, model=model)
     bam = sim.bam_ctrl.model
     fric: list = []
     compute = bam.compute_frictions

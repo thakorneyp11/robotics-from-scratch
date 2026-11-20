@@ -179,7 +179,7 @@ First numbers only; the side-by-side comparison with Open Duck comes later. All 
 - **There is no clock to break.** Unlike Open Duck, the Microduck observation has no phase input. Changing the control rate shifts speed smoothly: −25 % at 66.7 Hz, +13 % at 40 Hz, +25 % at 33.3 Hz. Slower control gives longer steps (5.5 vs 3.9 cm) at a lower stride rate.
 - **Raw accelerometer in place of projected gravity** (the script's `--raw-accelerometer`): at 0.3 m/s it steps faster (3.17 Hz) and turns 72° off course, tipping up to 71.5°. Along its own heading it covers 0.230 m/s; its net world-x speed is −0.0731 m/s. It is also the only config that moves at 0.15 m/s (0.0894 m/s, 1 fall in 5).
 - **Sim vs training vs robot, at 0.3 m/s:**
-  - The training setup (`as_trained`: backlash, all-collision model, implicitfast, 3–6 step command delay) walks 37 % faster, with 7.3 cm steps (heading turns 28°).
+  - The training setup (`as_trained`: backlash, velstand's training robot with its 70 colliding geoms, implicitfast, 3–6 step command delay) walks 34 % faster, with 7.1 cm steps (heading turns 24°).
   - Backlash alone: +11 %.
   - MuJoCo's position actuator instead of BAM: +15 %, but its heading turns 43° and it drifts 0.745 m sideways.
   - The robot's action path (`as_deployed`: scale 0.9, low-pass 0.5/0.7): −9 %. Scale 0.9 alone is −14 %, the low-pass alone +13 %.
@@ -190,7 +190,7 @@ First numbers only; the side-by-side comparison with Open Duck comes later. All 
 Two things to know when reading these numbers:
 
 - **The low-pass filter.** The robot's runtime says its 0.5/0.7 low-pass is "the values the alpha policies are TRAINED with" (`deploy/robotd.toml:232-235`, `robotd/src/control.rs:63-67`). The training configs at the pinned `microduck_rl` commit have no action filter, and Pollen's notes there say the policies are unfiltered.
-- **The training model.** The published walk policy trained on the all-collisions robot with backlash. `infer_policy.py` loads the ground-contact robot without backlash, so `reference` mode does too.
+- **The training model.** The published walk policy trained on the all-collisions robot with backlash, on which mjlab makes 70 robot geoms collide (`as_trained` uses that robot; an earlier version of this mode let only the two soles collide and measured +37 %, 7.3 cm steps and 28°). `infer_policy.py` loads the ground-contact robot without backlash, so `reference` mode does too.
 
 The stack map, drawn from the pinned sources: `media/micro/stack_map.png`.
 
