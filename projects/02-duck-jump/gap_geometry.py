@@ -65,6 +65,24 @@ TILE_SIZE = (2 * PLATFORM_LEN + W_MAX, PLATFORM_WIDTH)
 TOE_X = 0.034
 HEEL_X = 0.020
 
+# Success, shared by the GPU task (mdp_gap.py) and the CPU checks (gap_trial.py, replay.py):
+# both feet past the far edge, standing (tilt < 30 deg, trunk above SUCCESS_MIN_TRUNK_Z), for
+# HOLD_S of GROUNDED steps (a foot touching) in an unbroken run of standing-on-the-far-side
+# steps. A step without foot contact neither counts nor breaks the run (contact flicker).
+SUCCESS_MIN_TRUNK_Z = 0.08  # standing trunk is ~0.115; below 0.08 is a crouch / sprawl
+HOLD_S = 0.5
+
+
+def hold_steps(on, grounded) -> int:
+    """Longest success hold, in grounded steps: `on` (standing past the edge) and `grounded`
+    are per-step bools. The counter adds `grounded` while `on` and resets when not `on`."""
+    best = cur = 0
+    for o, g in zip(on, grounded, strict=True):
+        cur = cur + int(bool(g)) if o else 0
+        best = max(best, cur)
+    return best
+
+
 # Name of the terrain flat patch holding each tile's far edge (x_far, y_mid, 0).
 FAR_EDGE_PATCH = "gap_far_edge"
 

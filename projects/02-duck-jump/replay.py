@@ -52,13 +52,13 @@ import mujoco
 import numpy as np
 import onnxruntime as ort
 from ducks import microduck as md
-from gap_geometry import TOE_X
+from gap_geometry import HOLD_S, SUCCESS_MIN_TRUNK_Z, TOE_X, hold_steps
 
 ARM = 5  # eval_jumps.ARM / mdp.ARM_STEPS
 FALL_TILT = 50.0  # jump_high_env_cfg.FALL_TILT_DEG
 MIN_TRUNK_Z = 0.05  # jump_high_env_cfg.MIN_TRUNK_Z (on the take-off plane, z = 0)
 PIT_Z = -0.03  # gap: trunk 3 cm below the platform tops (gap_trial.PIT_Z, fell_in_pit)
-UPRIGHT_TILT, HOLD_S = 30.0, 0.5  # gap success (gap_trial.py)
+UPRIGHT_TILT = 30.0  # gap success (gap_geometry.hold_steps)
 JUMPED_MS = 40.0  # eval_jumps: a "jumper" flew >= 40 ms
 # one training episode per task (jump_high_env_cfg / onefoot_env_cfg EPISODE_LENGTH_S; the gap
 # task is built from JumpHigh and keeps its 3 s)
@@ -305,8 +305,10 @@ def gap_outcome(s: dict, ep: slice, last: int, n_ep: int, scene) -> dict:
           s["soles_min_x"][ep] > scene.far_x)  # fmt: skip
     edge = scene["edge_x"] if isinstance(scene, dict) else scene.edge_x
     far = scene["far_x"] if isinstance(scene, dict) else scene.far_x
-    on = on & s["landing"][ep] & (s["tilt"][ep] < UPRIGHT_TILT)
-    held, start = longest_run(on[:last])
+    # gap_geometry's success test (as mdp_gap): standing past the edge, counting landing-contact
+    # steps; a step without contact neither counts nor breaks the run
+    on = on & (s["tilt"][ep] < UPRIGHT_TILT) & (s["trunk_z"][ep] > SUCCESS_MIN_TRUNK_Z)
+    held = hold_steps(on[:last], s["landing"][ep][:last])
     success = held * dt >= HOLD_S
     terminated = last < n_ep
     com_x = s["com_x"][ep]

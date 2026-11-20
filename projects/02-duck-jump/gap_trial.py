@@ -47,17 +47,19 @@ import gap_scene as gs
 import numpy as np
 import pandas as pd
 from ducks import microduck as md
-from gap_geometry import D_RANGE, GAP_DEPTH, TOE_X
+from gap_geometry import D_RANGE, GAP_DEPTH, HOLD_S, SUCCESS_MIN_TRUNK_Z, TOE_X
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "data" / "gap_trials"
 TABLE_REAL = HERE / "data" / "gap_feasibility.json"  # eval_gap.py's output, when it exists
 TABLE_PLACEHOLDER = HERE / "data" / "gap_feasibility_placeholder.json"
 # Outcome thresholds, as Rfs-JumpGap (jump_gap_env_cfg.py) terminates and scores: a fall =
-# trunk 3 cm below the platform tops or tilt > 50 deg; success = both feet past the far edge,
-# on the landing platform, tilt < 30 deg, held 0.5 s.
+# trunk 3 cm below the platform tops or tilt > 50 deg; success = both soles past the far edge,
+# standing (tilt < 30 deg, trunk above SUCCESS_MIN_TRUNK_Z), for HOLD_S of steps with landing
+# contact in an unbroken standing run (gap_geometry.hold_steps: contact flicker neither counts
+# nor resets, as in mdp_gap).
 PIT_Z = -0.03
-FALL_TILT, UPRIGHT_TILT, HOLD_S = 50.0, 30.0, 0.5
+FALL_TILT, UPRIGHT_TILT = 50.0, 30.0
 WIDTHS = (0.05, 0.10, 0.15, 0.20, 0.30)
 D_TARGETS = tuple(float(x) for x in np.linspace(D_RANGE[0], D_RANGE[1], 4))
 SEEDS = (0, 1, 2)
@@ -233,10 +235,11 @@ def run_trial(spec: TrialSpec) -> dict:
             soles = gs.sole_world(d, scene.foot_geoms, scene.sole_verts)
             on = (
                 min(p[:, 0].min() for p in soles) > scene.far_x
-                and gs.platform_contacts(scene, d)["landing"] > 0
                 and tilt < UPRIGHT_TILT
+                and base[2] > SUCCESS_MIN_TRUNK_Z
             )
-            hold = hold + 1 if on else 0
+            grounded = gs.platform_contacts(scene, d)["landing"] > 0
+            hold = hold + int(grounded) if on else 0
             if hold * dt >= HOLD_S:
                 crossed = True
         steps.append(dict(

@@ -65,11 +65,10 @@ FOOT_SITES = ("left_foot", "right_foot")
 ARM_STEPS = 5  # 0.1 s after reset before phi moves (as mdp.ARM_STEPS)
 UPRIGHT_COS = math.cos(math.radians(30.0))
 CLOSE_S = 1.0  # phi stops rising this long before the timeout: landing is confirmable in time
-HOLD_S = 0.5  # success: both feet on the landing platform, upright, this long
+HOLD_S = geometry.HOLD_S  # success: grounded steps standing on the landing platform
 PROGRESS_PAST = 0.10  # phi cap: COM this far beyond the far edge (m)
 FOOT_ON = 0.01  # a foot site must be this far beyond the far edge (m); heel is 0.020 behind it
-SUCCESS_MIN_TRUNK_Z = 0.08  # standing trunk is ~0.115; below 0.08 is a crouch / sprawl (also
-# the "standing" floor for phi)
+SUCCESS_MIN_TRUNK_Z = geometry.SUCCESS_MIN_TRUNK_Z  # also the "standing" floor for phi
 PIT_MARGIN = 0.03  # pit termination: trunk this far below the platform tops (m)
 
 
