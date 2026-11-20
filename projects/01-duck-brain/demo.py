@@ -394,7 +394,7 @@ def main(duck: str = "open") -> None:
     how_it_works.make(run, MEDIA / "how_it_works.mp4", stack_clip=finale,
                       poster=MEDIA / "sensor_map.png")  # fmt: skip
     print()
-    report.main(duck)
+    report.main(d.name)
 
 
 if __name__ == "__main__":
