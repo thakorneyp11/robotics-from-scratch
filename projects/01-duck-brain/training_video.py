@@ -879,21 +879,21 @@ def v_panel(it: int, m: dict, tests: dict, tm: pd.DataFrame, last: int) -> np.nd
         for chunk in _wrap(m_describe(m), 64):
             txt(24, yy, chunk, 11.5)
             yy += 20
-        txt(24, 466, "Pollen's velstand_bench.py (GPU, flat, training DR, 32 envs a case)", 10,
+        txt(24, 460, "Pollen's velstand_bench.py (GPU, flat, training DR, 32 envs a case)", 10,
             theme.MUTED)  # fmt: skip
         b = tests.get("bench")
         if b is None:
             txt(24, 486, "not benchmarked", 10.5, **MONO)
         else:
-            txt(24, 484, f"rise (6 families): {num(b['rise'], '.0f')} % upright at 12 s", 10.5,
+            txt(24, 478, f"rise (6 families): {num(b['rise'], '.0f')} % upright at 12 s", 10.5,
                 **MONO)  # fmt: skip
-            txt(24, 502, f"push {V_SHOVE:.1f} m/s: {num(b['fell'], '.0f')} % fell, "
+            txt(24, 496, f"push {V_SHOVE:.1f} m/s: {num(b['fell'], '.0f')} % fell, "
                 f"{num(b['rec'], '.0f')} % of those up again", 10.5, **MONO)  # fmt: skip
         if ours:
-            txt(24, 518, f"where the score comes from (10 largest of {n_terms} terms)", 10.5,
+            txt(24, 526, f"where the score comes from (10 largest of {n_terms} terms)", 10.5,
                 theme.MUTED)  # fmt: skip
             for j, (k, v) in enumerate(zip(terms, vals, strict=True)):
-                yy = 540 + j * 17
+                yy = 547 + j * 16.5
                 txt(24, yy, k.split("/")[-1], 8.5, **MONO)
                 ax.add_patch(plt.Rectangle((330, yy - 5), 130 * v / top, 10,
                              color=theme.ACCENT if v >= 0 else theme.ACCENT_2, lw=0))  # fmt: skip

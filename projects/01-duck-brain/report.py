@@ -115,7 +115,7 @@ def main_micro_training(run: str = "walk") -> None:
           f"{task['num_envs']} envs x {per / task['num_envs']:.0f} steps), "
           f"time elapsed {elapsed}")  # fmt: skip
     overflow = text.count("contact match overflow")
-    print(f"log lines 'contact match overflow' (Option.ncontact_sensor_maxmatch): {overflow}")
+    print(f"log lines 'contact match overflow' (Option.contact_sensor_maxmatch): {overflow}")
     ex = [json.loads(line) for line in (te.run_dir("micro", run) / "exports.jsonl").open()]
     print(f"exports: {len(ex)} ONNX checkpoints, torch-vs-ONNX probe max |diff| "
           f"{max(e['probe_max_abs_diff'] for e in ex):.1e}")  # fmt: skip
