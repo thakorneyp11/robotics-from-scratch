@@ -25,7 +25,7 @@ Outputs under data/gap_trials/<tag>/:
   summary.json     error statistics over the batch
 
   uv run python projects/02-duck-jump/gap_trial.py --grid            # 5 w x 4 d x 3 seeds
-  uv run python projects/02-duck-jump/gap_trial.py --width 0.15 --d-target 0.06 --seed 0
+  uv run python projects/02-duck-jump/gap_trial.py --width 0.15 --d-target 0.025 --seed 0
   uv run python projects/02-duck-jump/gap_trial.py --calibrate       # gait start / coast
 """
 
@@ -441,7 +441,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--mode", choices=("v0", "v1"), default="v1")
     ap.add_argument("--width", type=float)
-    ap.add_argument("--d-target", type=float, default=0.06)
+    ap.add_argument("--d-target", type=float, default=0.025)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--start-d", type=float)
     ap.add_argument("--grid", action="store_true", help="5 widths x 4 d targets x 3 seeds")

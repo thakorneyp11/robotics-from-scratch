@@ -37,7 +37,7 @@ import torch  # noqa: E402
 
 ARM = 5  # matches mdp_gap.ARM_STEPS
 WIDTHS = (0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30)
-DISTS = (0.02, 0.06, 0.10)
+DISTS = (0.01, 0.025, 0.04)
 
 
 def build(task: str, widths, dists, reps: int, device: str, blind: bool):

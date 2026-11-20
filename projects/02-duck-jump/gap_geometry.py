@@ -49,8 +49,12 @@ PLATFORM_WIDTH = 0.60
 # nominal stance point, a little behind the edge.
 EDGE_X = 0.10
 
-# Spawn distance from the front of the feet (toe) to the take-off edge (m).
-D_RANGE = (0.02, 0.10)
+# Spawn distance from the front of the feet (toe) to the take-off edge (m). v1 used
+# (0.02, 0.10): success needs the foot site 1 cm past the far edge, i.e. d + w + 4.4 cm of
+# travel, so even w ~ 0 asked for 6-14 cm (the 1.0 A open-loop long jump is 12.5 cm) and
+# after 300 iterations successes stayed ~1 %, the curriculum stuck at level 0. The planner
+# stops within ~6 mm of its target (gap_trial), so the take-off can start close to the edge.
+D_RANGE = (0.005, 0.04)
 
 # Tile size (x, y): take-off + widest gap + landing (m).
 TILE_SIZE = (2 * PLATFORM_LEN + W_MAX, PLATFORM_WIDTH)

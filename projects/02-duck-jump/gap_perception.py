@@ -629,7 +629,7 @@ class FeasibilityTable:
 
 @dataclass
 class PlannerConfig:
-    d_target: float = 0.06  # stop when d_hat <= d_target + stop_lead (m)
+    d_target: float = 0.025  # stop when d_hat <= d_target + stop_lead (m)
     stop_lead: float = 0.0  # coast after vx -> 0 (gap_trial.py --calibrate measures it)
     vx: float = 0.3
     start_s: float = 0.5  # stand before walking
