@@ -52,6 +52,39 @@ _JUMP_HIGH_V2 = dict(
     init_checkpoint=VELSTAND_RUN / "model_2999.pt",
     warm_start=True,
 )
+# phase 2b, one foot. Stage A warm-starts from VelStand; stage B from the best JumpHigh v2
+# checkpoint at the same current limit (same 61/76 layout).
+# PLACEHOLDERS: point these at the chosen JumpHigh v2 checkpoints before launching stage B.
+_JH_RUNS = MICRO_RL / "logs/rsl_rl/rfs_jump_high"
+JUMP_HIGH_BEST_1A0 = _JH_RUNS / "PLACEHOLDER_jump_high_v2_1a0/model_N.pt"
+JUMP_HIGH_BEST_1A75 = _JH_RUNS / "PLACEHOLDER_jump_high_v2_1a75/model_N.pt"
+_ONEFOOT_STAND = dict(
+    experiment="rfs_onefoot_stand",
+    num_envs=4096,
+    iterations=1000,
+    every=100,  # 11 checkpoints: 0, 100, ..., 900, 999
+    init_checkpoint=VELSTAND_RUN / "model_2999.pt",
+    warm_start=True,
+)
+_JUMP_ONEFOOT = dict(
+    experiment="rfs_jump_onefoot",
+    num_envs=4096,
+    iterations=1500,
+    every=150,  # 11 checkpoints: 0, 150, ..., 1350, 1499
+    warm_start=True,
+)
+# phase 2c, gap jump: warm start from the best JumpHigh v2 checkpoint at the same current limit
+# (same 61/76 layout). PLACEHOLDERS (missing files, so a launch fails loudly): point them at the
+# chosen checkpoints before launching.
+JUMP_GAP_INIT_1A0 = _JH_RUNS / "PLACEHOLDER_jump_gap_init_jump_high_v2_1a0/model_N.pt"
+JUMP_GAP_INIT_1A75 = _JH_RUNS / "PLACEHOLDER_jump_gap_init_jump_high_v2_1a75/model_N.pt"
+_JUMP_GAP = dict(
+    experiment="rfs_jump_gap",
+    num_envs=4096,
+    iterations=2000,
+    every=200,  # 11 checkpoints: 0, 200, ..., 1800, 1999
+    warm_start=True,
+)
 TASKS = {
     # later: onefoot_stand, jump_onefoot (warm start from jump_high), jump_gap
     # reward v2 (COM frontier, clawback on a fall, frontier closes 1 s before the timeout)
@@ -79,6 +112,49 @@ TASKS = {
         run_name="jump_high_ws_s42",
         init_checkpoint=VELSTAND_RUN / "model_2999.pt",
         warm_start=True,
+    ),
+    # phase 2b: stage A, stand on the commanded foot (rfs_duck_tasks/tasks/onefoot_env_cfg.py)
+    "onefoot_stand_1a0": dict(
+        _ONEFOOT_STAND,
+        task_id="Rfs-OneFoot-Stand-Backlash-MicroDuck",
+        unit="duck-onefoot-stand-1a0",
+        run_name="onefoot_stand_1a0_s42",
+    ),
+    "onefoot_stand_1a75": dict(
+        _ONEFOOT_STAND,
+        task_id="Rfs-OneFoot-Stand-Backlash-1A75-MicroDuck",
+        unit="duck-onefoot-stand-1a75",
+        run_name="onefoot_stand_1a75_s42",
+    ),
+    # phase 2b: stage B, jump and land on the commanded foot
+    "jump_onefoot_1a0": dict(
+        _JUMP_ONEFOOT,
+        task_id="Rfs-JumpOneFoot-Backlash-MicroDuck",
+        unit="duck-jump-onefoot-1a0",
+        run_name="jump_onefoot_1a0_s42",
+        init_checkpoint=JUMP_HIGH_BEST_1A0,
+    ),
+    "jump_onefoot_1a75": dict(
+        _JUMP_ONEFOOT,
+        task_id="Rfs-JumpOneFoot-Backlash-1A75-MicroDuck",
+        unit="duck-jump-onefoot-1a75",
+        run_name="jump_onefoot_1a75_s42",
+        init_checkpoint=JUMP_HIGH_BEST_1A75,
+    ),
+    # phase 2c: gap jump (rfs_duck_tasks/tasks/jump_gap_env_cfg.py), warm start from JumpHigh v2
+    "jump_gap_1a0": dict(
+        _JUMP_GAP,
+        task_id="Rfs-JumpGap-Backlash-MicroDuck",
+        unit="duck-jump-gap-1a0",
+        run_name="jump_gap_1a0_s42",
+        init_checkpoint=JUMP_GAP_INIT_1A0,
+    ),
+    "jump_gap_1a75": dict(
+        _JUMP_GAP,
+        task_id="Rfs-JumpGap-Backlash-1A75-MicroDuck",
+        unit="duck-jump-gap-1a75",
+        run_name="jump_gap_1a75_s42",
+        init_checkpoint=JUMP_GAP_INIT_1A75,
     ),
 }
 EXPERIMENT_TASK = {v["experiment"]: k for k, v in TASKS.items()}

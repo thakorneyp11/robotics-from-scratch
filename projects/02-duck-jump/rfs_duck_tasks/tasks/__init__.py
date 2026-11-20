@@ -22,3 +22,34 @@ for _task, _amps in ((JUMP_HIGH, MAX_CURRENT_A), (JUMP_HIGH_1A75, BAM_DEFAULT_CU
         rl_cfg=JumpHighRlCfg,
         runner_cls=MicroduckOnPolicyRunner,
     )
+
+# phase 2b: one foot (stage A stand, stage B jump + one-foot landing), both current limits
+from rfs_duck_tasks.tasks import onefoot_env_cfg as _of  # noqa: E402
+
+for _task, _amps, _make, _rl in (
+    (_of.STAND_TASK_ID, MAX_CURRENT_A, _of.make_onefoot_stand_env_cfg, _of.OneFootStandRlCfg),
+    (_of.STAND_TASK_ID_1A75, BAM_DEFAULT_CURRENT_A, _of.make_onefoot_stand_env_cfg,
+     _of.OneFootStandRlCfg),
+    (_of.JUMP_TASK_ID, MAX_CURRENT_A, _of.make_jump_onefoot_env_cfg, _of.JumpOneFootRlCfg),
+    (_of.JUMP_TASK_ID_1A75, BAM_DEFAULT_CURRENT_A, _of.make_jump_onefoot_env_cfg,
+     _of.JumpOneFootRlCfg),
+):  # fmt: skip
+    register_mjlab_task(
+        task_id=_task,
+        env_cfg=_make(max_current=_amps),
+        play_env_cfg=_make(play=True, max_current=_amps),
+        rl_cfg=_rl,
+        runner_cls=MicroduckOnPolicyRunner,
+    )
+
+# phase 2c: gap jump, both current limits
+from rfs_duck_tasks.tasks import jump_gap_env_cfg as _gap  # noqa: E402
+
+for _task, _amps in ((_gap.TASK_ID, MAX_CURRENT_A), (_gap.TASK_ID_1A75, BAM_DEFAULT_CURRENT_A)):
+    register_mjlab_task(
+        task_id=_task,
+        env_cfg=_gap.make_jump_gap_env_cfg(max_current=_amps),
+        play_env_cfg=_gap.make_jump_gap_env_cfg(play=True, max_current=_amps),
+        rl_cfg=_gap.JumpGapRlCfg,
+        runner_cls=MicroduckOnPolicyRunner,
+    )
