@@ -54,12 +54,13 @@ _JUMP_HIGH_V2 = dict(
 )
 # phase 2b, one foot. Stage A warm-starts from VelStand; stage B from the best JumpHigh v2
 # checkpoint at the same current limit (same 61/76 layout).
-# PLACEHOLDERS: point these at the chosen JumpHigh v2 checkpoints before launching stage B.
 _JH_RUNS = MICRO_RL / "logs/rsl_rl/rfs_jump_high"
 # 1.0 A: iteration 1600 of the v2 run, the highest checkpoint that lands upright in eval_jumps
 # (64/64 survived, COM +3.71 cm, end tilt 3 deg; 1999: +4.25 cm but end tilt 28 deg)
 JUMP_HIGH_BEST_1A0 = _JH_RUNS / "2026-11-20_23-20-42_jump_high_v2_1a0_s42/model_1600.pt"
-JUMP_HIGH_BEST_1A75 = _JH_RUNS / "PLACEHOLDER_jump_high_v2_1a75/model_N.pt"
+# 1.75 A: iteration 600 of the v2 run, the highest checkpoint that lands upright in eval_jumps
+# (64/64 survived, COM +5.13 cm, end tilt 3 deg; from 800 on, end tilt 20-24 deg)
+JUMP_HIGH_BEST_1A75 = _JH_RUNS / "2026-11-21_00-53-52_jump_high_v2_1a75_s42/model_600.pt"
 _ONEFOOT_STAND = dict(
     experiment="rfs_onefoot_stand",
     num_envs=4096,
@@ -76,10 +77,9 @@ _JUMP_ONEFOOT = dict(
     warm_start=True,
 )
 # phase 2c, gap jump: warm start from the best JumpHigh v2 checkpoint at the same current limit
-# (same 61/76 layout). PLACEHOLDERS (missing files, so a launch fails loudly): point them at the
-# chosen checkpoints before launching.
+# (same 61/76 layout), the same checkpoints as the one-foot jump.
 JUMP_GAP_INIT_1A0 = JUMP_HIGH_BEST_1A0
-JUMP_GAP_INIT_1A75 = _JH_RUNS / "PLACEHOLDER_jump_gap_init_jump_high_v2_1a75/model_N.pt"
+JUMP_GAP_INIT_1A75 = JUMP_HIGH_BEST_1A75
 _JUMP_GAP = dict(
     experiment="rfs_jump_gap",
     num_envs=4096,
