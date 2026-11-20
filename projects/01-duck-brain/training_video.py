@@ -408,9 +408,11 @@ def m_capture(onnx, run: str, mode: str, seed: int, models, kick=None):
     recs = sim.run(te.SECONDS, on_physics=grab, stop_on_fall=False)
     del sim
     gc.collect()  # see te.micro_run
-    m = te.classify_micro(recs)
+    ft = te.MICRO_RUNS[run].get("fall_tilt")
+    m = te.classify_micro(recs, ft)
     m["fall_t"] = m["survived_s"] if m["fell"] else None
     m["kick"] = None if kick is None else te.push_kick(*kick)
+    m["through"] = ft is not None  # 70-geom robot: play on past a fall, to show the recovery
     a = {k: np.array(v) for k, v in rows.items()}
     run_ = viz.FineRun(models[mode], None, a["t"], a["qpos"], a["qvel"], a["ctrl"], a["k"],
                        a["counter"], duck="micro", dt=md.SIM_DT, torque=a["torque"])  # fmt: skip
@@ -418,18 +420,38 @@ def m_capture(onnx, run: str, mode: str, seed: int, models, kick=None):
 
 
 def m_indices(run, m: dict, speed: float = 1.0, t0: float = 0.0, t1=None) -> np.ndarray:
-    """Physics steps to show: at most up to the fall (training ends the episode there)."""
-    end = te.SECONDS if m["fall_t"] is None else min(te.SECONDS, m["fall_t"])
+    """Physics steps to show: at most up to the fall (training ends the episode there), unless
+    the run plays through (velstand: the 70-geom robot can lie and get up)."""
+    dur = m.get("dur", te.SECONDS)
+    end = dur if m["fall_t"] is None or m.get("through") else min(dur, m["fall_t"])
     t1 = end if t1 is None else min(t1, end)
     step = max(1, round(1 / (FPS * run.dt) * speed))
     idx, end = np.arange(run.at(t0), run.at(t1), step), run.at(t1)
     return np.r_[idx, end]  # always end on the fall itself (or 12 s)
 
 
-def m_status(m: dict, t: float) -> tuple[str, str]:
+def m_upright(run, p: int) -> bool:
+    """Recovered, as te.RECOVERED_*: tilt < 25 deg and trunk z > 9 cm."""
+    w, x, y, z = run.qpos[p, 3:7]
+    tilt = np.degrees(np.arccos(np.clip(1 - 2 * (x * x + y * y), -1, 1)))
+    return bool(tilt < te.RECOVERED_TILT and run.qpos[p, 2] > te.RECOVERED_Z)
+
+
+def m_status(m: dict, t: float, run=None, p: int | None = None) -> tuple[str, str]:
+    if m.get("getup"):
+        if np.isfinite(m["t_up"]) and t >= m["t_up"] - 1e-9:
+            return f"UP at {m['t_up']:.2f} s", theme.ACCENT
+        return f"t {t:4.2f} s  lying", theme.FG
     if m["fall_t"] is not None and t >= m["fall_t"] - 1e-9:
+        if m.get("through") and run is not None and m_upright(run, p):
+            return f"UP again (fell at {m['fall_t']:.1f} s)", theme.ACCENT
         return f"FELL at {m['fall_t']:.1f} s", theme.BAD
     return f"t {t:4.1f} s", theme.FG
+
+
+def m_label(it: int) -> str:
+    return {-1: "shipped velstand", -2: "shipped alpha_walking",
+            te.OUR_WALK: f"our walk {te.OUR_WALK_IT}"}.get(it, f"iteration {it}")  # fmt: skip
 
 
 def m_track(run, idx, z: float = 0.1):
@@ -443,20 +465,24 @@ def m_track(run, idx, z: float = 0.1):
     return lambda i: (float(sm[i, 0]), float(sm[i, 1]), z)
 
 
-def m_grid_cell(it: int, run, m: dict) -> np.ndarray:
-    """(SECONDS x FPS, h, w, 3): the run up to its fall, then held (one cell is 97 MB)."""
-    idx = m_indices(run, m)
-    r = viz.DuckRenderer(run, M_CELL, dict(M_CELL_CAM, lookat=(0, 0, 0.12)), attribution=False,
-                         track=m_track(run, idx, 0.12))  # fmt: skip
-    n = round(te.SECONDS * FPS)
+def m_grid_cell(it: int, run, m: dict, idx=None, n=None, static: bool = False) -> np.ndarray:
+    """(SECONDS x FPS, h, w, 3): the run up to its fall, then held (one cell is 97 MB).
+    idx / n: the physics steps and frame count to show; static: a fixed camera (get-up)."""
+    idx = m_indices(run, m) if idx is None else idx
+    look = (*run.qpos[0, :2], 0.08) if static else (0, 0, 0.12)
+    track = None if static else m_track(run, idx, 0.12)
+    r = viz.DuckRenderer(run, M_CELL, dict(M_CELL_CAM, lookat=look), attribution=False,
+                         track=track)  # fmt: skip
+    n = round(te.SECONDS * FPS) if n is None else n
     out = np.empty((n, *M_CELL, 3), np.uint8)
     for j, p in enumerate(idx[:n]):
         f = r.frame(int(p))
-        f = compose.label(f, f"iteration {it}", pos="tl", size=20, color=theme.ACCENT)
-        s, c = m_status(m, run.t[p])
+        f = compose.label(f, m_label(it), pos="tl", size=20, color=theme.ACCENT)
+        s, c = m_status(m, run.t[p], run, int(p))
         f = compose.label(f, s, pos="bl", size=17, mono=True, color=c)
-        dx, dy = run.qpos[p, :2] - run.qpos[0, :2]
-        f = compose.label(f, f"x {dx:+.2f} y {dy:+.2f}", pos="br", size=15, mono=True)
+        if not (m.get("getup") or m.get("through")):  # their status line needs the room
+            dx, dy = run.qpos[p, :2] - run.qpos[0, :2]
+            f = compose.label(f, f"x {dx:+.2f} y {dy:+.2f}", pos="br", size=15, mono=True)
         if m.get("kick") is not None and any(
             0 <= run.counter[p] - c0 < 0.8 / run.dt for c0 in M_PUSH_STEPS
         ):
@@ -471,7 +497,7 @@ def m_grid_cell(it: int, run, m: dict) -> np.ndarray:
 M_PUSH_STEPS = tuple(round(t / 0.005) for t in (4.0, 8.0))  # experiments.MICRO_PUSH_T
 
 
-def m_curve_cell(tm: pd.DataFrame, show) -> np.ndarray:
+def m_curve_cell(tm: pd.DataFrame, show, text_top: bool = False) -> np.ndarray:
     h, w = M_CELL
     fig, ax = plt.subplots(figsize=(w / 100, h / 100), dpi=100)
     r = tm["Train/mean_reward"]
@@ -481,8 +507,9 @@ def m_curve_cell(tm: pd.DataFrame, show) -> np.ndarray:
     ax.set_title("training reward", loc="left", fontsize=11)
     ax.set_xlabel("PPO iteration", fontsize=9)
     ax.tick_params(labelsize=8)
-    ax.text(0.98, 0.04, f"film: {M_FILM_MODE}\n{M_FILM_VX:g} m/s forward", transform=ax.transAxes,
-            ha="right", va="bottom", fontsize=9, color=theme.FG, **MONO)  # fmt: skip
+    y, va = (0.96, "top") if text_top else (0.04, "bottom")
+    ax.text(0.98, y, f"film: {M_FILM_MODE}\n{M_FILM_VX:g} m/s forward", transform=ax.transAxes,
+            ha="right", va=va, fontsize=9, color=theme.FG, **MONO)  # fmt: skip
     fig.tight_layout()
     img = compose.figure_to_array(fig)
     plt.close(fig)
@@ -510,8 +537,19 @@ def m_grid(cells: list[np.ndarray], curve: np.ndarray, gap: int = 4) -> Iterator
 
 def m_describe(m: dict) -> str:
     mode = m["mode"]
+    if m.get("getup"):
+        joints, lying = m["family"].split(" ", 1)
+        how = {"face-down": "face down", "face-up": "on its back", "side": "on its side"}[lying]
+        how += ", HOME joints" if joints == "home" else ", random joints"
+        if m["upright_end"]:
+            return f"Starts lying {how}; gets up for good at {m['t_up']:.2f} s."
+        return (f"Starts lying {how}; still down after {te.GETUP_S:.0f} s (tilt "
+                f"{m['tilt_end']:.0f}°).")  # fmt: skip
     if mode.startswith("falls"):
         steps = f"after {m['steps']} steps" if m["steps"] else "before taking a single step"
+        if m.get("through"):
+            end = "up again by" if m["upright_end"] else "still down at"
+            return f"{mode.capitalize()} {m['survived_s']:.1f} s in, {steps}; {end} 12 s."
         return (f"{mode.capitalize()} {m['survived_s']:.1f} s in, {steps}. Training ends the "
                 "episode once the trunk tilts past 70°.")  # fmt: skip
     if mode == "stands, never steps":
@@ -527,16 +565,23 @@ def m_describe(m: dict) -> str:
 
 
 def m_closeup(it: int, run, m: dict, summ: pd.DataFrame, tm: pd.DataFrame, push: pd.DataFrame,
-              last: int) -> Iterator[np.ndarray]:  # fmt: skip
-    """Real time up to 1 s before the fall, then 0.25x through it; or 5 s of walking. A
-    generator: the render beside the (static) panel, one frame at a time, faded in and out."""
-    if m["fall_t"] is not None:
+              last: int, panel=None) -> Iterator[np.ndarray]:  # fmt: skip
+    """Real time up to 1 s before the fall, then 0.25x through it; or 5 s of walking; or (a
+    get-up run) 3 s in real time, then the attempt replayed at 0.25x. A generator: the render
+    beside the (static) panel, one frame at a time, faded in and out."""
+    slow_name = "slow motion 0.25×"
+    if m.get("getup"):
+        rt = m_indices(run, m, 1.0, 0.0, 3.0)
+        t1 = min(3.0, max(1.5, m["t_up"] + 0.5)) if np.isfinite(m["t_up"]) else 2.0
+        idx, slow_from = np.r_[rt, m_indices(run, m, 0.25, 0.0, t1)], len(rt)
+        slow_name = "replay 0.25×"
+    elif m["fall_t"] is not None:
         a = max(0.0, m["fall_t"] - 1.0)
         rt = m_indices(run, m, 1.0, 0.0, a)
         idx, slow_from = np.r_[rt, m_indices(run, m, 0.25, a)], len(rt)
     else:
         idx, slow_from = m_indices(run, m, 1.0, 4.0, 9.0), None
-    panel = m_panel(it, m, summ, tm, push, last)
+    panel = m_panel(it, m, summ, tm, push, last) if panel is None else panel
     r = viz.DuckRenderer(run, DUCK, dict(M_CLOSE_CAM, lookat=(0, 0, 0.11)),
                          track=m_track(run, idx, 0.11))  # fmt: skip
     n_in, n_out = 5, 4
@@ -545,9 +590,9 @@ def m_closeup(it: int, run, m: dict, summ: pd.DataFrame, tm: pd.DataFrame, push:
         for n, p in enumerate(idx):
             f = r.frame(int(p), viz.Overlay(contacts=True))
             slow = slow_from is not None and n >= slow_from
-            f = compose.label(f, "slow motion 0.25×" if slow else "real time", pos="bl", size=20,
+            f = compose.label(f, slow_name if slow else "real time", pos="bl", size=20,
                               mono=True)  # fmt: skip
-            s, c = m_status(m, run.t[p])
+            s, c = m_status(m, run.t[p], run, int(p))
             f = compose.label(f, s, pos="br", size=20, mono=True, color=c)
             f = np.concatenate([f, panel], axis=1)
             if n < n_in:  # as video.fade
@@ -707,8 +752,340 @@ def m_chart(tm: pd.DataFrame, summ: pd.DataFrame, push: pd.DataFrame, run: str, 
     return img
 
 
+# --- the velstand run (walk + get up): a get-up chapter, play-through falls, its own panel ------
+V_SHOVE = 1.0  # m/s: 0.6 rarely fells the velstand checkpoints; at 1.0 most fall, then get up
+V_GRID_START = ("home face-up", 0)  # the get-up grid: every policy from the same start
+V_CLOSE_START = ("rj side", 0)  # the close-ups: random joints, on its side (post-fall-like)
+V_GRID_SLOW, V_GRID_SIM_S = 0.25, 2.5  # the get-up grid: the first 2.5 s at 0.25x (10 s)
+V_SHOW_REFS = (-1,)  # shipped velstand fills the 8th grid slot
+
+
+def v_short(it: int) -> str:
+    return {-1: "pub. vs", -2: "pub. α", te.OUR_WALK: "walk 3999"}.get(it, str(it))
+
+
+def m_capture_getup(onnx, run: str, mode: str, start: tuple[str, int], models):
+    """One get-up start (te.getup_run) with state at every physics step."""
+    from ducks import microduck as md
+
+    fam = next(f for f in te.GETUP_FAMILIES if f[0] == start[0])
+    rows = {k: [] for k in ("t", "qpos", "qvel", "ctrl", "torque", "k", "counter")}
+
+    def grab(s) -> None:
+        rows["t"].append(s.data.time)
+        rows["qpos"].append(s.data.qpos.copy())
+        rows["qvel"].append(s.data.qvel.copy())
+        rows["ctrl"].append(s.bam_ctrl.q_target.copy())
+        rows["torque"].append(s.data.ctrl.copy())
+        rows["k"].append(s.k - 1)
+        rows["counter"].append(s.counter)
+
+    recs = te.getup_run(onnx, run, mode, fam, start[1], lambda cfg: models[mode], grab)
+    gc.collect()
+    m = {**te.classify_getup(recs), "getup": True, "family": fam[0], "fall_t": None,
+         "dur": te.GETUP_S, "kick": None, "mode": "gets up"}  # fmt: skip
+    a = {k: np.array(v) for k, v in rows.items()}
+    run_ = viz.FineRun(models[mode], None, a["t"], a["qpos"], a["qvel"], a["ctrl"], a["k"],
+                       a["counter"], duck="micro", dt=md.SIM_DT, torque=a["torque"])  # fmt: skip
+    return run_, m
+
+
+def v_tests(it: int, summ, push, getup, bench) -> dict:
+    """Every test number a velstand close-up panel shows, for one policy."""
+    out = {}
+    for mode in te.MICRO_MODES:
+        s = summ.loc[(mode, M_FILM_VX, it)]
+        p = push[(push["mode"] == mode) & (push.vx == M_FILM_VX) & (push.iteration == it)
+                 & (push.magnitude == V_SHOVE)]  # fmt: skip
+        g = getup[(getup["mode"] == mode) & (getup.iteration == it)]
+        out[mode] = dict(falls=s.falls, fwd=s.speed_fwd, yaw=s.yaw_deg, sf=int(p.fell.sum()),
+                         su=int((p.fell & p.upright_end).sum()), gu=int(g.upright_end.sum()),
+                         gn=len(g), gt=float(g.t_up.median()))  # fmt: skip
+    if bench is not None and it in set(bench.iteration):
+        b = bench[bench.iteration == it]
+        rise = b[(b.battery == "rise") & (b.metric == "rec")].value.mean()
+        pb = b[(b.battery == "push") & (b.case == f"push {V_SHOVE} m/s")].set_index("metric")
+        out["bench"] = dict(rise=rise, fell=pb.value.get("fell", np.nan),
+                            rec=pb.value.get("rec_of_fell", np.nan))  # fmt: skip
+    return out
+
+
+def v_panel(it: int, m: dict, tests: dict, tm: pd.DataFrame, last: int) -> np.ndarray:
+    """The velstand close-up's right-hand panel."""
+    from train_progress import MICRO_TASKS
+
+    W, H = PANEL[1], PANEL[0]
+    ours = it in tm.index and it >= 0
+    walk_steps = MICRO_TASKS["walk"]["iterations"] * M_STEPS_PER_ITER
+    if ours:
+        row = tm.loc[it]
+        terms = sorted((k for k in tm.columns if k.startswith("Episode_Reward/")),
+                       key=lambda k: -abs(row[k]))[:10]  # fmt: skip
+        vals = [row[k] * M_EPISODE_S for k in terms]
+        top = max(abs(v) for v in vals) or 1.0
+        n_terms = sum(k.startswith("Episode_Reward/") for k in tm.columns)
+
+    def num(v: float, f: str) -> str:
+        return format(v, f) if np.isfinite(v) else "n/a"
+
+    def setup(fig, ax):
+        ax.set_position((0, 0, 1, 1))
+        fig.patch.set_facecolor(theme.BG)
+
+    def draw(ax, i):
+        ax.set_xlim(0, W)
+        ax.set_ylim(H, 0)
+        ax.axis("off")
+        txt = lambda x, y, s, size=12, color=theme.FG, **kw: ax.text(  # noqa: E731
+            x, y, s, fontsize=size, color=color, va="center", **kw
+        )
+        box = lambda y, h: ax.add_patch(FancyBboxPatch(  # noqa: E731
+            (20, y), W - 40, h, boxstyle="round,pad=0,rounding_size=8", fc=theme.PANEL,
+            ec="#2A3340"))  # fmt: skip
+        if ours:
+            steps = (it + 1) * M_STEPS_PER_ITER
+            txt(24, 26, f"PPO iteration {it} / {last} (VelStand)", 12, theme.MUTED, **MONO)
+            txt(24, 56, f"{steps / 1e6:.1f} M steps of get-up practice", 22, theme.ACCENT,
+                weight="semibold")  # fmt: skip
+            txt(24, 84, f"on top of our walk's {walk_steps / 1e6:.1f} M (its warm start)", 10.5,
+                theme.MUTED)  # fmt: skip
+            box(100, 62)
+            txt(36, 118, f"training reward {row['Train/mean_reward']:6.1f}  episode "
+                f"{row['Train/mean_episode_length']:4.0f}/1000 steps", 11.5, **MONO)  # fmt: skip
+            txt(36, 145, "rsl_rl: random commands, rough floor, shoves, prone spawns", 10,
+                theme.MUTED)  # fmt: skip
+        else:
+            txt(24, 26, m_label(it), 12, theme.MUTED, **MONO)
+            txt(24, 56, "Pollen's shipped policy", 22, theme.FG, weight="semibold")
+            txt(24, 84, "reference: not part of our run", 10.5, theme.MUTED)
+        box(174, 196)
+        txt(36, 192, "our tests (MicroduckSim, CPU)", 10.5, theme.MUTED)
+        y = 216
+        rows = (("walk 0.3", "w"), (f"shove {V_SHOVE:.1f}", "s"), ("get-up", "g"))
+        for label, key in rows:
+            for mode in te.MICRO_MODES:
+                t = tests[mode]
+                if key == "w":
+                    s = f"falls {t['falls']} fwd {num(t['fwd'], '+.3f')} turn {t['yaw']:+4.0f}°"
+                elif key == "s":
+                    s = f"fell {t['sf']}/8, up again {t['su']}"
+                else:
+                    s = f"upright {t['gu']}/{t['gn']}, median {num(t['gt'], '.2f')} s"
+                txt(36, y, f"{label:9s} {mode:10s} {s}", 10.5, M_MODE_COLOR[mode], **MONO)
+                y += 25
+        col = theme.ACCENT if m["upright_end"] else theme.BAD
+        txt(24, 392, f"this start ({M_FILM_MODE}): {m['family']}", 13.5, col, weight="semibold")
+        yy = 418
+        for chunk in _wrap(m_describe(m), 64):
+            txt(24, yy, chunk, 11.5)
+            yy += 20
+        txt(24, 466, "Pollen's velstand_bench.py (GPU, flat, training DR, 32 envs a case)", 10,
+            theme.MUTED)  # fmt: skip
+        b = tests.get("bench")
+        if b is None:
+            txt(24, 486, "not benchmarked", 10.5, **MONO)
+        else:
+            txt(24, 484, f"rise (6 families): {num(b['rise'], '.0f')} % upright at 12 s", 10.5,
+                **MONO)  # fmt: skip
+            txt(24, 502, f"push {V_SHOVE:.1f} m/s: {num(b['fell'], '.0f')} % fell, "
+                f"{num(b['rec'], '.0f')} % of those up again", 10.5, **MONO)  # fmt: skip
+        if ours:
+            txt(24, 518, f"where the score comes from (10 largest of {n_terms} terms)", 10.5,
+                theme.MUTED)  # fmt: skip
+            for j, (k, v) in enumerate(zip(terms, vals, strict=True)):
+                yy = 540 + j * 17
+                txt(24, yy, k.split("/")[-1], 8.5, **MONO)
+                ax.add_patch(plt.Rectangle((330, yy - 5), 130 * v / top, 10,
+                             color=theme.ACCENT if v >= 0 else theme.ACCENT_2, lw=0))  # fmt: skip
+                txt(W - 24, yy, f"{v:8.2f}", 8.5, theme.MUTED, ha="right", **MONO)
+
+    return compose.chart_frames(1, draw, PANEL, setup_fn=setup)[0]
+
+
+def v_chart(tm, summ, push, getup, bench, run: str, path) -> np.ndarray:
+    fig, axes = plt.subplots(2, 3, figsize=(20, 10.5), dpi=100)
+    its = sorted({k[2] for k in summ.index}, key=te.micro_order)
+    names = [v_short(i) for i in its]
+    x = np.arange(len(its))
+    xlab = "checkpoint (PPO iteration); pub. vs / α = shipped velstand / alpha_walking"
+    ax = axes[0, 0]
+    r, ln = tm["Train/mean_reward"], tm["Train/mean_episode_length"]
+    ax.plot(r.index, r, color=theme.ACCENT, lw=0.5, alpha=0.4)
+    ax.plot(r.index, r.rolling(50, min_periods=1).mean(), color=theme.ACCENT, lw=2)
+    ax.set_xlabel(f"PPO iteration ({M_STEPS_PER_ITER:,} simulated control steps each)")
+    ax.set_ylabel("training mean episode reward", color=theme.ACCENT)
+    ax2 = ax.twinx()
+    ax2.plot(ln.index, ln.rolling(50, min_periods=1).mean(), "--", color=theme.FG, lw=1.2)
+    ax2.set_ylabel("episode length (of 1000 steps), dashed")
+    ax2.set_ylim(0, 1050)
+    ax2.grid(False)
+    ax.set_title("Training: reward and episode length", loc="left")
+
+    for ax, col, title in ((axes[0, 1], "speed_fwd", "speed along heading (m/s)"),
+                           (axes[0, 2], "abs_yaw", "|heading change| by 12 s (deg)")):  # fmt: skip
+        for j, mode in enumerate(te.MICRO_MODES):
+            s = summ.loc[mode].loc[M_FILM_VX].reindex(its)
+            ax.bar(x + (j - 0.5) * 0.4, s[col], 0.4, color=M_MODE_COLOR[mode], label=mode)
+            for xi, (v, fl) in enumerate(zip(s[col], s.falls, strict=True)):
+                if fl != "0/5":
+                    y = max(v, 0) if np.isfinite(v) else 0
+                    ax.text(xi + (j - 0.5) * 0.4, y, f"falls\n{fl}", ha="center", va="bottom",
+                            fontsize=7, color=theme.BAD)  # fmt: skip
+        ax.axhline(M_FILM_VX if col == "speed_fwd" else 45, color=theme.MUTED, lw=0.8, ls=":")
+        ax.set_xticks(x, names, fontsize=8, rotation=45)
+        ax.set_xlabel(xlab)
+        ax.set_ylabel(title)
+        ax.legend(loc="upper left", fontsize=9)
+        ax.set_title(f"Walk test at {M_FILM_VX:g} m/s: {title.split(' (')[0]}", loc="left")
+
+    ax = axes[1, 0]
+    p = push[push.vx == M_FILM_VX].assign(rec=lambda d: d.fell & d.upright_end)
+    g = p.groupby(["mode", "iteration"])[["fell", "rec"]].sum()
+    n = int(p.groupby(["mode", "iteration"]).size().max())
+    for j, mode in enumerate(te.MICRO_MODES):
+        gm = g.loc[mode].reindex(its)
+        xx = x + (j - 0.5) * 0.4
+        ax.bar(xx, gm.fell, 0.4, fc="none", ec=M_MODE_COLOR[mode], lw=1.2,
+               label=f"{mode}: falls (outline)")  # fmt: skip
+        ax.bar(xx, gm.rec, 0.4, color=M_MODE_COLOR[mode], label=f"{mode}: up again by 12 s")
+    ax.set_xticks(x, names, fontsize=8, rotation=45)
+    ax.set_xlabel(xlab)
+    ax.set_ylabel(f"shove runs (of {n})")
+    ax.set_ylim(0, g.fell.max() * 1.45)
+    ax.legend(loc="upper left", fontsize=8, ncol=2)
+    ax.set_title(f"Shove test (0.3-1.2 m/s, 8 directions), walking {M_FILM_VX:g} m/s",
+                 loc="left")  # fmt: skip
+
+    ax = axes[1, 1]
+    gu = getup.groupby(["mode", "iteration"]).upright_end.sum()
+    ng = int(getup.groupby(["mode", "iteration"]).size().max())
+    for j, mode in enumerate(te.MICRO_MODES):
+        v = gu.loc[mode].reindex(its)
+        ax.bar(x + (j - 0.5) * 0.4, v, 0.4, color=M_MODE_COLOR[mode], label=mode)
+    ax.set_ylim(0, ng * 1.3)
+    ax.set_xticks(x, names, fontsize=8, rotation=45)
+    ax.set_xlabel(xlab)
+    ax.set_ylabel(f"upright at {te.GETUP_S:g} s (of {ng})")
+    ax.legend(loc="upper left", fontsize=9, ncol=2)
+    ax.set_title("Get-up test: 6 lying starts x 4, zero command", loc="left")
+
+    ax = axes[1, 2]
+    if bench is not None:
+        rise = bench[(bench.battery == "rise") & (bench.metric == "rec")]
+        rise = rise.groupby("iteration").value.mean().reindex(its)
+        pb = bench[(bench.battery == "push") & (bench.case == f"push {V_SHOVE} m/s")]
+        pb = pb.pivot_table(index="iteration", columns="metric", values="value").reindex(its)
+        ax.bar(x, rise, 0.6, color=theme.ACCENT, label="rise: % upright at 12 s (6 families)")
+        ax.plot(x, pb["fell"], "o", color=theme.FG, ms=6,
+                label=f"push {V_SHOVE:g} m/s: % fell")  # fmt: skip
+        ax.plot(x, pb["rec_of_fell"], "D", color=theme.ACCENT_2, ms=5,
+                label=f"push {V_SHOVE:g} m/s: % of falls up at 12 s")  # fmt: skip
+        ax.set_ylim(0, 125)
+        ax.legend(loc="upper left", fontsize=8, ncol=1)
+    ax.set_xticks(x, names, fontsize=8, rotation=45)
+    ax.set_xlabel(xlab)
+    ax.set_ylabel("%")
+    ax.set_title("Pollen's velstand_bench.py (GPU, 32 envs per case)", loc="left")
+    fig.suptitle(f"Microduck {run} retrain ({te.MICRO_RUNS[run]['task']}, warm start from our "
+                 "walk): what each checkpoint does", x=0.01, ha="left", fontsize=14)  # fmt: skip
+    fig.tight_layout(rect=(0, 0.01, 1, 0.97))
+    fig.savefig(path, dpi=100)
+    img = compose.figure_to_array(fig)
+    plt.close(fig)
+    return img
+
+
+def main_velstand(run: str = "velstand") -> None:
+    media = get_duck("micro").media_dir
+    ev = pd.read_parquet(te.out_path("micro", run))
+    push = pd.read_parquet(te.push_path("micro", run))
+    getup = pd.read_parquet(te.getup_path(run))
+    bench = pd.read_parquet(te.bench_path()) if te.bench_path().exists() else None
+    summ = te.summarize_micro(ev)
+    tm = te.training_metrics("micro", run)
+    paths = dict(te.micro_policies(run))
+    last = max(i for i in paths if i >= 0)
+    show = [i for i in te.MICRO_RUNS[run]["show"] if i in paths] + list(V_SHOW_REFS)
+    chart = v_chart(tm, summ, push, getup, bench, run, media / f"training_{run}_chart.png")
+
+    models = m_runs_models(run)
+    runs, pushed, lying, close = {}, {}, {}, {}
+    for it in show:
+        sel = ev[(ev.iteration == it) & (ev["mode"] == M_FILM_MODE) & (ev.vx == M_FILM_VX)]
+        typical = sel[sel.verdict == summ.loc[(M_FILM_MODE, M_FILM_VX, it), "verdict"]]
+        seed = int(typical.seed.min())
+        print(f"capturing {m_label(it)} (seed {seed}: {typical.verdict.iloc[0]}) ...", flush=True)
+        runs[it] = m_capture(paths[it], run, M_FILM_MODE, seed, models)
+        pushed[it] = m_capture(paths[it], run, M_FILM_MODE, 0, models,
+                               kick=(V_SHOVE, M_SHOVE_DIRECTION))  # fmt: skip
+        lying[it] = m_capture_getup(paths[it], run, M_FILM_MODE, V_GRID_START, models)
+        close[it] = m_capture_getup(paths[it], run, M_FILM_MODE, V_CLOSE_START, models)
+
+    curve = m_curve_cell(tm, [i for i in show if i >= 0], text_top=True)
+    n_lying = round(V_GRID_SIM_S / V_GRID_SLOW * FPS)
+
+    def grid_chapter(captured: dict, getting_up: bool = False) -> Iterator[np.ndarray]:
+        if getting_up:
+            cells = []
+            for it in show:
+                run_, m = captured[it]
+                idx = m_indices(run_, m, V_GRID_SLOW, 0.0, V_GRID_SIM_S)
+                cell = m_grid_cell(it, run_, m, idx=idx, n=n_lying, static=True)
+                for f in cell:
+                    f[:] = compose.label(f, f"{V_GRID_SLOW:g}×", pos="tr", size=15, mono=True)
+                cells.append(cell)
+        else:
+            cells = [m_grid_cell(it, *captured[it]) for it in show]
+        yield from m_grid(cells, curve)
+
+    title = "Microduck learning to get up (velstand run)"
+    sub = (f"{last + 1:,} PPO iterations, warm-started from our walk: what each checkpoint "
+           "does")  # fmt: skip
+
+    def film() -> Iterator[np.ndarray]:
+        yield from cards.title_card(NN, title, sub, size=render.WIDE, fps=FPS)
+        yield from caption("Same start, same command",
+                           f"Every policy walks forward at {M_FILM_VX:g} m/s · physics: "
+                           f"{M_FILM_MODE} (backlash, the 70-geom VelStand robot)")  # fmt: skip
+        print("grid ...", flush=True)
+        yield from grid_chapter(runs)
+        yield from caption(f"Now shove it: {V_SHOVE:.1f} m/s sideways at 4 s and 8 s",
+                           "From iteration 100 training lets it lie: the episode ends only "
+                           "after 8 s down.")  # fmt: skip
+        print("shove grid ...", flush=True)
+        yield from grid_chapter(pushed)
+        yield from caption("Lying on its back: get up",
+                           f"Zero command, same start for every policy · first "
+                           f"{V_GRID_SIM_S:g} s at {V_GRID_SLOW:g}× speed")  # fmt: skip
+        print("get-up grid ...", flush=True)
+        yield from grid_chapter(lying, getting_up=True)
+        for it in show:
+            print(f"close-up {it} ...", flush=True)
+            panel = v_panel(it, close[it][1], v_tests(it, summ, push, getup, bench), tm, last)
+            yield from m_closeup(it, *close[it], summ, tm, push, last, panel=panel)
+        yield from video.fade(video.hold(fit(chart), 8.0, FPS), n_in=6)
+        yield from cards.end_card(NN, size=render.WIDE, fps=FPS)
+
+    print("gif ...", flush=True)
+    gif = media / f"training_{run}.gif"
+    video.write_gif(gif, grid_chapter(lying, getting_up=True), fps=FPS, gif_fps=10, width=720)
+    n = [0]
+
+    def counted(frames: Iterator[np.ndarray]) -> Iterator[np.ndarray]:
+        for f in frames:
+            n[0] += 1
+            yield f
+
+    mp4 = media / f"training_{run}.mp4"
+    video.write_mp4(mp4, counted(film()), fps=FPS)
+    print(f"{mp4.name}: {n[0] / FPS:.1f} s ({n[0]} frames, {mp4.stat().st_size / 1e6:.1f} MB); "
+          f"{gif.name}: {gif.stat().st_size / 1e6:.2f} MB")  # fmt: skip
+
+
 def main_micro(run: str = "walk") -> None:
     get_duck("micro").require("training_video")
+    if te.MICRO_RUNS[run].get("getup"):
+        return main_velstand(run)
     media = get_duck("micro").media_dir
     ev = pd.read_parquet(te.out_path("micro", run))
     push = pd.read_parquet(te.push_path("micro", run))

@@ -1,7 +1,7 @@
 """Print every number the README quotes, straight from data/<duck>/*.parquet.
 
 uv run python report.py [--duck open|micro]   (after trace.py and experiments.py, or make demo)
-  --duck micro also prints the retrain (--run walk) and training_eval.py's tables
+  --duck micro also prints the retrains (--run walk|velstand|all) and training_eval.py's tables
 """
 
 import argparse
@@ -114,6 +114,8 @@ def main_micro_training(run: str = "walk") -> None:
     print(f"rsl_rl log: total steps {total:,} (= {per:,.0f} per iteration = "
           f"{task['num_envs']} envs x {per / task['num_envs']:.0f} steps), "
           f"time elapsed {elapsed}")  # fmt: skip
+    overflow = text.count("contact match overflow")
+    print(f"log lines 'contact match overflow' (Option.ncontact_sensor_maxmatch): {overflow}")
     ex = [json.loads(line) for line in (te.run_dir("micro", run) / "exports.jsonl").open()]
     print(f"exports: {len(ex)} ONNX checkpoints, torch-vs-ONNX probe max |diff| "
           f"{max(e['probe_max_abs_diff'] for e in ex):.1e}")  # fmt: skip
@@ -124,6 +126,9 @@ def main_micro_training(run: str = "walk") -> None:
             "Curriculum/standing_envs": "standing_envs",
             "Curriculum/action_rate_weight": "action_rate_w",
             "Curriculum/terrain_levels/mean": "terrain_lvl"}  # fmt: skip
+    if run == "velstand":
+        cols |= {"Episode_Termination/fallen_too_long": "fallen_8s",
+                 "Curriculum/prone_init_prob": "prone_p", "Loss/expert_bc": "bc_loss"}  # fmt: skip
     pts = [e["iteration"] for e in ex]
     print("training metrics at the checkpoints (rsl_rl's per-iteration values):")
     print(tm.loc[pts, list(cols)].rename(columns=cols).round(3).to_string())
@@ -147,13 +152,33 @@ def main_micro_training(run: str = "walk") -> None:
         return
     print(f"\n== {path.name} / {te.push_path('micro', run).name}")
     te.print_micro(pd.read_parquet(path), pd.read_parquet(te.push_path("micro", run)))
+    if te.MICRO_RUNS[run].get("getup"):
+        push = pd.read_parquet(te.push_path("micro", run))
+        push = push.assign(rec=push.fell & push.upright_end)
+        print("\nshove totals walking 0.3 m/s, all 48 shoves (fell = tilt > 70 deg; up = upright "
+              "again at 12 s): fell / up")  # fmt: skip
+        t = push[push.vx == 0.3].groupby(["iteration", "mode"])[["fell", "rec"]].sum()
+        for it in sorted(t.index.get_level_values(0).unique(), key=te.micro_order):
+            cells = "  ".join(f"{m} {t.loc[(it, m), 'fell']}/{t.loc[(it, m), 'rec']}"
+                              for m in te.MICRO_MODES)  # fmt: skip
+            print(f"  {te.micro_label(it):28s} {cells}")
+        late = push[push.iteration >= 250].groupby("mode")[["fell", "rec"]].sum()
+        print("checkpoints 250-2999, both speeds: up again after a fall " + ", ".join(
+            f"{m} {late.loc[m, 'rec']}/{late.loc[m, 'fell']}" for m in te.MICRO_MODES))  # fmt: skip
+        print(f"\n== {te.getup_path(run).name}")
+        te.print_getup(pd.read_parquet(te.getup_path(run)))
+        if te.bench_path().exists():
+            print(f"\n== {te.bench_path().name}")
+            te.print_bench(pd.read_parquet(te.bench_path()))
 
 
-def main(duck: str = "open", run: str = "walk") -> None:
+def main(duck: str = "open", run: str = "all") -> None:
     get_duck(duck).require("report")
     if duck == "micro":
         main_micro()
-        return main_micro_training(run)
+        for r in ("walk", "velstand") if run == "all" else (run,):
+            main_micro_training(r)
+        return None
     df = pd.read_parquet(trace.trace_path(duck))
     exp = pd.read_parquet(experiments.out_path(duck))
 
@@ -200,6 +225,6 @@ def main(duck: str = "open", run: str = "walk") -> None:
 
 if __name__ == "__main__":
     ap = add_duck_arg(argparse.ArgumentParser())
-    ap.add_argument("--run", default="walk", help="Microduck training run to report (walk)")
+    ap.add_argument("--run", default="all", help="Microduck training run: walk, velstand, all")
     a = ap.parse_args()
     main(a.duck, a.run)

@@ -292,6 +292,59 @@ uv run python report.py --duck micro                       # every number above
 
 ![Microduck training chart](media/micro/training_walk_chart.png)
 
+## Microduck: walk + recover (VelStand)
+
+![Microduck VelStand training: every checkpoint getting up from its back](media/micro/training_velstand.gif)
+
+Next I trained Pollen's walk-and-recover task, `Mjlab-VelStand-Rough-Backlash-MicroDuck`, warm-started from our walk's final checkpoint (`model_3999.pt`: weights, observation normalizers and optimizer; the iteration counter and curricula restart at 0). The run used 2048 envs, seed 42 and 3,000 PPO iterations: 147,456,000 simulated control steps in **2 h 53 min 52 s** on the RTX 4080. The 13 checkpoints (0, 250, …, 2750, 2999) match their torch policies to within 3.6e-7 on the probe inputs. The first launch was OOM-killed at about iteration 330 and was restarted from scratch, so the run that counts is a clean one.
+
+This is not "our walk plus getting up". VelStand behaviour-clones its upright frames towards a *walk anchor* and its fallen frames towards a *stand expert*. Both teachers are Pollen's (Hugging Face `pollen-robotics/microduck-training` @ `64d28ce`; the walk anchor is `441tzs6d@3750`, the checkpoint behind `alpha_walking.onnx`). So its walking is distilled towards Pollen's walk, not ours. Our walk supplies only the starting weights.
+
+The tests are the walk-run tests plus a get-up test, with one change: **as_trained here is the VelStand robot, with the 70 robot geoms mjlab makes collide** (checked geom by geom against mjlab's own build). The walk section's as_trained robot had 5. On this robot a duck lying on its side rests at 70–90° of tilt, so here a fall is tilt past 70° (mjlab's `fell_over`), and "up again" means upright at 12 s (tilt < 25°, trunk above 9 cm). Each test also runs our walk's `iter_3999` (the warm start) as a baseline.
+- **Get-up test** (CPU, `MicroduckSim`): Pollen's six rise families from `velstand_bench.py`. The trunk lies at ±90° (face down, on its back, or on its side) with a random yaw, 5–9 cm up, with the HOME joints or with every servo drawn over the central 90 % of its range. 4 starts per family, 10 s at zero command. Upright means tilt < 30° and trunk above 8 cm, as in the bench.
+- **Pollen's own benchmark** (`scripts/velstand_bench.py --only probe,rise,push --envs-per-group 32`, GPU): VelStand all-collisions + backlash on a flat floor, terminations and pushes removed, domain randomization on, every curriculum at its final stage. It has 32 envs per case and 12 s per test, and its tables round values of 10 or more to integers.
+
+| Policy | Training reward | 0.3 m/s, as_trained | Speed along heading (m/s) | Mean \|turn\| by 12 s | Shoves, walking 0.3 m/s (as_trained): falls / up again, of 48 | Get-up, as_trained: upright of 24 (median s) | Get-up, reference: upright of 24 | Pollen bench rise, HOME face-down / back / side (%) | Pollen bench push 1.0 m/s: fell % / % of those up |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 1.1 | walks, drifts off course | 0.144 | 47.8° | 33 / 0 | 0 | 0 | 0 / 0 / 0 | 91 / 3 |
+| 250 | 31.7 | walks, drifts off course | 0.147 | 32.0° | 26 / 25 | 24 (0.59) | 24 | 100 / 91 / 100 | 88 / 82 |
+| 500 | 14.6 | walks (4/5) | 0.106 | 14.9° | 22 / 18 | 22 (0.63) | 24 | 100 / 84 / 91 | 78 / 84 |
+| 1000 | −2.8 | walks | 0.113 | 10.9° | 30 / 30 | 24 (0.57) | 24 | 100 / 94 / 94 | 84 / 96 |
+| 2000 | −1.2 | walks, drifts off course | 0.121 | 36.7° | 29 / 27 | 24 (0.59) | 24 | 100 / 97 / 100 | 84 / 85 |
+| 2999 | −3.0 | walks (3/5) | 0.112 | 34.6° | 23 / 22 | 23 (0.60) | 24 | 100 / 81 / 88 | 91 / 72 |
+| shipped `velstand.onnx` | n/a | walks (4/5) | 0.141 | 13.1° | 23 / 23 | 23 (0.50) | 24 | 100 / 100 / 97 | 88 / 93 |
+| shipped `alpha_walking.onnx` | n/a | walks (4/5) | 0.142 | 19.6° | 26 / 0 | 0 | 0 | 0 / 0 / 0 | 97 / 0 |
+| our walk `iter_3999` | n/a | walks, drifts off course | 0.137 | 82.7° | 31 / 0 | 0 | 0 | 0 / 0 / 0 | 88 / 0 |
+
+`report.py --duck micro` prints all 13 checkpoints, both physics modes, both speeds, every shove magnitude, all six get-up families, and the bench's random-joint families and probe.
+
+What the numbers show:
+- **It learns to get up almost at once, and then stops improving.** Iteration 0 gets up from none of the 24 lying starts. By iteration 250 it gets up from all 24, in a median of 0.59 s, and every later checkpoint gets 22–24 (shipped velstand: 23). Pollen's bench agrees. From 250 on, every checkpoint rises from 100 % of the face-down spawns, as shipped velstand does, but from its back only 78–97 % (shipped: 100 %). The face-down rise time also matches across the two sims: a median of 0.24–0.30 s per checkpoint in the bench, and 0.26 s over checkpoints 250–2999 in ours (as_trained).
+- **Shoves: it falls about as often as before, but now gets back up.** Walking at 0.3 m/s in as_trained physics, the checkpoints from 250 on fall in 20–30 of 48 shoves, against 31 for our walk and 23 for shipped velstand. Across both speeds they are upright again after 534 of 587 falls (reference physics: 455 of 468). Our walk gets up after 1 of 58, `alpha_walking` after none. In the bench's 1.0 m/s push, our checkpoints get up after 72–96 % of their falls (2999: 72 %), and shipped velstand after 93 %.
+- **The walk turns less than ours did, but it is slower.** At 0.3 m/s in as_trained physics every checkpoint walks without falling. The mean heading change is 8–50°, against 82.7° for our walk and 13.1° for shipped velstand. The speed along the heading is 0.103–0.147 m/s (our walk 0.137, shipped 0.141). In the bench's straight-walk probe at vx 0.2, iteration 2999 makes 0.04 m/s and shipped velstand 0.10. At 0.15 m/s no policy steps, ours or Pollen's.
+- **The training reward collapses while the policy improves.** The reward peaks at 91.6 at iteration 105 and ends near 0 (the 50-iteration mean at the end is −0.9). Over the same span the get-up and shove numbers above go from nothing to near shipped. The largest single term is the action-rate penalty, −52 to −60 per episode at every checkpoint from 250 on. The reward fell over the iterations where the curricula ramp up the prone spawns (to 45 % by iteration 1400) and the protection penalties. I haven't tested which of these causes the fall.
+
+Caveats:
+- **Distilled towards Pollen's walk** (above): the upright behaviour is pulled towards `alpha_walking`'s checkpoint, not ours.
+- **Warm start from our walk**, while shipped velstand came from Pollen's own chain of runs (v7/v9). The run used the Hub v7/v9 recipe (`ENABLE_ANCHOR_YAW_REMAP = False`, patched in for training and since reverted). Pollen's bench ran on the checkout as it is, with the flag `True`. In the bench, which writes fixed commands, I expect that to change only reward terms and command sampling, not what is measured, but I haven't checked.
+- **2048 envs, not 4096**: half the samples per iteration of Pollen's setup (4096 doesn't fit in 16 GB).
+- **Contact-sensor overflow**: the training log has 1,023 `contact match overflow: please increase Option.contact_sensor_maxmatch` lines (the walk run had none), and the bench log has 13,476. These are truncated *contact-sensor* matches, which feed the contact reward and critic terms. They are not dropped physics contacts.
+- **Our sim is not the training env**: a flat floor, no domain randomization, no observation noise, and 4 seeded starts per get-up family. The `reference` robot (groundcontact, 11 collision geoms) is not what VelStand trained on, though every checkpoint from 250 on still gets up on it.
+
+```bash
+vendor/microduck_rl/.venv/bin/python train_progress.py --duck micro --task velstand --offline   # ~2 h 54 min
+uv run python training_eval.py --duck micro --run velstand   # ~12 min, 2 processes -> data/micro/training_{eval,push,getup}_velstand.parquet
+# Pollen's benchmark, from vendor/microduck_rl with the ONNX files copied as velstand_iter_NNNN / walk_iter_3999 / shipped_*.onnx:
+HF_HUB_OFFLINE=1 uv run scripts/velstand_bench.py <dir>/*.onnx --only probe,rise,push --envs-per-group 32 --device cuda:0 > data/micro/velstand_bench.log   # ~18 min
+uv run python training_eval.py --bench-log data/micro/velstand_bench.log   # -> data/micro/velstand_bench.parquet
+uv run python training_video.py --duck micro --run velstand  # -> media/micro/training_velstand.{mp4,gif}, training_velstand_chart.png
+uv run python report.py --duck micro                         # every number above (both runs)
+```
+
+`training_velstand.mp4` shows every checkpoint side by side: walking at 0.3 m/s, shoved at 1.0 m/s and played on past the fall, and getting up from its back (at 0.25×). Then each policy gets a close-up of a get-up from its side with random joints, in real time and replayed at 0.25×, next to its training score and test results. The chart comes last.
+
+![Microduck VelStand training chart](media/micro/training_velstand_chart.png)
+
 ## Files
 
 | File | What it does |

@@ -19,7 +19,10 @@ Modes are presets over independent flags (any flag set explicitly in Config wins
   reference    infer_policy.py: scene.xml (robot_groundcontact.xml, no backlash), MuJoCo's
                default Euler integrator, no command delay, target = q0 + 1.0 * action
   as_trained   what the walk policy trained on (Mjlab-VelStand-Rough-Backlash): the all-
-               collisions robot with a +/-1 deg passive backlash hinge per servo, the encoder
+               collisions robot file (collisions "allcollisions": only its soles collide, as
+               _full_collision sets it; "velstand" gives mjlab's real 70 colliding geoms, and
+               "walk" the Velocity task's 5; see scene_spec), a +/-1 deg passive backlash
+               hinge per servo, the encoder
                (obs and firmware P loop) reading through it, implicitfast with 30/50 solver
                iterations, a BAM command delay of 3-6 physics steps resampled every step, and
                joint_vel observed one control step late. Not matched: rough terrain (flat here),
@@ -283,13 +286,36 @@ def _mjlab_collision(spec: mujoco.MjSpec) -> None:
             g.contype, g.conaffinity = 0, 0
 
 
+SERVO_MESH = "xl330"  # microduck_constants.SERVO_MESH_NAME
+
+
+def _name_servo_geoms(spec: mujoco.MjSpec) -> None:
+    """microduck_constants.name_servo_collision_geoms (the VelStand robots' spec_fn): every
+    colliding XL330 housing mesh is named <body>_<k>_servo_collision, which puts it under
+    FULL_COLLISION's ".*_collision" (condim 1)."""
+    counts: dict[str, int] = {}
+    for g in spec.geoms:
+        if g.meshname != SERVO_MESH or (g.contype == 0 and g.conaffinity == 0):
+            continue
+        body = g.parent.name
+        k = counts.get(body, 0)
+        counts[body] = k + 1
+        g.name = f"{body}_{k}_servo_collision"
+
+
 def scene_spec(
     collisions: str = "groundcontact", backlash: bool = False, scene: str = "default"
 ) -> mujoco.MjSpec:
     """The vendor scene: scene.xml / scene_backlash.xml (what infer_policy.py loads), or a
-    training robot with scene.xml's floor added: "allcollisions" = robot_allcollisions
-    [_backlash].xml (VelStand), "walk" = robot_walk[_backlash].xml (the Velocity walk task;
-    collision geoms as mjlab sets them, see _mjlab_collision).
+    training robot with scene.xml's floor added:
+      "walk"           robot_walk[_backlash].xml, collision geoms as mjlab sets them for the
+                       Velocity walk task (_mjlab_collision: 5 robot geoms)
+      "velstand"       robot_allcollisions[_backlash].xml as mjlab builds the VelStand robot:
+                       servo housings named (_name_servo_geoms), then _mjlab_collision; 70
+                       robot geoms collide (checked against mjlab's own Entity build)
+      "allcollisions"  the same file with _full_collision: only the *_collision geoms (the
+                       soles) collide. The as_trained default, kept so the committed
+                       experiments.py numbers reproduce; it is NOT what VelStand trains on.
     scene "ball" / "rollers" loads scene_ball.xml / scene_rollers.xml (no variants)."""
     fetch(duck="micro", verbose=False)
     if scene != "default":
@@ -299,11 +325,14 @@ def scene_spec(
     if collisions == "groundcontact":
         return mujoco.MjSpec.from_file(str(XML_DIR / ("scene_backlash.xml" if backlash else
                                                       "scene.xml")))  # fmt: skip
-    if collisions not in ("allcollisions", "walk"):
+    if collisions not in ("allcollisions", "walk", "velstand"):
         raise ValueError(collisions)
-    name = f"robot_{collisions}_backlash.xml" if backlash else f"robot_{collisions}.xml"
+    robot = "allcollisions" if collisions == "velstand" else collisions
+    name = f"robot_{robot}_backlash.xml" if backlash else f"robot_{robot}.xml"
     spec = mujoco.MjSpec.from_file(str(XML_DIR / name))
-    (_mjlab_collision if collisions == "walk" else _full_collision)(spec)
+    if collisions == "velstand":
+        _name_servo_geoms(spec)
+    (_full_collision if collisions == "allcollisions" else _mjlab_collision)(spec)
     _add_floor(spec)
     return spec
 

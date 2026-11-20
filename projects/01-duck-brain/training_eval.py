@@ -2,9 +2,12 @@
 
 uv run python training_eval.py [--duck open]   (after train_progress.py)
   -> data/<duck>/training_eval.parquet, data/<duck>/training_push.parquet
-uv run python training_eval.py --duck micro [--run walk]   (after train_progress.py --export)
-  -> data/micro/training_eval_<run>.parquet, data/micro/training_push_<run>.parquet
+uv run python training_eval.py --duck micro [--run walk|velstand]   (after train_progress.py)
+  -> data/micro/training_eval_<run>.parquet, data/micro/training_push_<run>.parquet,
+     velstand also data/micro/training_getup_velstand.parquet
      (the Microduck protocol is below, after the Open Duck code)
+uv run python training_eval.py --bench-log <velstand_bench.py log>
+  -> data/micro/velstand_bench.parquet (Pollen's own GPU benchmark, parsed)
 
 Each checkpoint data/<duck>/training/iter_NNNN.onnx drives DuckSim (the verified port of the
 vendor loop) with the observation as the training env builds it (accelerometer +0): stand
@@ -239,23 +242,29 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
 # Classification uses the run up to the first fall, as for Open Duck. Extra columns:
 # upright_end = tilt < 25 deg and trunk z > 0.09 m at 12 s (velstand's "recovery complete");
 # fell_70 = tilt past 70 deg at any time (mjlab's fell_over termination).
+# The velstand run (MICRO_RUNS fall_tilt): a fall is tilt past 70 deg, since on its 70-geom
+# robot a duck lying on its side rests at 70-90 deg; a run that never passes 70 deg but is not
+# upright at 12 s is "slumps, not upright at 12 s". Baselines: the shipped pair and our walk's
+# final checkpoint (OUR_WALK, the run's warm start). Plus the get-up test (below).
 
 MICRO_RUNS = {
     # robot = the collision model mjlab gives that task (ducks/microduck.py scene_spec)
     "walk": dict(task="Mjlab-Velocity-Rough-Backlash-MicroDuck", collisions="walk",
                  show=(0, 250, 500, 1000, 2000, 3000, 3999)),
-    # NOTE: the port's "allcollisions" model is feet-only; mjlab's VelStand robot collides with
-    # 70 geoms (see the phase-5b notes). Fix scene_spec before evaluating this run.
-    "velstand": dict(task="Mjlab-VelStand-Rough-Backlash-MicroDuck", collisions="allcollisions",
-                     show=(0, 250, 500, 1000, 1500, 2000, 2999)),
+    # the VelStand robot: robot_allcollisions_backlash.xml with mjlab's 70 colliding geoms
+    "velstand": dict(task="Mjlab-VelStand-Rough-Backlash-MicroDuck", collisions="velstand",
+                     show=(0, 250, 500, 1000, 2000, 2999), getup=True, fall_tilt=70.0),
 }  # fmt: skip
 MICRO_MODES = ("reference", "as_trained")
 MICRO_REFS = {-1: "velstand.onnx", -2: "alpha_walking.onnx"}  # shipped policies, as iterations
+OUR_WALK, OUR_WALK_IT = -3, 3999  # velstand run baseline: our walk's final checkpoint (warm start)
 MICRO_SPEED_MIN = 0.03  # m/s along the heading: below this, "barely moves"
 RECOVERED_TILT, RECOVERED_Z = 25.0, 0.09  # experiments.py's (velstand's) definition
 
 
 def micro_label(it: int) -> str:
+    if it == OUR_WALK:
+        return f"our walk {OUR_WALK_IT}"
     return f"shipped {MICRO_REFS[it]}" if it in MICRO_REFS else str(it)
 
 
@@ -268,6 +277,8 @@ def micro_policies(run: str) -> list[tuple[int, Path]]:
     from fetch_vendor import MICRO_POLICIES
 
     refs = [(i, MICRO_POLICIES / f) for i, f in MICRO_REFS.items()]
+    if run != "walk":
+        refs.append((OUR_WALK, run_dir("micro", "walk") / f"iter_{OUR_WALK_IT:04d}.onnx"))
     return [*checkpoints("micro", run), *refs]
 
 
@@ -280,14 +291,18 @@ def micro_config(onnx, run: str, mode: str, vx: float, seed: int):
                      ort_threads=1, collisions=coll)  # fmt: skip
 
 
-def classify_micro(recs: list[dict]) -> dict:
+def classify_micro(recs: list[dict], fall_tilt: float | None = None) -> dict:
+    """fall_tilt None: a fall is the trunk past horizontal (rec["fallen"]); a number: tilt past
+    it (the velstand run uses 70 deg, mjlab's fell_over: on the 70-geom robot a duck lying on
+    its side rests at 70-90 deg of tilt and would never count as fallen)."""
     from ducks.microduck import _quat_rotate_inverse
 
-    n = next((i + 1 for i, r in enumerate(recs) if r["fallen"]), len(recs))
+    down = (lambda r: r["fallen"]) if fall_tilt is None else (lambda r: r["tilt"] > fall_tilt)
+    n = next((i + 1 for i, r in enumerate(recs) if down(r)), len(recs))
     pre = recs[:n]
     q = np.array([r["qpos"] for r in pre])
     t = np.array([r["t"] for r in pre])
-    fell = bool(pre[-1]["fallen"])
+    fell = bool(down(pre[-1]))
     walk = t >= STAND + 1.0
     span = t[walk][-1] - t[walk][0] if walk.sum() >= 2 else 0.0
     speed = (q[walk][-1, 0] - q[walk][0, 0]) / span if span > 0 else np.nan
@@ -314,6 +329,10 @@ def classify_micro(recs: list[dict]) -> dict:
         along = float(g[0] / (np.linalg.norm(g[:2]) + 1e-9))
         mode = ("falls forward" if along > 0.5 else "falls backward" if along < -0.5
                 else "falls sideways")  # fmt: skip
+    elif fall_tilt is not None and not (
+        recs[-1]["tilt"] < RECOVERED_TILT and recs[-1]["qpos"][2] > RECOVERED_Z
+    ):
+        mode = "slumps, not upright at 12 s"
     elif steps == 0:
         mode = "stands, never steps"
     elif not speed_fwd >= MICRO_SPEED_MIN:
@@ -360,23 +379,217 @@ def micro_run(
     return recs
 
 
+# --- get-up test (velstand run) ----------------------------------------------------------------
+# Pollen's rise battery (scripts/velstand_bench.py RISE_FAMILIES through mdp.
+# maybe_set_random_prone_orientation) in MicroduckSim: the trunk lying at exactly +/-90 deg with
+# a random yaw, z uniform in 5-9 cm, velocities zero. "home" keeps the HOME joints; "rj" draws
+# every servo joint uniformly over the central 90 % of its range and lifts z 6 cm more
+# (joint_random_extra_z). Side = +/-90 deg roll, left or right at random. Then GETUP_S at zero
+# command. Upright = tilt < 30 deg and trunk z > 8 cm (the bench's _upright); t_up = when the
+# upright stretch that lasts to the end began (the bench's t_rec), NaN if not upright at the
+# end. Unlike the bench: no domain randomization, 4 starts per family (seeded), 10 s not 12 s.
+GETUP_FAMILIES = (  # (name, lying, random joints)
+    ("home face-down", "down", False), ("home face-up", "up", False),
+    ("home side", "side", False), ("rj face-down", "down", True),
+    ("rj face-up", "up", True), ("rj side", "side", True),
+)  # fmt: skip
+GETUP_SEEDS = range(4)
+GETUP_S = 10.0
+GETUP_TILT, GETUP_Z = 30.0, 0.08  # velstand_bench._upright
+
+
+def getup_pose(lying: str, random_joints: bool, seed: int, jnt_range: np.ndarray):
+    """(quat wxyz, z, servo joints or None) for one start, as set_random_prone_orientation."""
+    rng = np.random.default_rng(1000 + seed)
+    yaw = rng.uniform(-np.pi, np.pi)
+    cy, sy, s = np.cos(yaw / 2), np.sin(yaw / 2), 2**-0.5
+    sign = 1.0 if rng.uniform() < 0.5 else -1.0
+    quat = {"down": [s * cy, -s * sy, s * cy, s * sy], "up": [s * cy, s * sy, -s * cy, s * sy],
+            "side": [s * cy, sign * s * cy, sign * s * sy, s * sy]}[lying]  # fmt: skip
+    z = rng.uniform(0.05, 0.09)
+    joints = None
+    if random_joints:
+        mid, half = jnt_range.mean(1), 0.5 * (jnt_range[:, 1] - jnt_range[:, 0]) * 0.9
+        joints = mid + rng.uniform(-1, 1, len(jnt_range)) * half
+        z += 0.06
+    return np.array(quat), z, joints
+
+
+def place_lying(sim, lying: str, random_joints: bool, seed: int) -> None:
+    """Put a fresh MicroduckSim into a get-up start (before its first control step)."""
+    import mujoco
+
+    m, d = sim.model, sim.data
+    limits = np.array([m.jnt_range[m.actuator_trnid[i, 0]] for i in range(m.nu)])
+    quat, z, joints = getup_pose(lying, random_joints, seed, limits)
+    d.qpos[sim.base_q + 2] = z
+    d.qpos[sim.base_q + 3 : sim.base_q + 7] = quat
+    if joints is not None:
+        d.qpos[sim.qpos_idx] = joints
+    if sim.bl_qpos is not None:
+        d.qpos[sim.bl_qpos] = 0.0
+    d.qvel[:] = 0.0
+    if sim.bam_ctrl is not None:
+        sim.bam_ctrl.reset(d.qpos)
+    mujoco.mj_forward(m, d)
+
+
+def getup_run(onnx, run: str, mode: str, family: tuple, seed: int, templates, on_physics=None,
+              keep_sim: bool = False):  # fmt: skip
+    """One get-up start's records (with the sim, for the film: keep_sim)."""
+    import gc
+
+    from ducks import microduck as md
+
+    _, lying, rj = family
+    cfg = micro_config(onnx, run, mode, 0.0, seed)  # the seed drives the command-delay draws
+    cfg.command = md.const_command()
+    sim = md.MicroduckSim(cfg, model=templates(cfg))
+    place_lying(sim, lying, rj, seed)
+    recs = sim.run(GETUP_S, on_physics=on_physics, stop_on_fall=False)
+    if keep_sim:
+        return recs, sim
+    del sim
+    gc.collect()
+    return recs
+
+
+def getup_path(run: str) -> Path:
+    return data_dir("micro") / f"training_getup_{run}.parquet"
+
+
+def getup_table(getup: pd.DataFrame) -> pd.DataFrame:
+    """Per (mode, policy) x family: upright at the end, of the starts."""
+    t = getup.groupby(["mode", "iteration", "family"]).upright_end.sum().unstack().astype(int)
+    t = t[[f[0] for f in GETUP_FAMILIES]]
+    t["all"] = t.sum(axis=1)
+    order = sorted(t.index, key=lambda k: (MICRO_MODES.index(k[0]), micro_order(k[1])))
+    return t.loc[order]
+
+
+def print_getup(getup: pd.DataFrame) -> None:
+    n = len(GETUP_SEEDS)
+    tab = getup_table(getup)
+    tu = getup.groupby(["mode", "iteration"]).t_up.median()
+    rose = getup.groupby(["mode", "iteration"]).rose.sum()
+    with pd.option_context("display.width", 250):
+        for mode in MICRO_MODES:
+            part = tab.loc[mode].copy()
+            part["t_up_p50_s"] = tu.loc[mode].round(2)
+            part["rose"] = rose.loc[mode]
+            print(
+                f"\n== get-up test, {mode}: upright at {GETUP_S:g} s (tilt < {GETUP_TILT:g} deg, "
+                f"z > {GETUP_Z:g} m), of {n} starts per family ({n * len(GETUP_FAMILIES)} in "
+                "all); t_up_p50 = median time it got up for good; rose = ever tilt < 45 deg"
+            )
+            print(part.rename(index=micro_label).to_string())
+            g = getup[(getup["mode"] == mode) & (getup.iteration >= 250)]
+            fam = g.groupby("family").t_up.median().round(2)
+            print("   median t_up per family, checkpoints 250-2999: "
+                  + ", ".join(f"{k} {v:.2f} s" for k, v in fam.items()))  # fmt: skip
+
+
+# --- Pollen's own benchmark (vendor/microduck_rl scripts/velstand_bench.py, GPU) ---------------
+# Its env: VelStand, all-collisions + backlash robot, FLAT floor, terminations and pushes
+# removed, every curriculum at its final stage (domain randomization on). Results are keyed by
+# ONNX basename, so the files are copied under unique names first (bench_name). Its tables print
+# values >= 10 rounded to integers and NaN as "nan"; the raw log is kept next to the parquet.
+BENCH_BATTERIES = {"probe": "probe", "rise": "rise", "push while walking": "push"}
+
+
+def bench_path() -> Path:
+    return data_dir("micro") / "velstand_bench.parquet"
+
+
+def bench_name(it: int) -> str:
+    """The basename a policy is benchmarked under."""
+    names = {-1: "shipped_velstand", -2: "shipped_alpha_walking", OUR_WALK: "walk_iter_3999"}
+    return names.get(it, f"velstand_iter_{it:04d}")
+
+
+def parse_bench(text: str) -> pd.DataFrame:
+    """velstand_bench.py's markdown tables -> one row per (battery, case, policy, metric)."""
+    by_name = {bench_name(it): it for it in (-1, -2, OUR_WALK)}
+    rows, battery, names = [], None, []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            battery = next(v for k, v in BENCH_BATTERIES.items() if line[3:].startswith(k))
+        elif battery and line.startswith("| case"):
+            names = [c.strip() for c in line.strip("|").split("|")][1:]
+        elif battery and line.startswith("| ") and names:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            for name, cell in zip(names, cells[1:], strict=True):
+                it = by_name.get(name, int(name.rsplit("_", 1)[-1]) if "iter" in name else None)
+                for kv in cell.split():
+                    k, v = kv.split("=")
+                    rows.append({"battery": battery, "case": cells[0], "policy": name,
+                                 "iteration": it, "metric": k, "value": float(v)})  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+def main_bench(log: Path) -> None:
+    df = parse_bench(log.read_text())
+    df.to_parquet(bench_path())
+    print(f"wrote {bench_path().name}: {len(df)} values, {df.policy.nunique()} policies, "
+          f"batteries {sorted(df.battery.unique())}")  # fmt: skip
+    print_bench(df)
+
+
+def print_bench(df: pd.DataFrame) -> None:
+    order = sorted(df.iteration.unique(), key=micro_order)
+    with pd.option_context("display.width", 250, "display.max_columns", 30):
+        for battery, cols in (("rise", ("rec", "t_rec_p50", "never_rose")),
+                              ("push", ("fell", "rec_of_fell", "up_at_end"))):  # fmt: skip
+            b = df[(df.battery == battery) & df.metric.isin(cols)]
+            if b.empty:
+                continue
+            t = b.pivot_table(index="iteration", columns=["case", "metric"], values="value")
+            t = t.reindex(order).rename(index=micro_label)
+            print(f"\n== Pollen's velstand_bench.py, {battery} (%, s; 32 envs per case)")
+            print(t.round(2).to_string())
+        p = df[(df.battery == "probe") & df.metric.isin(("vx", "wz", "fell"))]
+        if not p.empty:
+            cases = ["stand", "straight vx0.2", "straight vx0.3", "straight vx0.4"]
+            t = p[p.case.isin(cases)].pivot_table(index="iteration", columns=["case", "metric"],
+                                                  values="value")  # fmt: skip
+            print("\n== Pollen's velstand_bench.py, probe: straight walk (vx, wz, fell %)")
+            print(t.reindex(order).rename(index=micro_label).round(3).to_string())
+
+
+def classify_getup(recs: list[dict]) -> dict:
+    """Upright at the end, when it got up for good, whether it ever rose (tilt < 45 deg)."""
+    t = np.array([r["t"] for r in recs])
+    tilt = np.array([r["tilt"] for r in recs])
+    z = np.array([r["qpos"][2] for r in recs])
+    up = (tilt < GETUP_TILT) & (z > GETUP_Z)
+    end_up = bool(up[-1])
+    t_up = np.nan
+    if end_up:
+        down = np.flatnonzero(~up)
+        t_up = float(t[down[-1] + 1]) if len(down) else 0.0
+    return {"upright_end": end_up, "t_up": t_up, "rose": bool((tilt < 45).any()),
+            "tilt_end": float(tilt[-1]), "z_end": float(z[-1]),
+            "tilt_min": float(tilt.min())}  # fmt: skip
+
+
 def _micro_job(job: tuple[int, Path, str]) -> tuple[list[dict], list[dict]]:
     """Every test of one policy (one worker process)."""
     from experiments import MICRO_PUSH_MAGNITUDES, MICRO_SPEEDS, _Templates, micro_shove
 
     it, onnx, run = job
     tpl = _Templates()
-    rows, push = [], []
+    ft = MICRO_RUNS[run].get("fall_tilt")
+    rows, push, getup = [], [], []
     for mode in MICRO_MODES:
         for vx in MICRO_SPEEDS:
             for seed in SEEDS:
-                m = classify_micro(micro_run(onnx, run, mode, vx, seed, tpl))
+                m = classify_micro(micro_run(onnx, run, mode, vx, seed, tpl), ft)
                 m["verdict"] = m.pop("mode")  # "mode" is the physics mode here
                 rows.append({"iteration": it, "mode": mode, "vx": vx, "seed": seed, **m})
             for mag in MICRO_PUSH_MAGNITUDES:
                 for d in range(PUSH_DIRECTIONS):
                     recs = micro_run(onnx, run, mode, vx, 0, tpl, micro_shove(mag, d))
-                    m = classify_micro(recs)
+                    m = classify_micro(recs, ft)
                     push.append({
                         "iteration": it, "mode": mode, "vx": vx, "magnitude": mag,
                         "direction": d, "fell": m["fell"],
@@ -385,8 +598,14 @@ def _micro_job(job: tuple[int, Path, str]) -> tuple[list[dict], list[dict]]:
                         "upright_end": m["upright_end"], "tilt_end": m["tilt_end"],
                         "z_end": m["z_end"], "max_tilt": m["max_tilt"],
                     })  # fmt: skip
+        if MICRO_RUNS[run].get("getup"):
+            for fam in GETUP_FAMILIES:
+                for seed in GETUP_SEEDS:
+                    g = classify_getup(getup_run(onnx, run, mode, fam, seed, tpl))
+                    getup.append({"iteration": it, "mode": mode, "family": fam[0],
+                                  "seed": seed, **g})  # fmt: skip
     print(f"  {micro_label(it):28s} done", flush=True)
-    return rows, push
+    return rows, push, getup
 
 
 def main_micro(run: str = "walk", workers: int = 2) -> None:
@@ -402,8 +621,12 @@ def main_micro(run: str = "walk", workers: int = 2) -> None:
     print(f"{len(jobs)} policies x {len(MICRO_MODES)} modes, {workers} workers", flush=True)
     with ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn")) as ex:
         results = list(ex.map(_micro_job, jobs))
-    df = pd.DataFrame([r for rows, _ in results for r in rows])
-    push = pd.DataFrame([r for _, p in results for r in p])
+    df = pd.DataFrame([r for rows, _, _ in results for r in rows])
+    push = pd.DataFrame([r for _, p, _ in results for r in p])
+    getup = pd.DataFrame([r for *_, g in results for r in g])
+    if len(getup):
+        getup.to_parquet(getup_path(run))
+        print(f"wrote {getup_path(run).name} ({len(getup)} runs)")
     tm = training_metrics("micro", run)
     df["train_reward"] = df.iteration.map(tm["Train/mean_reward"])
     df["train_ep_len"] = df.iteration.map(tm["Train/mean_episode_length"])
@@ -412,6 +635,8 @@ def main_micro(run: str = "walk", workers: int = 2) -> None:
     print(f"wrote {out_path('micro', run).name} ({len(df)} runs), "
           f"{push_path('micro', run).name} ({len(push)} runs)")  # fmt: skip
     print_micro(df, push)
+    if len(getup):
+        print_getup(getup)
 
 
 def summarize_micro(df: pd.DataFrame) -> pd.DataFrame:
@@ -487,8 +712,15 @@ if __name__ == "__main__":
     ap = add_duck_arg(argparse.ArgumentParser())
     ap.add_argument("--run", default="walk", help="Microduck training run (walk, velstand)")
     ap.add_argument("--workers", type=int, default=2, help="Microduck: parallel processes")
+    ap.add_argument(
+        "--bench-log",
+        type=Path,
+        help="parse a velstand_bench.py log into data/micro/velstand_bench.parquet",
+    )
     a = ap.parse_args()
-    if a.duck == "micro":
+    if a.bench_log:
+        main_bench(a.bench_log)
+    elif a.duck == "micro":
         main_micro(a.run, a.workers)
     else:
         main(a.duck)
