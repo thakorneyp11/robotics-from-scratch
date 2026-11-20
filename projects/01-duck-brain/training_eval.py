@@ -229,8 +229,8 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
 #
 # Failure modes as for Open Duck, with these differences:
 #   falls forward / ...       projected gravity z > 0 (trunk past horizontal); the direction is
-#                             the trunk's up axis vs its heading, from the trunk quaternion (the
-#                             Microduck model has no upvector sensor)
+#                             where gravity points in the trunk frame (the Microduck model has no
+#                             upvector sensor). yaw_deg stops once the tilt passes 60 deg.
 #   stands, never steps       no left-sole touchdown, from MuJoCo contacts (the Microduck has no
 #                             foot switch; its policy never sees contacts)
 #   steps but barely moves    speed ALONG THE TRUNK'S HEADING < 0.03 m/s (Open Duck: net world
@@ -280,14 +280,6 @@ def micro_config(onnx, run: str, mode: str, vx: float, seed: int):
                      ort_threads=1, collisions=coll)  # fmt: skip
 
 
-def _axes(quat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The trunk's up (z) and forward (x) axes in world coordinates."""
-    w, x, y, z = quat
-    up = np.array([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)])
-    fwd = np.array([1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)])
-    return up, fwd
-
-
 def classify_micro(recs: list[dict]) -> dict:
     from ducks.microduck import _quat_rotate_inverse
 
@@ -307,16 +299,19 @@ def classify_micro(recs: list[dict]) -> dict:
         steps = count_touchdowns(left[walk], t[walk])
     else:
         speed_fwd, steps = np.nan, 0
-    yaw = np.degrees(_yaw(q[-1, 3:7]) - _yaw(q[0, 3:7]))
+    # heading change up to the last moment the trunk was below 60 deg of tilt: past horizontal
+    # the body x axis's ground projection flips, so a fallen trunk's yaw means nothing
+    ok = [i for i, r in enumerate(pre) if r["tilt"] < 60]
+    yaw = np.degrees(_yaw(q[ok[-1] if ok else 0, 3:7]) - _yaw(q[0, 3:7]))
     yaw = (yaw + 180) % 360 - 180
     lateral = abs(q[-1, 1] - q[0, 1])
     act = np.array([r["action"] for r in pre])
     jerk = float(np.abs(np.diff(act, axis=0)).mean()) if len(act) > 1 else np.nan
     if fell:
-        up, head = _axes(q[-1, 3:7])
-        tip = up[:2] / (np.linalg.norm(up[:2]) + 1e-9)
-        head = head[:2] / (np.linalg.norm(head[:2]) + 1e-9)
-        along = float(np.dot(tip, head))
+        # gravity in the trunk frame: +x = tipped nose-down (forward). The trunk's up axis vs
+        # its heading would swap forward and backward once the trunk is past horizontal.
+        g = _quat_rotate_inverse(q[-1, 3:7], np.array([0.0, 0.0, -1.0]))
+        along = float(g[0] / (np.linalg.norm(g[:2]) + 1e-9))
         mode = ("falls forward" if along > 0.5 else "falls backward" if along < -0.5
                 else "falls sideways")  # fmt: skip
     elif steps == 0:

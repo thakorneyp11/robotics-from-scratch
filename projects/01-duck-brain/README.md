@@ -237,7 +237,7 @@ uv run python skills.py --duck micro --no-media   # metrics only, ~30 s
 I retrained the Microduck's walk from scratch with Pollen's own training code (`microduck_rl` on mjlab): the task `Mjlab-Velocity-Rough-Backlash-MicroDuck`, 2048 parallel envs (4096 didn't fit in the RTX 4080's 16 GB), seed 42, 4,000 PPO iterations. That is 196,608,000 simulated control steps (49,152 per iteration = 2048 envs × 24 steps) in **3 h 07 min 41 s**. A checkpoint every 250 iterations, from iteration 0 (after the first update) to 3999, was exported to ONNX; every export matches its torch policy to within 4.8e-7 on fixed probe inputs.
 
 Each checkpoint, plus the two shipped walking policies (`velstand.onnx`, `alpha_walking.onnx`), then gets the Open Duck tests in `MicroduckSim`, in two physics modes:
-- **reference**: `infer_policy.py`'s loop (feet-only collisions, no backlash, Euler).
+- **reference**: `infer_policy.py`'s loop (the shipped groundcontact robot with its 11 collision geoms, no backlash, Euler).
 - **as_trained**: the walk task's robot: ±1° backlash, implicitfast, a 3–6 physics-step command delay, and the 5 collision geoms mjlab gives this robot (the soles, the trunk's power support and both legs). Not matched: the rough floor, domain randomization and observation noise. The shipped policies run on this robot too, although velstand was trained on a different one.
 - **Walk test:** stand 1 s, then forward at 0.3 m/s (the speed the shipped velstand walks at) and at 0.15 m/s (Open Duck's speed), 12 s, 5 starts.
 - **Shove test:** 0.3–1.2 m/s added to the base velocity at 4 s and 8 s, from 8 directions, walking at 0.15 and at 0.3 m/s.
@@ -246,7 +246,7 @@ A fall is the trunk passing horizontal (projected gravity z > 0), as for Open Du
 
 | Iteration | Training reward | Training episode (of 1,000) | 0.3 m/s, as_trained | Speed along heading (m/s) | Mean \|turn\| by 12 s | 0.3 m/s, reference | 0.15 m/s, as_trained | Falls at a 0.6 m/s shove (as_trained, 0.3 m/s) |
 |---|---|---|---|---|---|---|---|---|
-| 0 | −0.1 | 23 | falls backward (5/5) | n/a | n/a | stands, never steps | falls backward (5/5) | 8/8 |
+| 0 | −0.1 | 23 | falls forward (5/5) | n/a | n/a | slumps, never steps (not upright at 12 s) | falls forward (5/5) | 8/8 |
 | 250 | 90.1 | 960 | stands, never steps | 0.000 | 0.5° | stands, never steps | stands, never steps | 5/8 |
 | 500 | 84.2 | 867 | walks, drifts off course (3/5) | 0.148 | 53.7° | walks, drifts off course (4/5) | walks (3/5) | 5/8 |
 | 1000 | 95.5 | 893 | walks, drifts off course (4/5) | 0.177 | 44.0° | walks, drifts off course | walks, drifts off course | 3/8 |
@@ -265,7 +265,7 @@ What the numbers show:
 - **Our walks move as fast as Pollen's, but most of them turn.** At 0.3 m/s in as_trained physics, the checkpoints from 500 on that step move 0.135–0.181 m/s along their own heading (0.107 for iteration 2500, which stands on 2 of its 5 starts; the shipped pair: 0.141 and 0.142). But for 11 of those 14 checkpoints the mean heading change by 12 s is 40–133°, against 16–21° for the shipped pair. The exceptions are 2000 (20°), 2500 (9°) and 3250 (4°, though 2 of its 5 starts still end more than 0.3 m to the side). Iteration 3999 turns 78° (as_trained) and 107° (reference).
 - **Somewhere after iteration 2000 it stops walking at 0.15 m/s.** Checkpoints 500–2000 walk at 0.15 m/s in as_trained physics. From 2250 on, every checkpoint stands still at 0.15, which is what both shipped policies do. Over the same iterations the training curriculum raised the share of envs commanded to stand still from 2 % to 25 % (reached by iteration 2000) and the action-rate penalty weight from −0.1 to −1.0 (by 1500). That is a coincidence in time; I haven't tested whether it is the cause. Iteration 2250 doesn't step even at 0.3 m/s.
 - **The rough floor never got rough.** mjlab's terrain curriculum starts the envs spread over levels (mean 2.4 at iteration 0). By iteration 250 the mean level is 0.000, and at every later checkpoint it is at most 0.007: the "Rough" run spent almost all of its training on the lowest terrain level.
-- **Shoves: no better than at iteration 250.** Walking at 0.3 m/s in as_trained physics, a 0.6 m/s shove fells 2–5 of 8 for every checkpoint from 250 on, and the shipped pair 2/8. None of the 1,071 shove falls in as_trained physics ends upright, for any policy, shipped velstand included. In reference physics, shipped velstand is upright again after all 33 of its falls, and our checkpoints after 7 of 731. Reference physics has collision only on the soles, so I wouldn't read much into recovery there.
+- **Shoves: no better than at iteration 250.** Walking at 0.3 m/s in as_trained physics, a 0.6 m/s shove fells 2–5 of 8 for every checkpoint from 250 on, and the shipped pair 2/8. None of the 1,071 shove falls in as_trained physics ends upright, for any policy, shipped velstand included. In reference physics, shipped velstand is upright again after all 33 of its falls, and our checkpoints after 7 of 731. So shipped velstand does get back up on the groundcontact robot (11 collision geoms) but never on the walk task's robot (5), which is not the robot it was trained on either.
 
 How this retrain differs from the Open Duck one:
 
