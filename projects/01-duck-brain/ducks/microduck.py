@@ -971,8 +971,6 @@ TODO = {
     "training_eval": 3,
     "training_video": 3,
     "train_progress": 3,
-    "explainer": 4,
-    "how_it_works": 4,
     "demo": 4,
 }
 

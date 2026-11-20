@@ -2,12 +2,15 @@
 
 Each chapter: the duck on the left (with an overlay for that stage), and on the right what
 the stage does, its live numbers from the traced walk, and where it lives in the code.
+The chapters below are Open Duck's; the Microduck's (--duck micro) are in micro_story.py and
+use the same plumbing (chapter_clip, make).
 
 Built by demo.py (make demo P=01-duck-brain). Every number shown is read from the run,
 the model or the ONNX file at render time.
 
 uv run python explainer.py [--duck open]   -> media/<duck>/explainer.mp4 (standalone, without
                                               demo.py's live-stack finale)
+uv run python explainer.py --duck micro    -> media/micro/explainer.mp4, with its own finale
 """
 
 import textwrap
@@ -49,6 +52,8 @@ class Chapter:
     body: Callable  # body(ax, ctx) draws the stage-specific part of the panel
     overlay: viz.Overlay = field(default_factory=viz.Overlay)
     cam: dict = field(default_factory=lambda: dict(distance=0.85, azimuth=150, elevation=-12))
+    look_z: float = 0.15  # camera target height, m
+    track: bool = False  # camera target glides with the duck (else fixed at its mean x, y 0)
 
 
 @dataclass
@@ -64,14 +69,20 @@ class Ctx:
 
 
 def _arrays(run: viz.FineRun) -> dict:
+    """Per-control-step arrays. acc = Open Duck's raw accelerometer; grav and torque = the
+    Microduck's projected gravity and BAM motor torque (present when the trace has them)."""
     df = run.df
-    return {
-        "gyro": cols(df, "gyro_"), "acc": cols(df, "accel_raw_"), "obs": cols(df, "obs_"),
+    a = {
+        "gyro": cols(df, "gyro_"), "obs": cols(df, "obs_"),
         "act": cols(df, "action."), "tgt": cols(df, "target."), "ctrl": cols(df, "ctrl."),
         "q": cols(df, "joint_pos."), "qd": cols(df, "joint_vel."),
-        "contacts": cols(df, "contacts_"), "t": df.t.to_numpy(),
+        "contacts": cols(df, "contacts_"), "t": df.t.to_numpy(), "cmd": cols(df, "command_"),
         "us": {s: df[f"us_{s}"].to_numpy() for s in ("sense", "obs", "policy", "act")},
     }  # fmt: skip
+    for key, prefix in (("acc", "accel_raw_"), ("grav", "gravity_"), ("torque", "torque.")):
+        if any(c.startswith(prefix) for c in df.columns):
+            a[key] = cols(df, prefix)
+    return a
 
 
 def network_layers() -> list[int]:
@@ -120,14 +131,14 @@ STAGES = [("Sense", "IMU · 14 joint encoders · 2 foot switches · gait clock")
           ("Act", "each servo's PD loop moves its joint")]  # fmt: skip
 
 
-def body_loop(ax, c: Ctx):
-    lit = (c.i // 6) % len(STAGES)
-    for j, (name, desc) in enumerate(STAGES):
+def body_loop(ax, c: Ctx, stages=STAGES):
+    lit = (c.i // 6) % len(stages)
+    for j, (name, desc) in enumerate(stages):
         y = BODY_TOP + j * 66
         _box(ax, 24, y, W - 48, 52, lit=j == lit)
         _txt(ax, 40, y + 17, name, 14, theme.ACCENT if j == lit else theme.FG, weight="semibold")
         _txt(ax, 40, y + 37, desc, 10.5, theme.MUTED)
-        if j < len(STAGES) - 1:
+        if j < len(stages) - 1:
             ax.add_patch(FancyArrowPatch((W / 2, y + 52), (W / 2, y + 66), arrowstyle="-|>",
                                          mutation_scale=10, color=theme.MUTED))  # fmt: skip
     ax.annotate("", xy=(W - 30, BODY_TOP + 10), xytext=(W - 30, BODY_TOP + 4 * 66 + 42),
@@ -334,11 +345,12 @@ def chapters(run: viz.FineRun, lag_ms: int, amp: float) -> list[Chapter]:
 
 
 def chapter_clip(run: viz.FineRun, ch: Chapter, num: int, total: int, arrays: dict):
-    step = viz.physics_steps_per_frame(FPS, ch.speed)
+    step = viz.physics_steps_per_frame(FPS, ch.speed, run.dt)
     idx = np.round(np.arange(run.at(ch.t0), run.at(ch.t1), step)).astype(int)
     x = run.qpos[idx, 0].mean()
-    cam = dict(ch.cam, lookat=(x, 0.0, 0.15))
-    r = viz.DuckRenderer(run, DUCK, cam)
+    cam = dict(ch.cam, lookat=(x, 0.0, ch.look_z))
+    track = viz.linear_track(run, idx, ch.look_z) if ch.track else None
+    r = viz.DuckRenderer(run, DUCK, cam, track=track)
     duck = [r.frame(int(p), ch.overlay) for p in idx]
     r.close()
     speed = "real time" if ch.speed == 1 else f"slow motion {ch.speed:g}×"
@@ -369,12 +381,19 @@ def chapter_clip(run: viz.FineRun, ch: Chapter, num: int, total: int, arrays: di
 
 def make(run: viz.FineRun, path, lag_ms: int, amp: float, stack_clip=None) -> int:
     """Render explainer.mp4 to `path`; returns the frame count. `stack_clip` (optional)
-    is appended before the end card: the live stack at full speed."""
+    is appended before the end card: the live stack at full speed. The chapters follow
+    run.duck (Open Duck: this module's; Microduck: micro_story.explainer_chapters)."""
     arrays = _arrays(run)
-    chs = chapters(run, lag_ms, amp)
-    parts = [cards.title_card(NN, "duck-brain, step by step",
-                              "One control step of a walking robot, from sensors to motors.",
-                              size=render.WIDE, fps=FPS)]  # fmt: skip
+    title = "duck-brain, step by step"
+    sub = "One control step of a walking robot, from sensors to motors."
+    if run.duck == "micro":
+        import micro_story
+
+        chs = micro_story.explainer_chapters(run, lag_ms, amp)
+        title, sub = micro_story.EXPLAINER_TITLE
+    else:
+        chs = chapters(run, lag_ms, amp)
+    parts = [cards.title_card(NN, title, sub, size=render.WIDE, fps=FPS)]
     for n, ch in enumerate(chs, 1):
         print(f"  chapter {n}/{len(chs)}: {ch.title}", flush=True)
         parts.append(chapter_clip(run, ch, n, len(chs), arrays))
@@ -394,7 +413,12 @@ if __name__ == "__main__":
 
     duck = get_duck(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)
     duck.require("explainer")
-    run = viz.fine_run()
+    run = viz.fine_run(duck.name)
     lag, amp = report.knee_lag(run.df)
-    n = make(run, duck.media_dir / "explainer.mp4", lag * 20, amp)
+    finale = None
+    if duck.name == "micro":  # demo.py builds Open Duck's finale; the Microduck builds its own
+        import micro_story
+
+        finale = micro_story.live_stack(run)
+    n = make(run, duck.media_dir / "explainer.mp4", lag * 20, amp, stack_clip=finale)
     print(f"explainer.mp4: {n / FPS:.1f} s")

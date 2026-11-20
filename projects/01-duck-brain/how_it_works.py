@@ -1,6 +1,8 @@
 """how_it_works.mp4 + sensor_map.png: how the duck really works, slowly.
 
-A slower, deeper companion to explainer.mp4. Nine chapters:
+A slower, deeper companion to explainer.mp4. This module holds the shared plumbing (frame
+streaming, panels, callouts, split layouts, the chapter loop) and Open Duck's content; the
+Microduck's nine chapters (--duck micro) are in micro_story.py. Open Duck's nine chapters:
 
   1 anatomy      where every sensor and motor sits (callouts anchored at real 3D points)
   2 IMU          gyro + accelerometer: what, where, units, its observation slots
@@ -26,6 +28,7 @@ import re
 import textwrap
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import common  # noqa: F401  (headless GL setup; import before mujoco)
@@ -360,7 +363,7 @@ def hstack_keys(keys, left: Callable, right: Callable) -> list[np.ndarray]:
 
 
 def play_idx(run: viz.FineRun, t0: float, t1: float, speed: float) -> np.ndarray:
-    step = viz.physics_steps_per_frame(FPS, speed)
+    step = viz.physics_steps_per_frame(FPS, speed, run.dt)
     return np.round(np.arange(run.at(t0), run.at(t1), step)).astype(int)
 
 
@@ -472,9 +475,10 @@ def tint_geoms(scn, ids: set[int], color: str, alpha: float = 1.0) -> None:
 
 
 # --- panel helpers -------------------------------------------------------------------------
-def header(ax, num: int, title: str, text: str, chars: int, x: float = 24) -> float:
+def header(ax, num: int, title: str, text: str, chars: int, x: float = 24,
+           total: int = TOTAL) -> float:  # fmt: skip
     """Chapter number, title and wrapped text; returns the y below the text."""
-    _txt(ax, x, 28, f"{num} / {TOTAL}", 11, theme.MUTED, mono=True)
+    _txt(ax, x, 28, f"{num} / {total}", 11, theme.MUTED, mono=True)
     _txt(ax, x, 62, title, 24, theme.ACCENT, weight="semibold")
     lines = textwrap.wrap(text, chars)
     for j, line in enumerate(lines):
@@ -674,14 +678,17 @@ PANEL = (720, 560)
 PW = PANEL[1]
 
 
-def split_chapter(D: Data, idx: np.ndarray, hold_s: float, speed: float, cam: dict,
-                  duck_fn: Callable, draw_fn: Callable, panel_key: Callable) -> list:  # fmt: skip
+def split_chapter(D, idx: np.ndarray, hold_s: float, speed: float, cam: dict,
+                  duck_fn: Callable, draw_fn: Callable, panel_key: Callable,
+                  look_z: float | None = None) -> list:  # fmt: skip
     """Hold the first frame for reading, then play idx at `speed`.
 
     duck_fn(r, p) -> image; draw_fn(ax, p) draws the panel; panel_key(p) is what the panel
-    depends on (frames with the same key share one render)."""
+    depends on (frames with the same key share one render). The camera looks at the duck's
+    mean x over idx, y 0, z 0.15; or, with look_z, glides with the duck at that height."""
     x = D.run.qpos[idx, 0].mean()
-    r = viz.DuckRenderer(D.run, DUCK, dict(cam, lookat=(x, 0.0, 0.15)))
+    track = viz.linear_track(D.run, idx, look_z) if look_z is not None else None
+    r = viz.DuckRenderer(D.run, DUCK, dict(cam, lookat=(x, 0.0, 0.15)), track=track)
     painter = Painter(PANEL)
     ducks: dict = {}
     keys = [(int(idx[0]), True)] * round(hold_s * FPS) + [(int(p), False) for p in idx]
@@ -1343,13 +1350,51 @@ def recap_card(D: Data, num: int) -> np.ndarray:
 
 
 # ============================================================================== assembly
+@dataclass
+class Story:
+    """One duck's how_it_works content. Open Duck's is this module's (`OPEN`); the
+    Microduck's is micro_story.HOW. The plumbing above is shared."""
+
+    title: str
+    subtitle: str
+    chapters: tuple[str, ...]
+    data: Callable  # (run) -> the chapters' data, checked
+    builders: dict  # name -> (D, num) -> frames ("anatomy": -> (frames, poster image))
+    recap_card: Callable  # (D, num) -> image
+    summary: Callable  # (D) -> one line printed before rendering
+
+
+def _open_summary(D: Data) -> str:
+    return (f"  standing accel z {D.acc_still[2]:+.2f} m/s²; left knee 4-12 s: lag "
+            f"{D.lag_steps * 20} ms, torque peak {D.peak:.2f} of ±{D.flim[KNEE, 1]:.2f} N·m "
+            f"({D.sat:.1%} at the limit)")  # fmt: skip
+
+
+OPEN = Story(
+    "How the duck really works",
+    "From its sensors, through a neural network, to its motors. Slowly.",
+    CHAPTERS, Data,
+    {"anatomy": ch_anatomy, "imu": ch_imu, "joints": ch_joints, "feet": ch_feet,
+     "command": ch_command, "observation": ch_observation, "policy": ch_policy,
+     "actuators": ch_actuators},
+    recap_card, _open_summary,
+)  # fmt: skip
+
+
+def story_for(duck: str) -> Story:
+    if duck == "micro":
+        import micro_story
+
+        return micro_story.HOW
+    return OPEN
+
+
 def make(run: viz.FineRun, path: Path, stack_clip=None, only: list[str] | None = None,
          poster: Path | None = None) -> list[tuple[str, int, int]]:  # fmt: skip
     """Write how_it_works.mp4 (and sensor_map.png); returns (chapter, first frame, frames)."""
-    D = Data(run)
-    print(f"  standing accel z {D.acc_still[2]:+.2f} m/s²; left knee 4-12 s: lag "
-          f"{D.lag_steps * 20} ms, torque peak {D.peak:.2f} of ±{D.flim[KNEE, 1]:.2f} N·m "
-          f"({D.sat:.1%} at the limit)", flush=True)  # fmt: skip
+    story = story_for(run.duck)
+    D = story.data(run)
+    print(story.summary(D), flush=True)
     out = Mp4(path)
     marks = []
 
@@ -1359,28 +1404,25 @@ def make(run: viz.FineRun, path: Path, stack_clip=None, only: list[str] | None =
 
     want = lambda name: only is None or name in only  # noqa: E731
     if only is None:
-        add("title", cards.title_card(NN, "How the duck really works", "From its sensors, "
-            "through a neural network, to its motors. Slowly.", size=render.WIDE, fps=FPS,
-            seconds=4))  # fmt: skip
-    builders = {"imu": ch_imu, "joints": ch_joints, "feet": ch_feet, "command": ch_command,
-                "observation": ch_observation, "policy": ch_policy,
-                "actuators": ch_actuators}  # fmt: skip
-    for num, name in enumerate(CHAPTERS, 1):
+        add("title", cards.title_card(NN, story.title, story.subtitle, size=render.WIDE,
+                                      fps=FPS, seconds=4))  # fmt: skip
+    total = len(story.chapters)
+    for num, name in enumerate(story.chapters, 1):
         if not want(name):
             continue
         t0 = time.perf_counter()
         if name == "anatomy":
-            frames, sheet = ch_anatomy(D, num)
+            frames, sheet = story.builders[name](D, num)
             if poster is not None:
                 video.write_png(poster, sheet)
         elif name == "recap":
-            frames = fade(video.hold(recap_card(D, num), 9, FPS))
+            frames = fade(video.hold(story.recap_card(D, num), 9, FPS))
             if stack_clip is not None:
                 frames += video.fade(list(stack_clip), n_in=6, n_out=6)
         else:
-            frames = builders[name](D, num)
+            frames = story.builders[name](D, num)
         add(name, frames)
-        print(f"  {num}/{TOTAL} {name:12s} {len(frames) / FPS:5.1f} s  "
+        print(f"  {num}/{total} {name:12s} {len(frames) / FPS:5.1f} s  "
               f"(built in {time.perf_counter() - t0:4.1f} s)", flush=True)  # fmt: skip
         del frames
     if only is None:
@@ -1404,9 +1446,16 @@ if __name__ == "__main__":
     names = args.chapters or None
     tag = "_".join(names) if names else ""
     target = MEDIA / (f"how_it_works_{tag}.mp4" if tag else "how_it_works.mp4")
+    run = viz.fine_run(duck.name)
+    finale = None
+    if duck.name == "micro" and (not names or "recap" in names):  # its own live-stack finale
+        import micro_story
+
+        finale = micro_story.live_stack(run)
     marks = make(
-        viz.fine_run(),
+        run,
         target,
+        stack_clip=finale,
         only=names,
         poster=MEDIA / "sensor_map.png" if not names or "anatomy" in names else None,
     )

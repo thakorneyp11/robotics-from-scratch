@@ -92,13 +92,18 @@ FOOTER = "position PD in MuJoCo, kp 13.37 · µs = wall-clock on this PC"
 
 
 def stack_frames(
-    df: pd.DataFrame, steps: np.ndarray, lit: np.ndarray | None = None, footer: str = FOOTER
-) -> list[np.ndarray]:
+    df: pd.DataFrame, steps: np.ndarray, lit: np.ndarray | None = None, footer: str = FOOTER,
+    duck: str = "open",
+) -> list[np.ndarray]:  # fmt: skip
     """One diagram per video frame; `steps` are the control-step rows to show and `lit`
-    the layer to highlight per frame (default: a sweep, one layer per two frames)."""
+    the layer to highlight per frame (default: a sweep, one layer per two frames).
+    duck="micro" reads a Microduck trace: projected gravity instead of the accelerometer,
+    the 61-D observation (command, no clock or feet), target = q0 + 1.0 x action unfiltered."""
+    micro = duck == "micro"
     obs, act, tgt = cols(df, "obs_"), cols(df, "action."), cols(df, "target.")
     ctrl, qj = cols(df, "ctrl."), cols(df, "joint_pos.")
-    gyro, acc = cols(df, "gyro_"), cols(df, "accel_raw_")
+    gyro, acc = cols(df, "gyro_"), cols(df, "gravity_" if micro else "accel_raw_")
+    scale = get_duck(duck).action_scale
     contacts, cmd = cols(df, "contacts_"), cols(df, "command_")
     us = {s: df[f"us_{s}"].to_numpy() for s in STAGE_OF.values()}
     W, H = DIAG_SIZE[1], DIAG_SIZE[0]
@@ -136,17 +141,24 @@ def stack_frames(
             if name == "IMU":
                 ax.text(32, body, "gyro  " + " ".join(f"{v:+6.2f}" for v in gyro[k]) + "  rad/s",
                         color=theme.FG, fontsize=11.5, va="center", **mono)  # fmt: skip
-                ax.text(32, body + 30, "accel " + " ".join(f"{v:+6.2f}" for v in acc[k]) + "  m/s²",
-                        color=theme.FG, fontsize=11.5, va="center", **mono)  # fmt: skip
+                line = (("grav  " + " ".join(f"{v:+6.2f}" for v in acc[k]) + "  unit vector")
+                        if micro else
+                        ("accel " + " ".join(f"{v:+6.2f}" for v in acc[k]) + "  m/s²"))  # fmt: skip
+                ax.text(32, body + 30, line, color=theme.FG, fontsize=11.5, va="center",
+                        **mono)  # fmt: skip
             elif name == "Observation":
                 v = np.clip(np.abs(obs[k]) / 1.5, 0, 1)
                 x0, cw = 32, (W - 64) / len(v)
                 for n, a in enumerate(v):
                     ax.add_patch(plt.Rectangle((x0 + n * cw, body - 12), cw * 0.85, 24,
                                  color=theme.ACCENT, alpha=0.15 + 0.85 * a, lw=0))  # fmt: skip
-                c, s = obs[k, -2:]
-                lf, rf = ("●" if contacts[k, m] else "○" for m in (0, 1))
-                line = f"101 numbers   phase cos {c:+.2f} sin {s:+.2f}   feet {lf}{rf}"
+                if micro:
+                    line = (f"{obs.shape[1]} numbers   vx {cmd[k, 0]:+.2f}  yaw "
+                            f"{cmd[k, 2]:+.2f}   no clock, no feet")  # fmt: skip
+                else:
+                    c, s = obs[k, -2:]
+                    lf, rf = ("●" if contacts[k, m] else "○" for m in (0, 1))
+                    line = f"101 numbers   phase cos {c:+.2f} sin {s:+.2f}   feet {lf}{rf}"
                 ax.text(32, body + 34, line,
                         color=theme.FG, fontsize=11, va="center", **mono)  # fmt: skip
             elif name == "Policy":
@@ -161,9 +173,12 @@ def stack_frames(
                 ax.text(32, body + 44, f"ONNX -> 14 actions   left_knee {a[KNEE]:+.3f}",
                         color=theme.FG, fontsize=11, va="center", **mono)  # fmt: skip
             elif name == "Targets":
-                ax.text(32, body, f"q0 + 0.25 x {act[k, KNEE]:+.3f} = {tgt[k, KNEE]:.3f} rad",
+                s = f"{scale:.1f}" if micro else "0.25"
+                ax.text(32, body, f"q0 + {s} x {act[k, KNEE]:+.3f} = {tgt[k, KNEE]:.3f} rad",
                         color=theme.FG, fontsize=11.5, va="center", **mono)  # fmt: skip
-                ax.text(32, body + 30, f"speed clip -> ctrl  {ctrl[k, KNEE]:.3f} rad",
+                second = (f"no filter -> BAM target  {ctrl[k, KNEE]:.3f} rad" if micro
+                          else f"speed clip -> ctrl  {ctrl[k, KNEE]:.3f} rad")  # fmt: skip
+                ax.text(32, body + 30, second,
                         color=theme.FG, fontsize=11.5, va="center", **mono)  # fmt: skip
             else:  # Motors: the knee following its target over the last 2 s
                 lo = max(0, k - 100)
