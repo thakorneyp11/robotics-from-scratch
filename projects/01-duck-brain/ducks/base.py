@@ -72,6 +72,8 @@ class Duck:
     make_sim: Callable[..., Any]  # (cfg: Config | None = None, model=None) -> sim
     config: type  # the adapter's Config dataclass
     stack_map: StackMap | None = None
+    # pinned sources: repo name -> (url, commit SHA); the canonical table is fetch_vendor.py
+    pins: dict[str, tuple[str, str]] = field(default_factory=dict)
     # script stem -> phase of the plan that implements it for this duck; absent = works
     todo: dict[str, int] = field(default_factory=dict)
 

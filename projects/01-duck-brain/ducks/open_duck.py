@@ -32,7 +32,7 @@ from common import scene, theme
 import mujoco
 import numpy as np
 import onnxruntime as ort
-from fetch_vendor import ONNX, POLY_PKL, SCENE_XML, fetch
+from fetch_vendor import ONNX, POLY_PKL, REPOS, SCENE_XML, fetch
 
 from ducks.base import Duck, StackMap, Stage
 
@@ -426,4 +426,5 @@ DUCK = Duck(
     make_sim=DuckSim,
     config=Config,
     stack_map=STACK,
+    pins=dict(REPOS),
 )

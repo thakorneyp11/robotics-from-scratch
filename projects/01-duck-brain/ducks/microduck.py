@@ -13,7 +13,15 @@ from dataclasses import dataclass, field
 from functools import partial
 
 import numpy as np
-from fetch_vendor import MICRO_HF_FILES, MICRO_POLICIES, MICRO_WALK_ONNX, fetch
+from fetch_vendor import (
+    MICRO_HF_FILES,
+    MICRO_HF_REPO,
+    MICRO_HF_REV,
+    MICRO_POLICIES,
+    MICRO_REPOS,
+    MICRO_WALK_ONNX,
+    fetch,
+)
 
 from ducks.base import Duck
 
@@ -97,5 +105,6 @@ DUCK = Duck(
     make_sim=_phase2,
     config=Config,
     stack_map=None,
+    pins={**MICRO_REPOS, MICRO_HF_REPO: (f"https://huggingface.co/{MICRO_HF_REPO}", MICRO_HF_REV)},
     todo=TODO,
 )
