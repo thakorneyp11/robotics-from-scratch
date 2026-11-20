@@ -1,10 +1,13 @@
 """Frames -> MP4 / GIF, plus the clip helpers that make loops not jump.
 
-A "clip" is a list (or array) of RGB uint8 frames, all the same size.
+A "clip" is a list (or array) of RGB uint8 frames, all the same size. write_mp4 and
+write_gif also take an iterator (e.g. a generator) and then stream: frames go to the encoder
+one at a time, so a long film never has to sit in RAM (1280x720 RGB is 2.7 MB a frame).
 """
 
+import itertools
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 
 import imageio_ffmpeg
@@ -39,10 +42,24 @@ def _even(arr: np.ndarray) -> np.ndarray:
     return out
 
 
-def write_mp4(path: str | Path, frames: Clip, fps: float = 30, crf: int = 18) -> Path:
-    """H.264 / yuv420p MP4 (plays everywhere, including X and GitHub)."""
+def _streamed(frames: Iterable[np.ndarray]) -> Iterator[np.ndarray]:
+    """Frame by frame: uint8, padded to even size."""
+    for f in frames:
+        f = np.asarray(f)
+        if f.dtype != np.uint8:
+            f = np.clip(f, 0, 255).astype(np.uint8)
+        yield _even(f[None])[0]
+
+
+def write_mp4(path: str | Path, frames: Clip | Iterator[np.ndarray], fps: float = 30,
+              crf: int = 18) -> Path:  # fmt: skip
+    """H.264 / yuv420p MP4 (plays everywhere, including X and GitHub). A list/array is
+    encoded as one array; an iterator is streamed (see the module docstring)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(frames, Iterator):
+        mediapy.write_video(path, _streamed(frames), fps=fps, codec="h264", crf=crf)
+        return path
     arr = _even(as_array(frames))
     mediapy.write_video(path, arr, fps=fps, codec="h264", crf=crf)
     return path
@@ -62,8 +79,12 @@ def write_gif(
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    arr = as_array(frames)
-    n, h, w, _ = arr.shape
+    if isinstance(frames, Iterator):
+        first, frames = _peek(frames)
+        h, w = first.shape[:2]
+    else:
+        arr = as_array(frames)
+        n, h, w, _ = arr.shape
     vf = (
         f"fps={gif_fps},scale={width}:-1:flags=lanczos,split[a][b];"
         "[a]palettegen=max_colors=256:stats_mode=diff[p];"
@@ -76,8 +97,21 @@ def write_gif(
         "-vf", vf, "-loop", "0",
         str(path),
     ]  # fmt: skip
-    subprocess.run(cmd, input=arr.tobytes(), check=True)
+    if not isinstance(frames, Iterator):
+        subprocess.run(cmd, input=arr.tobytes(), check=True)
+        return path
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE) as proc:
+        for f in frames:
+            proc.stdin.write(np.ascontiguousarray(f, np.uint8).tobytes())
+        proc.stdin.close()
+        if proc.wait():
+            raise subprocess.CalledProcessError(proc.returncode, cmd)
     return path
+
+
+def _peek(frames: Iterator[np.ndarray]) -> tuple[np.ndarray, Iterator[np.ndarray]]:
+    first = next(frames)
+    return first, itertools.chain([first], frames)
 
 
 def write_png(path: str | Path, frame: np.ndarray) -> Path:

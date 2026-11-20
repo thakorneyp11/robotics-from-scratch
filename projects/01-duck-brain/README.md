@@ -230,6 +230,68 @@ uv run python skills.py --duck micro --no-media   # metrics only, ~30 s
 
 `demo.py` doesn't run it: the render adds about 5 minutes to a 7-minute demo.
 
+## Microduck: watching it learn (walk)
+
+![Microduck training](media/micro/training_walk.gif)
+
+I retrained the Microduck's walk from scratch with Pollen's own training code (`microduck_rl` on mjlab): the task `Mjlab-Velocity-Rough-Backlash-MicroDuck`, 2048 parallel envs (4096 didn't fit in the RTX 4080's 16 GB), seed 42, 4,000 PPO iterations. That is 196,608,000 simulated control steps (49,152 per iteration = 2048 envs × 24 steps) in **3 h 07 min 41 s**. A checkpoint every 250 iterations, from iteration 0 (after the first update) to 3999, was exported to ONNX; every export matches its torch policy to within 4.8e-7 on fixed probe inputs.
+
+Each checkpoint, plus the two shipped walking policies (`velstand.onnx`, `alpha_walking.onnx`), then gets the Open Duck tests in `MicroduckSim`, in two physics modes:
+- **reference**: `infer_policy.py`'s loop (feet-only collisions, no backlash, Euler).
+- **as_trained**: the walk task's robot: ±1° backlash, implicitfast, a 3–6 physics-step command delay, and the 5 collision geoms mjlab gives this robot (the soles, the trunk's power support and both legs). Not matched: the rough floor, domain randomization and observation noise. The shipped policies run on this robot too, although velstand was trained on a different one.
+- **Walk test:** stand 1 s, then forward at 0.3 m/s (the speed the shipped velstand walks at) and at 0.15 m/s (Open Duck's speed), 12 s, 5 starts.
+- **Shove test:** 0.3–1.2 m/s added to the base velocity at 4 s and 8 s, from 8 directions, walking at 0.15 and at 0.3 m/s.
+
+A fall is the trunk passing horizontal (projected gravity z > 0), as for Open Duck; "recovered" means upright again at 12 s (tilt < 25°, trunk above 9 cm).
+
+| Iteration | Training reward | Training episode (of 1,000) | 0.3 m/s, as_trained | Speed along heading (m/s) | Mean \|turn\| by 12 s | 0.3 m/s, reference | 0.15 m/s, as_trained | Falls at a 0.6 m/s shove (as_trained, 0.3 m/s) |
+|---|---|---|---|---|---|---|---|---|
+| 0 | −0.1 | 23 | falls backward (5/5) | n/a | n/a | stands, never steps | falls backward (5/5) | 8/8 |
+| 250 | 90.1 | 960 | stands, never steps | 0.000 | 0.5° | stands, never steps | stands, never steps | 5/8 |
+| 500 | 84.2 | 867 | walks, drifts off course (3/5) | 0.148 | 53.7° | walks, drifts off course (4/5) | walks (3/5) | 5/8 |
+| 1000 | 95.5 | 893 | walks, drifts off course (4/5) | 0.177 | 44.0° | walks, drifts off course | walks, drifts off course | 3/8 |
+| 2000 | 88.7 | 889 | walks, drifts off course (4/5) | 0.138 | 19.6° | walks | walks (4/5) | 5/8 |
+| 2250 | 85.0 | 902 | stands, never steps | 0.000 | 0.8° | stands, never steps | stands, never steps | 5/8 |
+| 3000 | 87.9 | 860 | walks, drifts off course | 0.166 | 120.1° | walks, drifts off course | stands, never steps | 4/8 |
+| 3250 | 93.3 | 916 | walks (3/5) | 0.181 | 4.3° | walks, drifts off course | stands, never steps | 4/8 |
+| 3999 | 90.2 | 867 | walks, drifts off course | 0.136 | 77.9° | walks, drifts off course | stands, never steps | 4/8 |
+| shipped `velstand.onnx` | n/a | n/a | walks (3/5) | 0.141 | 15.7° | walks | stands, never steps | 2/8 |
+| shipped `alpha_walking.onnx` | n/a | n/a | walks (3/5) | 0.142 | 20.8° | walks | stands, never steps | 2/8 |
+
+The verdict is the most common of the 5 starts (the count is given when it isn't 5/5); speed and turn are 5-start means. `report.py --duck micro` prints all 17 checkpoints.
+
+What the numbers show:
+- **It stands first, again.** By iteration 250 the reward has gone from −0.05 to 90.1 and episodes last 960 of 1,000 steps, without a step taken. Walking appears by iteration 500. After that the training reward only wanders (84–99 at the checkpoints; 96.6 averaged over the last 50 iterations).
+- **Our walks move as fast as Pollen's, but most of them turn.** At 0.3 m/s in as_trained physics, the checkpoints from 500 on that step move 0.135–0.181 m/s along their own heading (0.107 for iteration 2500, which stands on 2 of its 5 starts; the shipped pair: 0.141 and 0.142). But for 11 of those 14 checkpoints the mean heading change by 12 s is 40–133°, against 16–21° for the shipped pair. The exceptions are 2000 (20°), 2500 (9°) and 3250 (4°, though 2 of its 5 starts still end more than 0.3 m to the side). Iteration 3999 turns 78° (as_trained) and 107° (reference).
+- **Somewhere after iteration 2000 it stops walking at 0.15 m/s.** Checkpoints 500–2000 walk at 0.15 m/s in as_trained physics. From 2250 on, every checkpoint stands still at 0.15, which is what both shipped policies do. Over the same iterations the training curriculum raised the share of envs commanded to stand still from 2 % to 25 % (reached by iteration 2000) and the action-rate penalty weight from −0.1 to −1.0 (by 1500). That is a coincidence in time; I haven't tested whether it is the cause. Iteration 2250 doesn't step even at 0.3 m/s.
+- **The rough floor never got rough.** mjlab's terrain curriculum starts the envs spread over levels (mean 2.4 at iteration 0). By iteration 250 the mean level is 0.000, and at every later checkpoint it is at most 0.007: the "Rough" run spent almost all of its training on the lowest terrain level.
+- **Shoves: no better than at iteration 250.** Walking at 0.3 m/s in as_trained physics, a 0.6 m/s shove fells 2–5 of 8 for every checkpoint from 250 on, and the shipped pair 2/8. None of the 1,071 shove falls in as_trained physics ends upright, for any policy, shipped velstand included. In reference physics, shipped velstand is upright again after all 33 of its falls, and our checkpoints after 7 of 731. Reference physics has collision only on the soles, so I wouldn't read much into recovery there.
+
+How this retrain differs from the Open Duck one:
+
+| | Open Duck | Microduck (walk) |
+|---|---|---|
+| Training code | `Open_Duck_Playground`, unchanged | `microduck_rl` at `0daab160d`, unchanged |
+| Simulator / algorithm | MJX (JAX) / Brax PPO | mjlab (MuJoCo Warp) / rsl_rl PPO |
+| Envs × steps per iteration | 163,840 control steps | 2048 × 24 = 49,152 |
+| Iterations / total steps | 1,000 / 164 M | 4,000 / 197 M |
+| Wall time (RTX 4080) | 21.6 min | 3 h 07 min 41 s |
+| Checkpoints | every 100 | every 250, from 0 |
+| Training shoves | 0.1–1.0 m/s every 5–10 s | ±0.3 m/s in x and y every 3–6 s |
+| Robot extras | — | backlash, rough-terrain curriculum, domain randomization |
+
+`training_walk.mp4` (73 s) shows every checkpoint side by side on the 0.3 m/s walk test and then on the 0.6 m/s shove test (as_trained physics), one close-up per checkpoint with its training score, where that score comes from (`Episode_Reward/*` × the 20 s episode) and our test results, and then the chart. Every Microduck frame carries the meshes' attribution.
+
+```bash
+vendor/microduck_rl/.venv/bin/python train_progress.py --duck micro --task walk   # ~3 h 08 min on an RTX 4080
+vendor/microduck_rl/.venv/bin/python train_progress.py --duck micro --export <run dir>
+uv run python training_eval.py --duck micro --run walk    # ~12 min, 2 processes -> data/micro/training_*_walk.parquet
+uv run python training_video.py --duck micro --run walk   # ~5 min -> media/micro/training_walk.{mp4,gif}, training_walk_chart.png
+uv run python report.py --duck micro                       # every number above
+```
+
+![Microduck training chart](media/micro/training_walk_chart.png)
+
 ## Files
 
 | File | What it does |
@@ -245,7 +307,7 @@ uv run python skills.py --duck micro --no-media   # metrics only, ~30 s
 | `stack_map.py` | `media/<duck>/stack_map.png`, drawn from the duck's `stack_map` rows |
 | `skills.py` | Microduck only: every published policy in its own scene (default, ball, rollers) → `media/micro/skills.mp4`, `media/micro/skills.gif`, `data/micro/skills.parquet`, with the metrics printed. `--only roulade --out x.mp4 --stills dir` renders a single chapter. |
 | `train_progress.py` | Retrains with the vendor code in the vendor env, a checkpoint every 100 PPO iterations. `--duck micro --task walk\|velstand` runs `microduck_rl`'s trainer with our exact flags (`--dry-run` prints them) and saves a checkpoint every 250; `--duck micro --export <run dir>` turns each checkpoint into an ONNX file, a probe check and a metrics row |
-| `training_eval.py` / `training_video.py` | Walk + shove tests per checkpoint; `training.mp4`, `training.gif`, `training_chart.png` |
+| `training_eval.py` / `training_video.py` | Walk + shove tests per checkpoint; `training.mp4`, `training.gif`, `training_chart.png`. `--duck micro --run walk`: the same in two physics modes and at two speeds → `data/micro/training_{eval,push}_walk.parquet`, `media/micro/training_walk.{mp4,gif}`, `training_walk_chart.png` (frames are streamed to the encoder, never held as a whole film) |
 | `report.py` | Prints every number quoted in this README from the parquet files |
 | `viz.py` | The traced walk replayed at every 2 ms physics step, plus duck renders with overlays (IMU arrow, joint dots, contacts, target ghost, x-ray) and a 3D-to-pixel projection for callouts. Visual only: frames are re-rendered from recorded state. |
 | `explainer.py` | `media/open/explainer.mp4`, the step-by-step chapters |

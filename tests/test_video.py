@@ -26,6 +26,18 @@ def test_gif_written(tmp_path):
     assert len(data) > 0
 
 
+def test_streamed_mp4_and_gif_match_lists(tmp_path):
+    """A generator streams to the encoder and gives the same frames as a list."""
+    frames = [np.full((63, 95, 3), i * 8, np.uint8) for i in range(30)]
+    a = video.read_video(video.write_mp4(tmp_path / "a.mp4", frames, fps=30))
+    b = video.read_video(video.write_mp4(tmp_path / "b.mp4", (f for f in frames), fps=30))
+    assert b.shape == (30, 64, 96, 3)
+    assert np.array_equal(a, b)
+    g1 = video.write_gif(tmp_path / "a.gif", frames, fps=30, gif_fps=15, width=80)
+    g2 = video.write_gif(tmp_path / "b.gif", iter(frames), fps=30, gif_fps=15, width=80)
+    assert g1.read_bytes() == g2.read_bytes()
+
+
 def test_as_array_rejects_bad_shape():
     with pytest.raises(ValueError):
         video.as_array(np.zeros((4, 8, 8), np.uint8))

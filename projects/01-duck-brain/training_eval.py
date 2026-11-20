@@ -349,12 +349,20 @@ def classify_micro(recs: list[dict]) -> dict:
 
 def micro_run(
     onnx, run: str, mode: str, vx: float, seed: int, templates, on_physics=None
-) -> tuple[object, list[dict]]:
+) -> list[dict]:
+    """One 12 s test run's records. A MicroduckSim (model copy + onnxruntime session) sits in
+    reference cycles, so it is collected here: left to the cyclic GC, a worker process grows
+    by ~100 MB a run until a gen-2 pass (6 GB after a few hundred runs)."""
+    import gc
+
     from ducks import microduck as md
 
     cfg = micro_config(onnx, run, mode, vx, seed)
     sim = md.MicroduckSim(cfg, model=templates(cfg))
-    return sim, sim.run(SECONDS, on_physics=on_physics, stop_on_fall=False)
+    recs = sim.run(SECONDS, on_physics=on_physics, stop_on_fall=False)
+    del sim
+    gc.collect()
+    return recs
 
 
 def _micro_job(job: tuple[int, Path, str]) -> tuple[list[dict], list[dict]]:
@@ -367,12 +375,12 @@ def _micro_job(job: tuple[int, Path, str]) -> tuple[list[dict], list[dict]]:
     for mode in MICRO_MODES:
         for vx in MICRO_SPEEDS:
             for seed in SEEDS:
-                _, recs = micro_run(onnx, run, mode, vx, seed, tpl)
-                rows.append({"iteration": it, "mode": mode, "vx": vx, "seed": seed,
-                             **classify_micro(recs)})  # fmt: skip
+                m = classify_micro(micro_run(onnx, run, mode, vx, seed, tpl))
+                m["verdict"] = m.pop("mode")  # "mode" is the physics mode here
+                rows.append({"iteration": it, "mode": mode, "vx": vx, "seed": seed, **m})
             for mag in MICRO_PUSH_MAGNITUDES:
                 for d in range(PUSH_DIRECTIONS):
-                    _, recs = micro_run(onnx, run, mode, vx, 0, tpl, micro_shove(mag, d))
+                    recs = micro_run(onnx, run, mode, vx, 0, tpl, micro_shove(mag, d))
                     m = classify_micro(recs)
                     push.append({
                         "iteration": it, "mode": mode, "vx": vx, "magnitude": mag,
@@ -386,7 +394,7 @@ def _micro_job(job: tuple[int, Path, str]) -> tuple[list[dict], list[dict]]:
     return rows, push
 
 
-def main_micro(run: str = "walk", workers: int = 4) -> None:
+def main_micro(run: str = "walk", workers: int = 2) -> None:
     import multiprocessing as mp
     from concurrent.futures import ProcessPoolExecutor
 
@@ -426,20 +434,21 @@ def summarize_micro(df: pd.DataFrame) -> pd.DataFrame:
             "lateral": g.lateral.mean().round(2),
             "steps": g.steps.mean().round(1),
             "upright_end": g.upright_end.sum().astype(int),
-            "mode": g["mode"].agg(lambda s: s.value_counts().index[0]),
-            "modes": g["mode"].agg(
+            "verdict": g.verdict.agg(lambda s: s.value_counts().index[0]),
+            "modes": g.verdict.agg(
                 lambda s: ", ".join(f"{k} x{v}" for k, v in s.value_counts().items())
             ),
         }
     )
     s.index = s.index.set_names(["physics", "vx", "iteration"])
-    s = s.rename(columns={"mode": "verdict"})
     order = sorted(s.index, key=lambda k: (MICRO_MODES.index(k[0]), -k[1], micro_order(k[2])))
     return s.loc[order]
 
 
 def micro_push_table(push: pd.DataFrame, col: str = "fell") -> pd.DataFrame:
-    """Counts of `col` out of 8 directions, per (mode, vx, checkpoint) x shove magnitude."""
+    """Counts of `col` out of 8 directions, per (mode, vx, checkpoint) x shove magnitude.
+    col "recovered": fell, and upright again at 12 s."""
+    push = push.assign(recovered=push.fell & push.upright_end)
     t = push.groupby(["mode", "vx", "iteration", "magnitude"])[col].sum().unstack().astype(int)
     t.columns = [f"{c:g}" for c in t.columns]
     order = sorted(t.index, key=lambda k: (MICRO_MODES.index(k[0]), -k[1], micro_order(k[2])))
@@ -456,29 +465,33 @@ def print_micro(df: pd.DataFrame, push: pd.DataFrame) -> None:
             print(part.drop(columns=["modes"]).to_string())
             print("   " + "\n   ".join(f"{i}: {m}" for i, m in part.modes.items()))
         fell = micro_push_table(push)
-        up = micro_push_table(push, "upright_end")
+        rec = micro_push_table(push, "recovered").sort_index()
         for (mode, vx), part in fell.groupby(level=[0, 1], sort=False):
-            u = up.loc[(mode, vx)]
-            print(f"\n== shove test, {mode}, walking {vx} m/s: falls / upright at 12 s, of 8 "
-                  "directions, per shove (m/s)")  # fmt: skip
+            u = rec.loc[(mode, vx)]
+            print(f"\n== shove test, {mode}, walking {vx} m/s: falls / recovered (upright at "
+                  "12 s after the fall), of 8 directions, per shove (m/s)")  # fmt: skip
             part = part.droplevel([0, 1])
-            cells = part.astype(str) + " / " + u.astype(str)
+            part = part.loc[sorted(part.index, key=micro_order)]
+            cells = part.astype(str) + " / " + u.loc[part.index].astype(str)
             print(cells.rename(index=micro_label).to_string())
         f = push[push.fell]
         print(f"\nshove falls {len(f)}/{len(push)}; upright again at 12 s after a fall: "
               f"{int(f.upright_end.sum())}/{len(f)}")  # fmt: skip
         for mode in MICRO_MODES:
             fm = f[f["mode"] == mode]
+            g = fm.groupby("iteration").upright_end.agg(["sum", "size"])
+            ours = g[g.index >= 0]
+            by = ", ".join(f"{micro_label(i)} {r['sum']}/{r['size']}" for i, r in g.iterrows())
             print(
-                f"  {mode}: {int(fm.upright_end.sum())}/{len(fm)} "
-                f"(by policy: {fm.groupby('iteration').upright_end.sum().astype(int).to_dict()})"
+                f"  {mode}: {int(fm.upright_end.sum())}/{len(fm)}; our checkpoints "
+                f"{ours['sum'].sum()}/{ours['size'].sum()}; recovered/falls by policy: {by}"
             )
 
 
 if __name__ == "__main__":
     ap = add_duck_arg(argparse.ArgumentParser())
     ap.add_argument("--run", default="walk", help="Microduck training run (walk, velstand)")
-    ap.add_argument("--workers", type=int, default=4, help="Microduck: parallel processes")
+    ap.add_argument("--workers", type=int, default=2, help="Microduck: parallel processes")
     a = ap.parse_args()
     if a.duck == "micro":
         main_micro(a.run, a.workers)

@@ -14,6 +14,9 @@ uv run python training_video.py --duck micro [--run walk]
 """
 
 import argparse
+import gc
+import itertools
+from collections.abc import Iterator
 
 import common  # noqa: F401
 from common import cards, compose, paths, render, theme, video
@@ -25,6 +28,7 @@ import training_eval as te
 import viz
 from duck import SIM_DT, Config, DuckSim, load_model
 from ducks import add_duck_arg, get_duck
+from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import FancyBboxPatch
 
 FPS = 25
@@ -213,9 +217,7 @@ def closeup(
                              color=theme.ACCENT if v >= 0 else theme.ACCENT_2, lw=0))  # fmt: skip
                 txt(W - 24, yy, f"{v:9.1f}", 9.5, theme.MUTED, ha="right", **MONO)
 
-    panel = compose.chart_frames(len(duck), draw, PANEL, setup_fn=setup)
-    clip = [np.concatenate([a, b], axis=1) for a, b in zip(duck, panel, strict=True)]
-    return video.fade(clip, n_in=5, n_out=4)
+    return compose.chart_frames(1, draw, PANEL, setup_fn=setup)[0]
 
 
 def _wrap(s: str, n: int) -> list[str]:
@@ -362,8 +364,8 @@ def main(duck: str = "open") -> None:
 M_FILM_MODE, M_FILM_VX = "as_trained", 0.3  # what the grids and close-ups show
 M_CELL = (340, 316)  # 2 rows of 340 + gap leave a 36 px band for the attribution
 M_BAND = 36
-M_CELL_CAM = dict(distance=0.75, azimuth=135, elevation=-16)
-M_CLOSE_CAM = dict(distance=0.5, azimuth=150, elevation=-12)
+M_CELL_CAM = dict(distance=0.95, azimuth=135, elevation=-16)
+M_CLOSE_CAM = dict(distance=0.75, azimuth=150, elevation=-12)
 M_SHOVE, M_SHOVE_DIRECTION = 0.6, 2  # as for Open Duck: 0.6 m/s towards +y, the duck's left
 M_EPISODE_S = 20.0  # mjlab velocity env episode_length_s: Episode_Reward/* = episode sum / 20 s
 M_STEPS_PER_ITER = 2048 * 24  # num_envs x num_steps_per_env (rsl_rl), control steps
@@ -404,6 +406,8 @@ def m_capture(onnx, run: str, mode: str, seed: int, models, kick=None):
         rows["counter"].append(s.counter)
 
     recs = sim.run(te.SECONDS, on_physics=grab, stop_on_fall=False)
+    del sim
+    gc.collect()  # see te.micro_run
     m = te.classify_micro(recs)
     m["fall_t"] = m["survived_s"] if m["fell"] else None
     m["kick"] = None if kick is None else te.push_kick(*kick)
@@ -418,7 +422,8 @@ def m_indices(run, m: dict, speed: float = 1.0, t0: float = 0.0, t1=None) -> np.
     end = te.SECONDS if m["fall_t"] is None else min(te.SECONDS, m["fall_t"])
     t1 = end if t1 is None else min(t1, end)
     step = max(1, round(1 / (FPS * run.dt) * speed))
-    return np.arange(run.at(t0), run.at(t1), step)
+    idx, end = np.arange(run.at(t0), run.at(t1), step), run.at(t1)
+    return np.r_[idx, end]  # always end on the fall itself (or 12 s)
 
 
 def m_status(m: dict, t: float) -> tuple[str, str]:
@@ -438,12 +443,14 @@ def m_track(run, idx, z: float = 0.1):
     return lambda i: (float(sm[i, 0]), float(sm[i, 1]), z)
 
 
-def m_grid_cell(it: int, run, m: dict) -> list[np.ndarray]:
+def m_grid_cell(it: int, run, m: dict) -> np.ndarray:
+    """(SECONDS x FPS, h, w, 3): the run up to its fall, then held (one cell is 97 MB)."""
     idx = m_indices(run, m)
-    r = viz.DuckRenderer(run, M_CELL, dict(M_CELL_CAM, lookat=(0, 0, 0.1)), attribution=False,
-                         track=m_track(run, idx))  # fmt: skip
-    out = []
-    for p in idx:
+    r = viz.DuckRenderer(run, M_CELL, dict(M_CELL_CAM, lookat=(0, 0, 0.12)), attribution=False,
+                         track=m_track(run, idx, 0.12))  # fmt: skip
+    n = round(te.SECONDS * FPS)
+    out = np.empty((n, *M_CELL, 3), np.uint8)
+    for j, p in enumerate(idx[:n]):
         f = r.frame(int(p))
         f = compose.label(f, f"iteration {it}", pos="tl", size=20, color=theme.ACCENT)
         s, c = m_status(m, run.t[p])
@@ -455,10 +462,10 @@ def m_grid_cell(it: int, run, m: dict) -> list[np.ndarray]:
         ):
             f = compose.label(f, f"SHOVE {np.linalg.norm(m['kick']):g} m/s", pos="tr", size=17,
                               mono=True, color=theme.ACCENT_2)  # fmt: skip
-        out.append(f)
+        out[j] = f
     r.close()
-    n = round(te.SECONDS * FPS)
-    return (out + [out[-1]] * n)[:n]
+    out[min(len(idx), n) :] = out[min(len(idx), n) - 1]
+    return out
 
 
 M_PUSH_STEPS = tuple(round(t / 0.005) for t in (4.0, 8.0))  # experiments.MICRO_PUSH_T
@@ -482,19 +489,23 @@ def m_curve_cell(tm: pd.DataFrame, show) -> np.ndarray:
     return compose.resize(img, M_CELL)
 
 
-def m_grid(cells: list[list[np.ndarray]]) -> list[np.ndarray]:
-    """4 x 2 cells on the wide frame, with the attribution in a band underneath."""
-    g = compose.grid(cells, cols=4, gap=4)
+def m_grid(cells: list[np.ndarray], curve: np.ndarray, gap: int = 4) -> Iterator[np.ndarray]:
+    """4 x 2 cells (the last one the static reward curve) on the wide frame, with the
+    attribution in a band underneath. A generator: one frame at a time."""
     H, W = render.WIDE
-    out = []
-    for f in g:
-        canvas = compose.solid((H, W))
-        y0, x0 = (H - M_BAND - f.shape[0]) // 2, (W - f.shape[1]) // 2
-        canvas[y0 : y0 + f.shape[0], x0 : x0 + f.shape[1]] = f
-        canvas = compose.label(canvas, viz.ATTRIBUTION, pos=(x0 + 4, H - M_BAND + 6), size=20,
-                               pill=False, weight="regular")  # fmt: skip
-        out.append(canvas)
-    return out
+    ch, cw = M_CELL
+    gh, gw = 2 * ch + gap, 4 * cw + 3 * gap
+    y0, x0 = (H - M_BAND - gh) // 2, (W - gw) // 2
+    base = compose.solid((H, W))
+    base = compose.label(base, viz.ATTRIBUTION, pos=(x0 + 4, H - M_BAND + 6), size=20,
+                         pill=False, weight="regular")  # fmt: skip
+    slots = [divmod(k, 4) for k in range(8)]
+    for i in range(len(cells[0])):
+        canvas = base.copy()
+        for (r, c), img in zip(slots, [*(cl[i] for cl in cells), curve], strict=True):
+            y, x = y0 + r * (ch + gap), x0 + c * (cw + gap)
+            canvas[y : y + ch, x : x + cw] = img
+        yield canvas
 
 
 def m_describe(m: dict) -> str:
@@ -516,25 +527,41 @@ def m_describe(m: dict) -> str:
 
 
 def m_closeup(it: int, run, m: dict, summ: pd.DataFrame, tm: pd.DataFrame, push: pd.DataFrame,
-              last: int) -> list[np.ndarray]:  # fmt: skip
-    """Real time up to 1 s before the fall, then 0.25x through it; or 5 s of walking."""
+              last: int) -> Iterator[np.ndarray]:  # fmt: skip
+    """Real time up to 1 s before the fall, then 0.25x through it; or 5 s of walking. A
+    generator: the render beside the (static) panel, one frame at a time, faded in and out."""
     if m["fall_t"] is not None:
         a = max(0.0, m["fall_t"] - 1.0)
         rt = m_indices(run, m, 1.0, 0.0, a)
         idx, slow_from = np.r_[rt, m_indices(run, m, 0.25, a)], len(rt)
     else:
         idx, slow_from = m_indices(run, m, 1.0, 4.0, 9.0), None
-    r = viz.DuckRenderer(run, DUCK, dict(M_CLOSE_CAM, lookat=(0, 0, 0.09)),
-                         track=m_track(run, idx, 0.09))  # fmt: skip
-    duck = []
-    for n, p in enumerate(idx):
-        f = r.frame(int(p), viz.Overlay(contacts=True))
-        speed = "slow motion 0.25×" if slow_from is not None and n >= slow_from else "real time"
-        f = compose.label(f, speed, pos="bl", size=20, mono=True)
-        s, c = m_status(m, run.t[p])
-        duck.append(compose.label(f, s, pos="br", size=20, mono=True, color=c))
-    r.close()
+    panel = m_panel(it, m, summ, tm, push, last)
+    r = viz.DuckRenderer(run, DUCK, dict(M_CLOSE_CAM, lookat=(0, 0, 0.11)),
+                         track=m_track(run, idx, 0.11))  # fmt: skip
+    n_in, n_out = 5, 4
+    solid = compose.solid((DUCK[0], DUCK[1] + PANEL[1]))
+    try:
+        for n, p in enumerate(idx):
+            f = r.frame(int(p), viz.Overlay(contacts=True))
+            slow = slow_from is not None and n >= slow_from
+            f = compose.label(f, "slow motion 0.25×" if slow else "real time", pos="bl", size=20,
+                              mono=True)  # fmt: skip
+            s, c = m_status(m, run.t[p])
+            f = compose.label(f, s, pos="br", size=20, mono=True, color=c)
+            f = np.concatenate([f, panel], axis=1)
+            if n < n_in:  # as video.fade
+                f = video.blend(solid, f, (n + 1) / (n_in + 1))
+            elif len(idx) - 1 - n < n_out:
+                f = video.blend(solid, f, (len(idx) - n) / (n_out + 1))
+            yield f
+    finally:
+        r.close()
 
+
+def m_panel(it: int, m: dict, summ: pd.DataFrame, tm: pd.DataFrame, push: pd.DataFrame,
+            last: int) -> np.ndarray:  # fmt: skip
+    """The close-up's right-hand panel: training score, our tests, the reward breakdown."""
     W, H = PANEL[1], PANEL[0]
     row = tm.loc[it]
     terms = sorted((k for k in tm.columns if k.startswith("Episode_Reward/")),
@@ -545,8 +572,14 @@ def m_closeup(it: int, run, m: dict, summ: pd.DataFrame, tm: pd.DataFrame, push:
     tests = {mode: summ.loc[(mode, M_FILM_VX, it)] for mode in te.MICRO_MODES}
     slow = {mode: summ.loc[(mode, 0.15, it), "verdict"] for mode in te.MICRO_MODES}
     pt = push[(push["mode"] == M_FILM_MODE) & (push.vx == M_FILM_VX) & (push.iteration == it)]
-    g = pt.groupby("magnitude")[["fell", "upright_end"]].sum().astype(int)
+    pt = pt.assign(recovered=pt.fell & pt.upright_end)
+    g = pt.groupby("magnitude")[["fell", "recovered"]].sum().astype(int)
     shove = "  ".join(f"{mag:g}:{f}/{u}" for mag, (f, u) in g.iterrows())
+    steps = (it + 1) * M_STEPS_PER_ITER
+    practice = f"{steps / 1e6:.1f} M" if steps >= 1e6 else f"{steps / 1e3:.0f} k"
+
+    def fwd(v: float) -> str:
+        return f"{v:+.3f} m/s" if np.isfinite(v) else "   n/a   "
 
     def setup(fig, ax):
         ax.set_position((0, 0, 1, 1))
@@ -563,7 +596,7 @@ def m_closeup(it: int, run, m: dict, summ: pd.DataFrame, tm: pd.DataFrame, push:
             (20, y), W - 40, h, boxstyle="round,pad=0,rounding_size=8", fc=theme.PANEL,
             ec="#2A3340"))  # fmt: skip
         txt(24, 28, f"PPO iteration {it} / {last}", 12, theme.MUTED, **MONO)
-        txt(24, 62, f"{(it + 1) * M_STEPS_PER_ITER / 1e6:.1f} M steps of practice", 24,
+        txt(24, 62, f"{practice} steps of practice", 24,
             theme.ACCENT, weight="semibold")  # fmt: skip
         box(88, 92)
         txt(36, 106, "training score (rsl_rl: random commands, rough floor, shoves)", 10.5,
@@ -575,7 +608,7 @@ def m_closeup(it: int, run, m: dict, summ: pd.DataFrame, tm: pd.DataFrame, push:
         txt(36, 208, f"our test: walk forward {M_FILM_VX:g} m/s, 5 starts, 12 s", 10.5,
             theme.MUTED)  # fmt: skip
         for j, (mode, s) in enumerate(tests.items()):
-            txt(36, 234 + j * 24, f"{mode:10s} falls {s.falls}  fwd {s.speed_fwd:+.3f} m/s  "
+            txt(36, 234 + j * 24, f"{mode:10s} falls {s.falls}  fwd {fwd(s.speed_fwd)}  "
                 f"turn {s.yaw_deg:+4.0f}°", 12.5, M_MODE_COLOR[mode], **MONO)  # fmt: skip
         txt(36, 284, "at 0.15 m/s: " + " · ".join(f"{k} {v}" for k, v in slow.items()), 9.5,
             theme.MUTED)  # fmt: skip
@@ -586,21 +619,19 @@ def m_closeup(it: int, run, m: dict, summ: pd.DataFrame, tm: pd.DataFrame, push:
         for chunk in _wrap(line, 62):
             txt(24, y, chunk, 12)
             y += 21
-        txt(24, 398, f"shove test ({M_FILM_MODE}, {M_FILM_VX:g} m/s): falls/upright at 12 s, of 8",
-            10.5, theme.MUTED)  # fmt: skip
+        txt(24, 398, f"shove test ({M_FILM_MODE}, {M_FILM_VX:g} m/s): falls / recovered by 12 s,"
+            " of 8", 10.5, theme.MUTED)  # fmt: skip
         txt(24, 417, shove, 10.5, **MONO)
         txt(24, 446, "where the score comes from (per-episode totals, < 0 = penalty)", 10.5,
             theme.MUTED)  # fmt: skip
         for j, (k, v) in enumerate(zip(terms, vals, strict=True)):
             yy = 466 + j * 15.6
             txt(24, yy, k.split("/")[-1], 8.5, **MONO)
-            ax.add_patch(plt.Rectangle((230, yy - 5), 220 * v / top, 10,
+            ax.add_patch(plt.Rectangle((330, yy - 5), 130 * v / top, 10,
                          color=theme.ACCENT if v >= 0 else theme.ACCENT_2, lw=0))  # fmt: skip
             txt(W - 24, yy, f"{v:8.2f}", 8.5, theme.MUTED, ha="right", **MONO)
 
-    panel = compose.chart_frames(len(duck), draw, PANEL, setup_fn=setup)
-    clip = [np.concatenate([a, b], axis=1) for a, b in zip(duck, panel, strict=True)]
-    return video.fade(clip, n_in=5, n_out=4)
+    return compose.chart_frames(1, draw, PANEL, setup_fn=setup)[0]
 
 
 def m_chart(tm: pd.DataFrame, summ: pd.DataFrame, push: pd.DataFrame, run: str, path):
@@ -633,8 +664,16 @@ def m_chart(tm: pd.DataFrame, summ: pd.DataFrame, push: pd.DataFrame, run: str, 
             ax.bar(x + (j - 0.5) * 0.4, s[col], 0.4, color=M_MODE_COLOR[mode], label=mode)
             for xi, (v, fl) in enumerate(zip(s[col], s.falls, strict=True)):
                 if fl != "0/5":
-                    ax.text(xi + (j - 0.5) * 0.4, max(v, 0), f"falls\n{fl}", ha="center",
+                    y = max(v, 0) if np.isfinite(v) else 0
+                    ax.text(xi + (j - 0.5) * 0.4, y, f"falls\n{fl}", ha="center",
                             va="bottom", fontsize=7, color=theme.BAD)  # fmt: skip
+        top = np.nanmax(summ.xs(vx, level="vx")[col].to_numpy(dtype=float))
+        ax.set_ylim(0, max(top, vx if col != "abs_yaw" else 45) * 1.25)
+        if col == "speed_fwd" and top < te.MICRO_SPEED_MIN:
+            v = summ.xs(vx, level="vx").verdict.value_counts()
+            ax.text(0.5, 0.5, "no checkpoint walks at this speed:\n" + ", ".join(
+                f"{k} x{n}" for k, n in v.items()), transform=ax.transAxes, ha="center",
+                va="center", fontsize=10, color=theme.MUTED)  # fmt: skip
         ax.set_xticks(x, names, fontsize=8, rotation=45)
         ax.set_xlabel("checkpoint (PPO iteration); pub. vs = shipped velstand, α = alpha_walking")
         ax.set_ylabel(title)
@@ -644,19 +683,20 @@ def m_chart(tm: pd.DataFrame, summ: pd.DataFrame, push: pd.DataFrame, run: str, 
             ax.axhline(45, color=theme.MUTED, lw=0.8, ls=":")
         else:
             ax.axhline(vx, color=theme.MUTED, lw=0.8, ls=":")
-    fell = te.micro_push_table(push)
-    up = te.micro_push_table(push, "upright_end")
+    fell = te.micro_push_table(push).sort_index()
+    rec = te.micro_push_table(push, "recovered").sort_index()
+    cmap = LinearSegmentedColormap.from_list("falls", [theme.BG, theme.BAD])
     for ax, mode in ((axes[1, 1], M_FILM_MODE), (axes[1, 2], "reference")):
         f = fell.loc[(mode, M_FILM_VX)].reindex(its)
-        u = up.loc[(mode, M_FILM_VX)].reindex(its)
-        ax.imshow(f.to_numpy().T, cmap="magma", vmin=0, vmax=8, aspect="auto")
+        u = rec.loc[(mode, M_FILM_VX)].reindex(its)
+        ax.imshow(f.to_numpy().T, cmap=cmap, vmin=0, vmax=8, aspect="auto")
         for (c, rr), v in np.ndenumerate(f.to_numpy()):
             ax.text(c, rr, f"{v}\n{u.to_numpy()[c, rr]}", ha="center", va="center", fontsize=7.5,
-                    color=theme.BG if v >= 5 else theme.FG, linespacing=0.9)  # fmt: skip
+                    color=theme.FG, linespacing=0.9)  # fmt: skip
         ax.set_xticks(range(len(its)), names, fontsize=8, rotation=45)
         ax.set_yticks(range(len(f.columns)), [f"{c} m/s" for c in f.columns])
-        ax.set_title(f"Shove test, {mode}, walking {M_FILM_VX:g} m/s: falls (top) and "
-                     "upright at 12 s (bottom), of 8", loc="left", fontsize=10.5)  # fmt: skip
+        ax.set_title(f"Shove test, {mode}, {M_FILM_VX:g} m/s: falls (top) / recovered by 12 s, "
+                     "of 8", loc="left", fontsize=10.5)  # fmt: skip
         ax.grid(False)
     fig.suptitle(f"Microduck {run} retrain ({te.MICRO_RUNS[run]['task']}): what each checkpoint "
                  "does", x=0.01, ha="left", fontsize=14)  # fmt: skip
@@ -683,43 +723,56 @@ def main_micro(run: str = "walk") -> None:
     runs, pushed = {}, {}
     for it in show:
         sel = ev[(ev.iteration == it) & (ev["mode"] == M_FILM_MODE) & (ev.vx == M_FILM_VX)]
-        typical = sel[sel["mode"] == summ.loc[(M_FILM_MODE, M_FILM_VX, it), "verdict"]]
+        typical = sel[sel.verdict == summ.loc[(M_FILM_MODE, M_FILM_VX, it), "verdict"]]
         seed = int(typical.seed.min())
-        print(f"capturing iteration {it} (seed {seed}: {typical['mode'].iloc[0]}) ...", flush=True)
+        print(f"capturing iteration {it} (seed {seed}: {typical.verdict.iloc[0]}) ...", flush=True)
         runs[it] = m_capture(paths_by_it[it], run, M_FILM_MODE, seed, models)
         pushed[it] = m_capture(paths_by_it[it], run, M_FILM_MODE, 0, models,
                                kick=(M_SHOVE, M_SHOVE_DIRECTION))  # fmt: skip
 
-    print("grid ...", flush=True)
     curve = m_curve_cell(tm, show)
-    cells = [m_grid_cell(it, *runs[it]) for it in show]
-    grid = m_grid([*cells, [curve] * len(cells[0])])
-    video.write_gif(media / f"training_{run}.gif", grid[: round(8 * FPS)], fps=FPS, gif_fps=12,
-                    width=720)  # fmt: skip
-    print("shove grid ...", flush=True)
-    pcells = [m_grid_cell(it, *pushed[it]) for it in show]
-    pgrid = m_grid([*pcells, [curve] * len(pcells[0])])
+    title = f"Microduck learning to walk ({run} run)"
+    sub = f"{last + 1:,} PPO iterations on one GPU: what each checkpoint does"
 
-    parts = [cards.title_card(NN, f"Microduck learning to walk ({run} run)",
-                              f"{last + 1:,} PPO iterations on one GPU: what each checkpoint does",
-                              size=render.WIDE, fps=FPS),
-             caption("Same start, same command",
-                     f"Every checkpoint walks forward at {M_FILM_VX:g} m/s · physics: "
-                     f"{M_FILM_MODE} (backlash, the training robot)"),
-             grid,
-             caption(f"Now shove it: {M_SHOVE:g} m/s sideways at 4 s and 8 s",
-                     "Training shoves it up to 0.3 m/s along x and y every 3-6 s."),
-             pgrid]  # fmt: skip
-    for it in show:
-        print(f"close-up {it} ...", flush=True)
-        parts.append(m_closeup(it, *runs[it], summ, tm, push, last))
-    parts += [video.fade(video.hold(fit(chart), 8.0, FPS), n_in=6),
-              cards.end_card(NN, size=render.WIDE, fps=FPS)]  # fmt: skip
-    cut = video.concat(*parts)
-    video.write_mp4(media / f"training_{run}.mp4", cut, fps=FPS)
+    def grid_chapter(captured: dict) -> Iterator[np.ndarray]:
+        cells = [m_grid_cell(it, *captured[it]) for it in show]  # 7 x 97 MB
+        yield from m_grid(cells, curve)
+
+    def film() -> Iterator[np.ndarray]:
+        """The whole film, streamed chapter by chapter (nothing longer than a grid's cells
+        is ever held in memory)."""
+        yield from cards.title_card(NN, title, sub, size=render.WIDE, fps=FPS)
+        yield from caption("Same start, same command",
+                           f"Every checkpoint walks forward at {M_FILM_VX:g} m/s · physics: "
+                           f"{M_FILM_MODE} (backlash, the training robot)")  # fmt: skip
+        print("grid ...", flush=True)
+        yield from grid_chapter(runs)
+        shove = f"Now shove it: {M_SHOVE:g} m/s sideways at 4 s and 8 s"
+        yield from caption(shove, "Training shoves it up to 0.3 m/s along x and y every 3-6 s.")
+        print("shove grid ...", flush=True)
+        yield from grid_chapter(pushed)
+        for it in show:
+            print(f"close-up {it} ...", flush=True)
+            yield from m_closeup(it, *runs[it], summ, tm, push, last)
+        yield from video.fade(video.hold(fit(chart), 8.0, FPS), n_in=6)
+        yield from cards.end_card(NN, size=render.WIDE, fps=FPS)
+
+    print("gif ...", flush=True)
     gif = media / f"training_{run}.gif"
-    print(f"training_{run}.mp4: {len(cut) / FPS:.1f} s; {gif.name}: "
-          f"{gif.stat().st_size / 1e6:.2f} MB")  # fmt: skip
+    # moving cameras over the checker floor make a heavy GIF: 7 s at 10 fps stays < 5 MB
+    video.write_gif(gif, itertools.islice(grid_chapter(runs), round(7 * FPS)), fps=FPS,
+                    gif_fps=10, width=720)  # fmt: skip
+    n = [0]
+
+    def counted(frames: Iterator[np.ndarray]) -> Iterator[np.ndarray]:
+        for f in frames:
+            n[0] += 1
+            yield f
+
+    mp4 = media / f"training_{run}.mp4"
+    video.write_mp4(mp4, counted(film()), fps=FPS)
+    print(f"{mp4.name}: {n[0] / FPS:.1f} s ({n[0]} frames, {mp4.stat().st_size / 1e6:.1f} MB); "
+          f"{gif.name}: {gif.stat().st_size / 1e6:.2f} MB")  # fmt: skip
 
 
 if __name__ == "__main__":

@@ -120,7 +120,10 @@ def main_micro_training(run: str = "walk") -> None:
     tm = te.training_metrics("micro", run)
     cols = {"Train/mean_reward": "reward", "Train/mean_episode_length": "episode_len",
             "Metrics/twist/error_vel_xy": "err_vel_xy", "Metrics/twist/error_vel_yaw": "err_yaw",
-            "Episode_Termination/fell_over": "fell_over"}  # fmt: skip
+            "Episode_Termination/fell_over": "fell_over",
+            "Curriculum/standing_envs": "standing_envs",
+            "Curriculum/action_rate_weight": "action_rate_w",
+            "Curriculum/terrain_levels/mean": "terrain_lvl"}  # fmt: skip
     pts = [e["iteration"] for e in ex]
     print("training metrics at the checkpoints (rsl_rl's per-iteration values):")
     print(tm.loc[pts, list(cols)].rename(columns=cols).round(3).to_string())
