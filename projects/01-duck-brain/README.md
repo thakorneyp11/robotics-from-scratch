@@ -153,7 +153,7 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 Every script takes `--duck open|micro` (default `open`):
 
 - `open`: Open Duck Mini v2, everything above.
-- `micro`: Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl). `ducks/microduck.py` is a headless port of its CPU rehearsal script, `scripts/infer_policy.py`, with the same BAM actuator model of the XL330 servos. `check_parity.py`, `trace.py`, `experiments.py`, `report.py`, `stack_map.py` and `skills.py` (Microduck only) work for it. The training and render scripts still exit with `not implemented yet (phase N)`.
+- `micro`: Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl). `ducks/microduck.py` is a headless port of its CPU rehearsal script, `scripts/infer_policy.py`, with the same BAM actuator model of the XL330 servos. `check_parity.py`, `trace.py`, `experiments.py`, `report.py`, `stack_map.py` and `skills.py` (Microduck only) work for it. `train_progress.py` trains it in `microduck_rl`'s own venv. The evaluation and render scripts still exit with `not implemented yet (phase N)`.
 
 Each duck reads and writes its own folders, named by its `--duck` value:
 
@@ -244,7 +244,7 @@ uv run python skills.py --duck micro --no-media   # metrics only, ~30 s
 | `vendor_walk.py` | Drives the vendor's own `MjInfer` headless. Run it in either environment to compare MuJoCo versions. |
 | `stack_map.py` | `media/<duck>/stack_map.png`, drawn from the duck's `stack_map` rows |
 | `skills.py` | Microduck only: every published policy in its own scene (default, ball, rollers) → `media/micro/skills.mp4`, `media/micro/skills.gif`, `data/micro/skills.parquet`, with the metrics printed. `--only roulade --out x.mp4 --stills dir` renders a single chapter. |
-| `train_progress.py` | Retrains with the vendor code in the vendor env, a checkpoint every 100 PPO iterations |
+| `train_progress.py` | Retrains with the vendor code in the vendor env, a checkpoint every 100 PPO iterations. `--duck micro --task walk\|velstand` runs `microduck_rl`'s trainer with our exact flags (`--dry-run` prints them) and saves a checkpoint every 250; `--duck micro --export <run dir>` turns each checkpoint into an ONNX file, a probe check and a metrics row |
 | `training_eval.py` / `training_video.py` | Walk + shove tests per checkpoint; `training.mp4`, `training.gif`, `training_chart.png` |
 | `report.py` | Prints every number quoted in this README from the parquet files |
 | `viz.py` | The traced walk replayed at every 2 ms physics step, plus duck renders with overlays (IMU arrow, joint dots, contacts, target ghost, x-ray) and a 3D-to-pixel projection for callouts. Visual only: frames are re-rendered from recorded state. |

@@ -970,7 +970,6 @@ STACK = StackMap(
 TODO = {
     "training_eval": 3,
     "training_video": 3,
-    "train_progress": 3,
     "demo": 4,
 }
 
