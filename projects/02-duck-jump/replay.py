@@ -62,7 +62,8 @@ UPRIGHT_TILT = 30.0  # gap success (gap_geometry.hold_steps)
 JUMPED_MS = 40.0  # eval_jumps: a "jumper" flew >= 40 ms
 # one training episode per task (jump_high_env_cfg / onefoot_env_cfg EPISODE_LENGTH_S; the gap
 # task is built from JumpHigh and keeps its 3 s)
-EPISODE_S = {"jump_high": 3.0, "onefoot": 4.0, "gap": 3.0}
+EPISODE_S = {"jump_high": 3.0, "onefoot": 4.0, "onefoot_stand": 4.0, "gap": 3.0}
+ONEFOOT = ("onefoot", "onefoot_stand")  # tasks with the foot command
 TASKS = tuple(EPISODE_S)
 SKILL = "jump"
 
@@ -88,7 +89,7 @@ class ReplaySpec:
 
 def command(spec: ReplaySpec, scene: gs.GapScene | None = None) -> np.ndarray:
     c = np.zeros(13, dtype=np.float32)
-    if spec.task == "onefoot":
+    if spec.task in ONEFOOT:
         c[1] = spec.foot
     elif spec.task == "gap":
         # the task's d is trunk-nominal: spawn base x = x_near - d - TOE_X (mdp_gap.reset);
@@ -226,10 +227,12 @@ def longest_run(mask: np.ndarray) -> tuple[int, int]:
 
 
 def summarise_episode(com_z, trunk_z, foot_z, airborne, tilt, qd, last: int, T: int,
-                      dt: float, feet=None) -> dict:  # fmt: skip
+                      dt: float, feet=None, support_left: bool | None = None) -> dict:  # fmt: skip
     """One episode's numbers, eval_jumps.summarise's definitions plus the take-off-referenced
     rise and a one-foot hold. Arrays are per control step from the episode's first step;
-    `last` = steps alive (before the first termination), T = the episode's full length."""
+    `last` = steps alive (before the first termination), T = the episode's full length.
+    feet = [left, right] contact. With `support_left` (the one-foot command), the hold counts
+    only the COMMANDED foot alone on the ground; without it, either foot alone."""
     sl = slice(0, last)
     com, trunk, foot = com_z[sl], trunk_z[sl], foot_z[sl]
     air = np.asarray(airborne[sl], bool)
@@ -242,7 +245,12 @@ def summarise_episode(com_z, trunk_z, foot_z, airborne, tilt, qd, last: int, T: 
     one = 0.0
     if feet is not None and last > ARM:
         f = np.asarray(feet[sl], bool)
-        single = (f.sum(-1) == 1) & (np.asarray(tilt[sl]) < UPRIGHT_TILT)
+        if support_left is None:
+            alone = f.sum(-1) == 1
+        else:
+            sup, lift = (0, 1) if support_left else (1, 0)
+            alone = f[:, sup] & ~f[:, lift]
+        single = alone & (np.asarray(tilt[sl]) < UPRIGHT_TILT)
         after = fstart + flight if flight else ARM
         one = longest_run(single[after:])[0] * dt
     return dict(
@@ -287,9 +295,10 @@ def summarise_replay(s: dict, spec: ReplaySpec, n_pre: int, n_ep: int, scene) ->
         over = (s["com_x"][ep] > scene.edge_x) & (s["com_x"][ep] < scene.far_x)
         bad |= (trunk < MIN_TRUNK_Z) & ~over
     last = int(np.argmax(bad)) if bad.any() else n_ep
+    support_left = spec.foot > 0 if spec.task in ONEFOOT else None
     out = summarise_episode(s["com_z"][ep], trunk, s["foot_z"][ep], s["airborne"][ep], tilt,
                             s["qd"][ep], last, n_ep, md.SIM_DT * md.DECIMATION,
-                            feet=s["feet"][ep])  # fmt: skip
+                            feet=s["feet"][ep], support_left=support_left)  # fmt: skip
     cur = s["current"][ep][: max(last, 1)]
     out["current_peak_A"] = float(np.nanmax(cur)) if np.isfinite(cur).any() else math.nan
     out["policy_ok"] = bool((s["policy"][ep] == SKILL).all())

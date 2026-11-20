@@ -272,7 +272,7 @@ def rl() -> None:
 
     print("\n== README numbers (final runs only; others TBD) ==")
     best = {r["task"] + f"@{r['amps']:.2f}A": r for r in res["runs"] if r["role"] != "history"}
-    for task in ("jump_high", "onefoot", "gap"):
+    for task in ("jump_high", "onefoot", "onefoot_stand", "gap"):
         for amps in (1.0, 1.75):
             key = f"{task}@{amps:.2f}A"
             run = best.get(key)

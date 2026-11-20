@@ -77,10 +77,13 @@ TASK_IDS = {
     ("jump_high", 1.75): "Rfs-JumpHigh-Flat-Backlash-1A75-MicroDuck",
     ("onefoot", 1.0): "Rfs-JumpOneFoot-Backlash-MicroDuck",
     ("onefoot", 1.75): "Rfs-JumpOneFoot-Backlash-1A75-MicroDuck",
+    ("onefoot_stand", 1.0): "Rfs-OneFoot-Stand-Backlash-MicroDuck",
+    ("onefoot_stand", 1.75): "Rfs-OneFoot-Stand-Backlash-1A75-MicroDuck",
     ("gap", 1.0): "Rfs-JumpGap-Backlash-MicroDuck",
     ("gap", 1.75): "Rfs-JumpGap-Backlash-1A75-MicroDuck",
 }
-TITLES = {"jump_high": "high jump", "onefoot": "jump onto one foot", "gap": "gap jump"}
+TITLES = {"jump_high": "high jump", "onefoot": "jump onto one foot",
+          "onefoot_stand": "stand on one foot (stage A)", "gap": "gap jump"}  # fmt: skip
 
 
 @dataclass
@@ -95,13 +98,20 @@ class Slot:
 SLOTS = (
     Slot("jump_high", 1.0, "jump_high_1a0", 1999, ("jump_high_v2_1a0_pilot",)),
     Slot("jump_high", 1.75, "jump_high_1a75", 1999),
-    Slot("onefoot", 1.0, "jump_onefoot_1a0", 1499, ("jump_onefoot_smoke",)),
-    Slot("onefoot", 1.75, "jump_onefoot_1a75", 1499),
+    # stage B v2 (height pay capped at 3 cm); v1 is reported as history
+    Slot("onefoot", 1.0, "jump_onefoot_v2_1a0", 999),
+    Slot("onefoot", 1.75, "jump_onefoot_v2_1a75", 999),
+    Slot("onefoot_stand", 1.0, "onefoot_stand_1a0", 999),
+    Slot("onefoot_stand", 1.75, "onefoot_stand_1a75", 999),
     Slot("gap", 1.0, "jump_gap_1a0", 1999, ("gap_smoke_s42",)),
     Slot("gap", 1.75, "jump_gap_1a75", 1999),
 )
 # always reported: the v1 reward's run (it learned to dive), data/training/jump_high/
-HISTORY = (("jump_high", 1.0, "jump_high", "v1 reward"),)
+HISTORY = (
+    ("jump_high", 1.0, "jump_high", "v1 reward"),
+    ("onefoot", 1.0, "jump_onefoot_1a0", "stage B v1 (uncapped height pay)"),
+    ("onefoot", 1.75, "jump_onefoot_1a75", "stage B v1 (uncapped height pay)"),
+)
 EVAL_TAG = {"jump_high": "jump_high_v1"}  # export dir -> data/eval/<tag> (older names)
 
 
@@ -230,7 +240,9 @@ def gpu_episodes(run: Run) -> pd.DataFrame:
             last = int(z["alive"][:, e].sum())
             s = rp.summarise_episode(z["com_z"][:, e], z["trunk_z"][:, e], z["foot_z"][:, e],
                                      z["airborne"][:, e], z["tilt"][:, e], z["qd"][:, e], last,
-                                     T, DT, feet=z["feet"][:, e])  # fmt: skip
+                                     T, DT, feet=z["feet"][:, e],
+                                     support_left=bool(z["support_left"][0, e])
+                                     if "support_left" in z else None)  # fmt: skip
             out.append(dict(iter=it, env=e, **s))
     return pd.DataFrame(out).assign(source="gpu", run=run.name)
 
@@ -255,7 +267,7 @@ def cpu_specs(run: Run, iters: list[int]) -> list[tuple]:
                 base = dict(onnx=str(run.onnx[it]), task=run.task, max_current=run.amps,
                             seed=seed, backlash=True, as_trained=mode == "as_trained")  # fmt: skip
                 extra = dict(iter=it, sim=mode, run=run.name)
-                if run.task == "onefoot":
+                if run.task in ("onefoot", "onefoot_stand"):
                     foot = 1.0 if seed % 2 == 0 else -1.0
                     jobs.append((dict(base, foot=foot), extra))
                 elif run.task == "gap":

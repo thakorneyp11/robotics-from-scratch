@@ -703,7 +703,8 @@ def _trim(frames: Iterator[np.ndarray], seconds: float) -> Iterator[np.ndarray]:
 def long_cut(res: dict, quick: bool = False) -> Path:
     size = WIDE
     jh = slot_run(res, "jump_high", 1.0)
-    hist = [r for r in res["runs"] if r["role"] == "history"]
+    # the "hackable reward" clip is JumpHigh v1's; one-foot v1 is history in the tables only
+    hist = [r for r in res["runs"] if r["role"] == "history" and r["task"] == "jump_high"]
 
     def gen():
         yield from cards.title_card(NN, TITLE, QUESTION, size=size, fps=FPS)
