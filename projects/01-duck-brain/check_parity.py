@@ -12,9 +12,10 @@ micro  ducks.microduck.MicroduckSim(mode="reference") vs microduck_rl's scripts/
        whose main() runs for real with: the viewer stubbed (a fake that stops after N control
        steps and records the state at each sync), a fake wall clock (time.time() returns t,
        time.sleep(d) adds d; the script's skill timers run on it), and key presses scripted
-       through TerminalInput.get_keys. Four cases: walking at 0.15 m/s, zero command, a
-       sit-stand flip, a ground pick. Before them, the BAM checks of microduck_rl's
-       tests/test_infer_policy_bam.py, on our MuJoCo.
+       through TerminalInput.get_keys. Cases: walking at 0.15 and 0.3 m/s, zero command, a
+       sit-stand flip, a ground pick, a joystick change, two ablation paths, and the skills in
+       their own scenes (a left kick with the ball, a roulade, the roller with its crouch).
+       Before them, the BAM checks of microduck_rl's tests/test_infer_policy_bam.py.
 """
 
 import argparse
@@ -131,6 +132,21 @@ MICRO_CASES = {
     "raw accelerometer 0.3": (["--lin-vel-x", "0.3", "--raw-accelerometer"], {}, 300,
                               {"vx": 0.3, "raw_accelerometer": True}),
     "no BAM 0.3": (["--lin-vel-x", "0.3", "--no-bam"], {}, 300, {"vx": 0.3, "bam": False}),
+    # the skills skills.py shows, each in its own scene (window lengths passed explicitly)
+    "kick left (ball scene)": (["--kick-left", "ball_kick_left.onnx", "--kick-duration", "0.5"],
+                               {75: ["k"]}, 250,
+                               {"scene": "ball", "skill_onnx": {"kick_left": "ball_kick_left.onnx"},
+                                "events": ((1.5, "kick_left"),)}),
+    "roulade 2.0 s": (["--roulade", "roulade.onnx", "--roulade-duration", "2.0"], {50: ["r"]}, 250,
+                      {"skill_onnx": {"roulade": "roulade.onnx"}, "events": ((1.0, "roulade"),),
+                       "behavior_s": {"roulade": 2.0}}),
+    "roller 0.6 + crouch": (["--walking", "roller.onnx", "--roller", "--action-scale", "0.8",
+                             "--lin-vel-x", "0.6", "--ground-pick", "roller_crouch.onnx",
+                             "--ground-pick-period", "5.0"], {150: ["g"]}, 400,
+                            {"vx": 0.6, "scene": "rollers", "onnx": "roller.onnx",
+                             "action_scale": 0.8, "ground_pick_period": 5.0,
+                             "skill_onnx": {"ground_pick": "roller_crouch.onnx"},
+                             "events": ((3.0, "ground_pick"),)}),
 }  # fmt: skip
 
 
@@ -148,7 +164,7 @@ def _load_infer_policy():
 
 def run_micro_vendor(argv: list[str], keys: dict[int, list[str]], ticks: int) -> dict:
     """infer_policy.main() for `ticks` control steps, recording every step."""
-    from fetch_vendor import MICRO_POLICIES, MICRO_RL, MICRO_WALK_ONNX
+    from fetch_vendor import MICRO_HF_FILES, MICRO_POLICIES, MICRO_RL, MICRO_WALK_ONNX
 
     ip = _load_infer_policy()
     rec = {k: [] for k in ("obs", "action", "q_target", "qpos", "qvel", "after_qpos",
@@ -203,8 +219,7 @@ def run_micro_vendor(argv: list[str], keys: dict[int, list[str]], ticks: int) ->
     mujoco.viewer.launch_passive = launch_passive
     time.time = lambda: clock[0]
     time.sleep = lambda d: clock.__setitem__(0, clock[0] + d)
-    policies = {f: str(MICRO_POLICIES / f) for f in ("alpha_sitstand.onnx",
-                                                    "alpha_ground_pick.onnx")}  # fmt: skip
+    policies = {f: str(MICRO_POLICIES / f) for f in MICRO_HF_FILES if f.endswith(".onnx")}
     sys.argv = ["infer_policy.py", "--walking", str(MICRO_WALK_ONNX), "--new-cmd-obs",
                 *[policies.get(a, a) for a in argv]]  # fmt: skip
     try:
@@ -227,15 +242,22 @@ def run_micro_port(kw: dict, ticks: int, themed: bool = False, model=None) -> di
         t0, t1, vx = kw["vx_window"]
         command = lambda t: md.const_command(vx if t0 <= t < t1 else 0.0)(t)  # noqa: E731
     bam = kw.get("bam", True)
+    skill_onnx = {skill: f"alpha_{skill}.onnx"} if skill else kw.get("skill_onnx", {})
+    scene = kw.get("scene", "default")
     cfg = md.Config(
         command=command,
         events=kw.get("events", ()),
-        skill_onnx={skill: str(MICRO_POLICIES / f"alpha_{skill}.onnx")} if skill else {},
+        skill_onnx={k: str(MICRO_POLICIES / f) for k, f in skill_onnx.items()},
         raw_accelerometer=kw.get("raw_accelerometer", False),
         bam=bam,
+        scene=scene,
+        onnx=str(MICRO_POLICIES / kw["onnx"]) if "onnx" in kw else None,
+        action_scale=kw.get("action_scale"),
+        ground_pick_period=kw.get("ground_pick_period", 4.0),
+        behavior_s={**md.Config().behavior_s, **kw.get("behavior_s", {})},
     )
     if model is None:
-        model = md.load_model(themed, bam=bam)
+        model = md.load_model(themed, bam=bam, scene=scene)
     sim = md.MicroduckSim(cfg, model=model)
     after = []
 

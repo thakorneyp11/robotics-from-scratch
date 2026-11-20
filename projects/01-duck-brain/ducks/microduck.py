@@ -35,6 +35,12 @@ at a time (sit = Y, ground_pick = G, kick_left = K, kick_right = L, roulade = R)
 by the control period, accumulated the way the script's wall clock would be with exact pacing.
 `command(t)` is the joystick: whenever its value changes it is applied as set_vel_cmd and the
 head/body sliders. Like the script, a skill ending zeroes the twist until the joystick moves.
+
+Scenes (`Config.scene`, as infer_policy.py picks them): "default" = scene.xml, "ball" =
+scene_ball.xml (kicks: the 70 mm / 15 g ball is teleported in front of the kicking foot when the
+kick starts, :765-781), "rollers" = scene_rollers.xml (--roller: trunk starts 13.5 mm higher and
+the passive wheel joints get frictionloss 0.003, :1348-1356 and :1380). Defaults reproduce
+the script; `sit_rise_s` opts into robotd's sit cycle (rise for that long, then the gait).
 """
 
 import copy
@@ -44,7 +50,8 @@ from dataclasses import dataclass, field
 from functools import partial
 
 import common  # noqa: F401  (headless GL setup; import before mujoco)
-from common import scene, theme
+from common import scene as kit_scene
+from common import theme
 
 import mujoco
 import numpy as np
@@ -102,6 +109,12 @@ STIFF_SOLREF_FRICTION = (-5.0e4, -2.0e2)
 STIFF_SOLIMP_FRICTION = (0.99, 0.9999, 0.001, 0.5, 2.0)
 NOMINAL_V = 7.4  # robotd policy.nominal_voltage
 TRUNK_Z0 = 0.125  # infer_policy.py:1380
+TRUNK_Z0_ROLLER = 0.1385  # infer_policy.py:1380, "rollers add 13.5mm height"
+WHEEL_FRICTIONLOSS = 0.003  # infer_policy.py:1350-1356, set on every passive_* joint
+# infer_policy.py:116-118 (= microduck_ball_kick_env_cfg reset_ball_in_front_of_foot)
+BALL_OFFSET_X, BALL_OFFSET_ABS_Y, BALL_RADIUS = 0.09, 0.042, 0.035
+SCENES = {"default": "scene.xml", "ball": "scene_ball.xml", "rollers": "scene_rollers.xml"}
+CHAINING = ("roulade",)  # manifest "chain": true
 
 # Training's FULL_COLLISION (microduck_constants.py), applied to the all-collisions robot.
 FOOT_GEOMS = ("left_foot_collision", "right_foot_collision")
@@ -159,6 +172,12 @@ class Config:
         default_factory=lambda: {"kick_left": 0.5, "kick_right": 0.5, "roulade": 1.0}
     )  # manifest durations (infer_policy.py defaults: kicks 3.0, roulade 2.0)
     switch_threshold: float = 0.05
+    scene: str = "default"  # "default" | "ball" | "rollers" (see module docstring)
+    # None: infer_policy (un-sitting stays on the sitstand session); seconds: robotd's
+    # Sit::Rising window (control.rs:466-468), after which the gait takes over
+    sit_rise_s: float | None = None
+    chain: int = 0  # robotd: extra windows a chaining skill (roulade) runs, button held
+    ort_threads: int | None = None  # onnxruntime intra/inter-op threads (None = its default)
     # ablations
     zero_last_action: bool = False
     raw_accelerometer: bool = False  # infer_policy --raw-accelerometer
@@ -242,10 +261,17 @@ def _full_collision(spec: mujoco.MjSpec) -> None:
             g.contype, g.conaffinity = 0, 0
 
 
-def scene_spec(collisions: str = "groundcontact", backlash: bool = False) -> mujoco.MjSpec:
+def scene_spec(
+    collisions: str = "groundcontact", backlash: bool = False, scene: str = "default"
+) -> mujoco.MjSpec:
     """The vendor scene: scene.xml / scene_backlash.xml (what infer_policy.py loads), or the
-    training robot robot_allcollisions[_backlash].xml with scene.xml's floor added."""
+    training robot robot_allcollisions[_backlash].xml with scene.xml's floor added.
+    scene "ball" / "rollers" loads scene_ball.xml / scene_rollers.xml (no variants)."""
     fetch(duck="micro", verbose=False)
+    if scene != "default":
+        if collisions != "groundcontact" or backlash:
+            raise ValueError(f"scene {scene!r} exists only as groundcontact, no backlash")
+        return mujoco.MjSpec.from_file(str(XML_DIR / SCENES[scene]))
     if collisions == "groundcontact":
         return mujoco.MjSpec.from_file(str(XML_DIR / ("scene_backlash.xml" if backlash else
                                                       "scene.xml")))  # fmt: skip
@@ -300,6 +326,9 @@ def _theme(spec: mujoco.MjSpec) -> None:
     for mat in spec.materials:
         if mat.name == "groundplane":
             mat.reflectance = 0.06
+    for g in spec.geoms:
+        if g.name == "ball_geom":
+            g.rgba = theme.rgba01(theme.ACCENT)
     spec.visual.headlight.ambient = [0.35] * 3
     spec.visual.headlight.diffuse = [0.45] * 3
     spec.visual.rgba.haze = [*to01(theme.BG), 1]
@@ -317,12 +346,13 @@ def load_model(
     backlash: bool = False,
     bam: bool = True,
     vin: float = 7.4,
+    scene: str = "default",
 ) -> mujoco.MjModel:
     """The vendor scene, BAM-converted as infer_policy.py does, timestep 5 ms.
 
     themed=True only recolours (check_parity.py asserts identical physics). The model is a
     template: MicroduckSim copies it, because BAM rewrites joint friction in place."""
-    spec = scene_spec(collisions, backlash)
+    spec = scene_spec(collisions, backlash, scene)
     if themed:
         _theme(spec)
     if bam:
@@ -330,7 +360,7 @@ def load_model(
     model = spec.compile()
     model.opt.timestep = SIM_DT
     if themed:
-        scene.apply_to_model(model)
+        kit_scene.apply_to_model(model)
     return model
 
 
@@ -380,7 +410,7 @@ class MicroduckSim:
         backlash = g("backlash")
         if model is None:
             model = load_model(collisions=g("collisions"), backlash=backlash, bam=cfg.bam,
-                               vin=cfg.vin)  # fmt: skip
+                               vin=cfg.vin, scene=cfg.scene)  # fmt: skip
         is_bam = model.actuator_biastype[0] == mujoco.mjtBias.mjBIAS_NONE
         if is_bam != cfg.bam:
             raise ValueError(f"model built with bam={is_bam}, Config.bam={cfg.bam}")
@@ -391,6 +421,13 @@ class MicroduckSim:
             m.opt.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
         if g("solver_iterations") is not None:
             m.opt.iterations, m.opt.ls_iterations = g("solver_iterations")
+        self.roller = cfg.scene == "rollers"
+        self.wheel_qvel = np.array([m.jnt_dofadr[j] for j in range(m.njnt)
+                                    if m.joint(j).name.endswith("_wheel")], dtype=int)  # fmt: skip
+        if self.roller:  # infer_policy.py:1350-1356 (after BAM's load, on the model)
+            for j in range(m.njnt):
+                if m.joint(j).name.startswith("passive_"):
+                    m.dof_frictionloss[m.jnt_dofadr[j]] = WHEEL_FRICTIONLOSS
         self.data = d = mujoco.MjData(m)
 
         self.bam_ctrl = None
@@ -423,11 +460,20 @@ class MicroduckSim:
         self.trunk_id = m.body("trunk_base").id
         fj = m.joint("trunk_base_freejoint")
         self.base_q, self.base_v = int(fj.qposadr[0]), int(fj.dofadr[0])
-        self.foot_geoms = [m.geom(n).id for n in FOOT_GEOMS]
+        names = {m.geom(i).name for i in range(m.ngeom)}
+        self.foot_geoms = [m.geom(n).id for n in FOOT_GEOMS if n in names]  # none on rollers
         self.floor_geom = m.geom("floor").id
+        self.ball_q = self.ball_v = None
+        if "ball_geom" in names:
+            bj = m.joint("ball_free")
+            self.ball_q, self.ball_v = int(bj.qposadr[0]), int(bj.dofadr[0])
 
         # policies (the vendor uses default providers; on this CPU-only build that is CPU)
-        sess = lambda p: ort.InferenceSession(str(p))  # noqa: E731
+        opts = None
+        if cfg.ort_threads is not None:
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = opts.inter_op_num_threads = cfg.ort_threads
+        sess = lambda p: ort.InferenceSession(str(p), sess_options=opts)  # noqa: E731
         self.sessions = {"walking": sess(cfg.onnx or MICRO_WALK_ONNX)}
         for name, path in cfg.skill_onnx.items():
             self.sessions[name] = sess(path)
@@ -446,7 +492,7 @@ class MicroduckSim:
         # init, infer_policy.py:1346 and :1376-1387
         self.skills.joystick(0.0)
         q = d.qpos
-        q[self.base_q : self.base_q + 3] = 0.0, 0.0, TRUNK_Z0
+        q[self.base_q : self.base_q + 3] = 0.0, 0.0, TRUNK_Z0_ROLLER if self.roller else TRUNK_Z0
         q[self.base_q + 3 : self.base_q + 7] = [1, 0, 0, 0]
         for i, idx in enumerate(self.qpos_idx):
             q[idx] = self.default_pose[i]
@@ -495,6 +541,21 @@ class MicroduckSim:
         up-vector z < 0, in the Microduck's terms). mjlab's fell_over is tilt > 70 deg; the
         record keeps `tilt` so either can be read off."""
         return self.data.xmat[self.trunk_id][8] < 0.0
+
+    def place_ball(self, foot: str) -> None:
+        """PolicyInference._place_ball: the ball, at rest, BALL_OFFSET_X ahead of the trunk
+        and BALL_OFFSET_ABS_Y towards the kicking foot, in the trunk's yaw frame."""
+        if self.ball_q is None:
+            return
+        q = self.data.qpos
+        x, y = float(q[self.base_q]), float(q[self.base_q + 1])
+        qw, qx, qy, qz = q[self.base_q + 3 : self.base_q + 7]
+        yaw = np.arctan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
+        off_y = -BALL_OFFSET_ABS_Y if foot == "right" else BALL_OFFSET_ABS_Y
+        bx = x + np.cos(yaw) * BALL_OFFSET_X - np.sin(yaw) * off_y
+        by = y + np.sin(yaw) * BALL_OFFSET_X + np.cos(yaw) * off_y
+        q[self.ball_q : self.ball_q + 7] = [bx, by, BALL_RADIUS, 1, 0, 0, 0]
+        self.data.qvel[self.ball_v : self.ball_v + 6] = 0.0
 
     def feet_contacts(self) -> np.ndarray:
         d = self.data
@@ -546,6 +607,15 @@ class MicroduckSim:
             self.skills.key(self.events.pop(0)[1])
         self.skills.joystick(t)
         self.skills.tick(dt)
+        # the state the observation is built from (after a kick's ball placement)
+        state = {
+            "qpos": d.qpos.copy(),
+            "qvel": d.qvel.copy(),
+            "fallen": self.fallen(),
+            "tilt": self.tilt(),
+            "contacts": self.feet_contacts(),
+            "wheel_vel": d.qvel[self.wheel_qvel].copy(),
+        }
 
         t0 = tick()
         gyro = d.sensordata[self.gyro_adr : self.gyro_adr + 3].copy().astype(np.float32)
@@ -599,6 +669,7 @@ class MicroduckSim:
             "target": np.asarray(target, dtype=np.float64),
             "ctrl": np.asarray(ctrl, dtype=np.float64).copy(),
             "us": {"sense": t1 - t0, "obs": t2 - t1, "policy": t3 - t2, "act": t4 - t3},
+            **state,
         }
 
     def run(
@@ -612,15 +683,7 @@ class MicroduckSim:
         records: list[dict] = []
         n = round(seconds / self.control_dt)
         for _ in range(n):
-            state = {
-                "qpos": self.data.qpos.copy(),
-                "qvel": self.data.qvel.copy(),
-                "fallen": self.fallen(),
-                "tilt": self.tilt(),
-                "contacts": self.feet_contacts(),
-            }
             rec = self.control()
-            rec.update(state)
             t_phys = time.perf_counter()
             for _ in range(self.decimation):
                 self._physics_step(on_physics)
@@ -633,8 +696,10 @@ class MicroduckSim:
 
 
 class Skills:
-    """PolicyInference's session/command state machine (new_cmd_obs only, no slope mode, no
-    ball placement), ported line for line so that skill switches land on the same tick."""
+    """PolicyInference's session/command state machine (new_cmd_obs only, no slope mode),
+    ported line for line so that skill switches land on the same tick. Two robotd options on
+    top, off by default: Config.sit_rise_s (the gait takes over after the rise) and
+    Config.chain (a roulade's window repeats while the button is held)."""
 
     def __init__(self, sim: MicroduckSim, cfg: Config):
         self.sim, self.cfg = sim, cfg
@@ -650,8 +715,10 @@ class Skills:
         self.body_cmd = np.zeros(6, dtype=np.float32)
         self.command = np.zeros(13, dtype=np.float32)
         self.sit_mode = False
+        self.sit_rise_left: float | None = None  # robotd Sit::Rising countdown
         self.ground_pick_mode, self.ground_pick_phase = False, 0.0
         self.behavior_mode, self.behavior_time_left = None, 0.0
+        self.chains_left = 0
         self._last_joystick: np.ndarray | None = None
 
     # joystick = cfg.command; applied when it changes, like a key press
@@ -682,6 +749,7 @@ class Skills:
     def tick(self, dt: float) -> None:
         self.update_ground_pick_phase(dt)
         self.update_behavior(dt)
+        self.update_sit_rise(dt)
 
     # --- PolicyInference, infer_policy.py:461-846 ---------------------------------------------
     def _update_command(self):
@@ -749,7 +817,10 @@ class Skills:
         if (session is None or self.behavior_mode is not None or self.ground_pick_mode
                 or self.sit_mode):  # fmt: skip
             return
+        if name in ("kick_left", "kick_right"):
+            self.sim.place_ball(name.split("_")[1])
         self.behavior_mode, self.behavior_time_left = name, self.cfg.behavior_s[name]
+        self.chains_left = self.cfg.chain
         self.vel_cmd = np.zeros(3, dtype=np.float32)
         self.current_policy, self.session = name, session
         self._update_command()
@@ -759,18 +830,37 @@ class Skills:
             return
         self.behavior_time_left -= dt
         if self.behavior_time_left <= 0.0:
+            if self.behavior_mode in CHAINING and self.chains_left > 0:
+                # robotd control.rs:562-576: the button still held at the window's end starts
+                # another window of the same network (its recurrent state reset: none here)
+                self.chains_left -= 1
+                self.behavior_time_left = self.cfg.behavior_s[self.behavior_mode]
+                return
             self.behavior_mode = None
             self._back_to_gait()
 
     def toggle_sit(self):
         if self.sit_session is None or self.ground_pick_mode or self.behavior_mode is not None:
             return
+        if self.sit_rise_left is not None:
+            return  # robotd refuses mid-rise ("already standing up")
         self.sit_mode = not self.sit_mode
         if self.sit_mode:
             self.vel_cmd = np.zeros(3, dtype=np.float32)
             self.current_policy, self.session = "sit", self.sit_session
+        elif self.cfg.sit_rise_s is not None:
+            self.sit_rise_left = self.cfg.sit_rise_s
         # sitstand: un-sitting keeps the sitstand session, posture flag 0 (it stands up itself)
         self._update_command()
+
+    def update_sit_rise(self, dt: float):
+        """robotd only: after `sit_rise_s` of posture flag 0, hand back to the gait."""
+        if self.sit_rise_left is None:
+            return
+        self.sit_rise_left -= dt
+        if self.sit_rise_left <= 0.0:
+            self.sit_rise_left = None
+            self._back_to_gait()
 
 
 # --- records -> DataFrame ---------------------------------------------------------------------

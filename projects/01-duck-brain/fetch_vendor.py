@@ -9,6 +9,7 @@ Stdlib only: train_progress.py imports it from the vendor venv.
 """
 
 import argparse
+import hashlib
 import subprocess
 import sys
 import urllib.request
@@ -59,15 +60,25 @@ MICRO_HW = VENDOR / "microduck"
 # "walk" slot (trained from microduck_rl 53fb7d1, not the 0daab16 pinned above);
 # alpha_walking.onnx is the earlier walking policy. alpha_sitstand.onnx (posture flag) and
 # alpha_ground_pick.onnx (phase-encoded) are the two scripted skills check_parity.py replays.
+# The rest is the skill set skills.py shows: alpha_stand (the earlier standing network),
+# the one-shots (kicks, roulade) and the roller pair (roller = its "walk", roller_crouch).
+# sha256 of every file at that revision; a download that doesn't match is refused.
 MICRO_HF_REPO = "pollen-robotics/microduck-policies"
 MICRO_HF_REV = "236d1835b03ac7b45d962efbf2fe3a6940206112"
-MICRO_HF_FILES = (
-    "manifest.json",
-    "velstand.onnx",
-    "alpha_walking.onnx",
-    "alpha_sitstand.onnx",
-    "alpha_ground_pick.onnx",
-)
+MICRO_HF_SHA256 = {
+    "manifest.json": "5c6a73f95f388f131aaef570f6113f0d36b84a72d5755662cd57e67adf7fd24c",
+    "velstand.onnx": "ce894d30b3343036d499bfac1102bdaa58d59a21c1b58401ecb70fb6a2f63e0a",
+    "alpha_walking.onnx": "e36332d383997d51401897734cd3e79cf5038406feddb18b4d57ecfb141daa6c",
+    "alpha_sitstand.onnx": "a6f102d9fd655782ba85bfffe18175c34621da719cffcdd673be7982a06fc254",
+    "alpha_ground_pick.onnx": "ffbf5109982ff999b0ba53afe86b9ae731bbec679d67fb7f8ab4c52152c88872",
+    "alpha_stand.onnx": "1569268713e40deea795dd2922dba50d3621e15a872855408b6b1b125b1c094b",
+    "ball_kick_left.onnx": "d6928284dccd3dd61e08bf2f760effa74309fbefd97b2b31afb2a60f526d196a",
+    "ball_kick_right.onnx": "147a32c388c6b19111b3ac3b550a9a6dc8b8bf267118af4d8c3712522eedb5af",
+    "roulade.onnx": "3d60da08fc13f29c1b57f41977aa898132c0d60042100149d8e775affcbca32b",
+    "roller.onnx": "7b581097a9bc4782a695fd7654edb0c565649ad593ae439563ddf4b2b2e8a8c7",
+    "roller_crouch.onnx": "a1a084be240469c76ac9d3fa44d4792f16d4b1da60398b3ecd3cfc5e2244d990",
+}
+MICRO_HF_FILES = tuple(MICRO_HF_SHA256)
 MICRO_POLICIES = VENDOR / "microduck-policies"
 MICRO_WALK_ONNX = MICRO_POLICIES / "velstand.onnx"
 
@@ -112,7 +123,15 @@ def _download_hf(verbose: bool) -> None:
             print(f"downloading {MICRO_HF_REPO}/{file} @ {MICRO_HF_REV[:7]} ...", flush=True)
         tmp = dest.with_suffix(dest.suffix + ".part")
         urllib.request.urlretrieve(hf_url(file), tmp)
+        digest = sha256(tmp)
+        if digest != MICRO_HF_SHA256[file]:
+            tmp.unlink()
+            sys.exit(f"{file}: sha256 {digest} != pinned {MICRO_HF_SHA256[file]}")
         tmp.rename(dest)
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def fetch(duck: str = "open", verbose: bool = True) -> None:
@@ -145,4 +164,7 @@ if __name__ == "__main__":
     for name in repos(args.duck):
         print(f"{name:24s} {head(name)}")
     if args.duck in ("micro", "all"):
-        print(f"{MICRO_HF_REPO:24s} {MICRO_HF_REV}  ({', '.join(MICRO_HF_FILES)})")
+        print(f"{MICRO_HF_REPO:24s} {MICRO_HF_REV}")
+        for f, want in MICRO_HF_SHA256.items():
+            got = sha256(MICRO_POLICIES / f)
+            print(f"  {f:24s} sha256 {got[:16]}  {'ok' if got == want else 'MISMATCH'}")

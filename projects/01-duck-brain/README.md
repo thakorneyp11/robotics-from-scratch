@@ -153,7 +153,7 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 Every script takes `--duck open|micro` (default `open`):
 
 - `open`: Open Duck Mini v2, everything above.
-- `micro`: Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl). `ducks/microduck.py` is a headless port of its CPU rehearsal script, `scripts/infer_policy.py`, with the same BAM actuator model of the XL330 servos. `check_parity.py`, `trace.py`, `experiments.py`, `report.py` and `stack_map.py` work for it. The training and render scripts still exit with `not implemented yet (phase N)`.
+- `micro`: Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl). `ducks/microduck.py` is a headless port of its CPU rehearsal script, `scripts/infer_policy.py`, with the same BAM actuator model of the XL330 servos. `check_parity.py`, `trace.py`, `experiments.py`, `report.py`, `stack_map.py` and `skills.py` (Microduck only) work for it. The training and render scripts still exit with `not implemented yet (phase N)`.
 
 Each duck reads and writes its own folders, named by its `--duck` value:
 
@@ -172,7 +172,7 @@ uv run python fetch_vendor.py --duck micro    # the two Pollen repos + the publi
 
 First numbers only; the side-by-side comparison with Open Duck comes later. All from `report.py --duck micro`. The walk policy is `velstand.onnx`, the "walk" entry of Pollen's published policy set.
 
-- **The port matches Pollen's script bit for bit.** `check_parity.py --duck micro` runs the real `infer_policy.py`, with the viewer, terminal and wall clock stubbed out. In eight cases (0.15 and 0.3 m/s, zero command, a sit-stand flip, a ground pick, a mid-run joystick change, and the raw-accelerometer and no-BAM paths) observations, actions, motor targets, joint state and BAM torques are identical to the last bit. The script's own 100-step BAM check also passes on MuJoCo 4.0.1.
+- **The port matches Pollen's script bit for bit.** `check_parity.py --duck micro` runs the real `infer_policy.py`, with the viewer, terminal and wall clock stubbed out. In eleven cases (0.15 and 0.3 m/s, zero command, a sit-stand flip, a ground pick, a mid-run joystick change, the raw-accelerometer and no-BAM paths, a left kick in the ball scene, a 2 s roulade, and the roller with its crouch) observations, actions, motor targets, joint state and BAM torques are identical to the last bit. The script's own 100-step BAM check also passes on MuJoCo 4.0.1.
 - **From a standstill, it doesn't walk at 0.15 m/s.** In the 16 s trace (the Open Duck schedule) it moves 4 mm forward and turns at 0.003 rad/s against 0.6 commanded. No five-seed config walks at 0.15 m/s except one with a broken sensor input (see the raw-accelerometer result below). Already moving, it keeps going: after 3 s at 0.3 m/s it holds 0.0502 m/s at 0.15 (E8). The training command sampler has no deadband: it draws uniformly in ±0.4 m/s.
 - **At 0.3 m/s it walks at 0.0985 m/s, 33 % of the command**: 2.50 strides per second, 3.9 cm steps, no falls.
 - **The last action is the gait.** Zero it in the observation and the duck stands still at 0.3 m/s (−100 %). On Open Duck, zeroing the three-action history cost 85 %.
@@ -194,11 +194,47 @@ Two things to know when reading these numbers:
 
 The stack map, drawn from the pinned sources: `media/micro/stack_map.png`.
 
+## Microduck skills
+
+![Microduck skills](media/micro/skills.gif)
+
+Pollen publishes ten policies for the Microduck ([`pollen-robotics/microduck-policies`](https://huggingface.co/pollen-robotics/microduck-policies) at `236d183`, Apache-2.0). `skills.py --duck micro` runs each one in its own scene through the same bit-exact port of `infer_policy.py`, the ball scene for kicks and the rollers scene for the roller pair. It writes `media/micro/skills.mp4` (2 min 10 s: one chapter per skill, each with a 0.25× slow-motion replay), the GIF above, and `data/micro/skills.parquet` (86 runs). `check_parity.py` now also covers a kick in the ball scene, a roulade and the roller with its crouch.
+
+Timing comes from `manifest.json`, the file the robot's daemon reads. The sit cycle and roulade chaining follow `robotd`. Physics and the action path follow `infer_policy.py`: action scale 1.0, except 0.8 for the roller and crouch (from the manifest). The pass criteria are mine, and every number below comes from the run in the video.
+
+| Skill | Policy | What the 13-D command carries | Measured |
+|---|---|---|---|
+| Walk and stand | `velstand.onnx` | twist (vx, vy, wz); body roll/pitch tilt the trunk when standing | 0.36 m in 4 s at vx 0.3 (0.09 m/s); +31° in 2 s at wz 0.6; body pitch 0.3 rad tilts the trunk 15°, roll 0.3 rad 14° |
+| Previous pair | `alpha_walking.onnx` + `alpha_stand.onnx` | twist; at \|twist\| ≤ 0.05 `infer_policy.py` switches to the stand net, which reads body pose | 0.33 m in 3.5 s; body z −3 cm moves the trunk 0.0 cm; roll 0.3 rad tilts it 15°, pitch −0.3 rad 16° |
+| Sit and stand | `alpha_sitstand.onnx` | vx slot = posture flag (1 sit, 0 stand), head slots live | trunk 11.6 → 6.0 cm seated; rise peaks at 6° tilt, then velstand takes over |
+| Ground pick | `alpha_ground_pick.onnx` | twist slots = phase clock (cos 2πφ, sin 2πφ, 0), period 4 s, ends at φ 0.7 | mouth tip 2.7 cm above the floor, 1.4 s in; back upright (0.2°) |
+| Kick, left / right | `ball_kick_left.onnx` / `ball_kick_right.onnx` | all zero | ball peaks at 0.88 / 0.79 m/s and rolls 2.93 / 2.82 m in 4.5 s, 11° / −12° off the heading; robot tilt peaks at 2.8° / 4.1° |
+| Roulade | `roulade.onnx` | all zero | one press: 0 full rolls in 11 trigger times; button held: 9 in 11 |
+| Roller skates | `roller.onnx` | vx push/back, wz slot = heading error | 1.53 m of path, top speed 0.27 m/s; +150° in 1.5 s at heading error +0.3 |
+| Roller crouch | `roller_crouch.onnx` | phase clock, period 5 s, ends at φ 0.7 | entered at 0.22 m/s, glided 12 cm, trunk 7.1 cm lower and back up |
+
+What surprised me:
+
+- **One roulade press doesn't roll.** The manifest gives the roulade a 1.0 s window, and `robotd` hands back to the gait when it ends. In this sim the roll needs about 2 s. Pressed once, the duck gets its head down (peak 285°) and falls back onto its feet. I triggered it at 11 times between 1 and 3 s and it never completed a roll. Holding the button chains a second 1.0 s window, and then 9 of 11 complete. `infer_policy.py`'s default is one 2.0 s window, which also rolls (359°).
+- **The kick is over in half a second.** The manifest's 0.5 s window and `infer_policy.py`'s 3.0 s window give the same ball: 2.93 m for the left foot. Triggered at 5 times between 1 and 3 s, both feet pass every time, and ball travel varies by 0.05 m at most.
+- **Standing up from the seat tips backward half the time.** I ran the same walk → sit → stand cycle with 18 timings (walk 0–3 s, settle 1–3 s, seat 2–4 s). Sitstand's rise tipped past 60° in 9 of them. `robotd` hands over to velstand after the 1 s rise, and velstand got up all 18 times. `infer_policy.py` keeps running sitstand, which ended upright in only 9.
+- **The roller has a dead zone and no brake.** `roller.onnx` was trained as `Velocity-Swizzle`, according to its ONNX metadata. Held for 8 s from standstill, vx 0.2 and 0.4 go nowhere (+0.00 and +0.01 m), vx 0.6 covers +1.35 m, and vx −0.5 rolls it backward (−0.35 m). The Swizzle config at the pinned commit says the same thing: negative vx means go backward, not brake. At vx 0 it stops within 1.3 s, because `infer_policy.py` gives the wheel bearings 0.003 N·m of friction.
+- **alpha_stand ignores the body height command.** A ±3 cm body z command doesn't move the trunk, while roll and pitch tilt it by about 15°.
+
+**Licence:** the Microduck meshes are © Pollen Robotics, CC BY-NC-SA 4.0. Every rendered Microduck frame (`skills.mp4`, `skills.gif`) carries that attribution, and these media are for non-commercial use only. The policies are Apache-2.0.
+
+```bash
+uv run python skills.py --duck micro              # ~5 min: metrics, video, GIF
+uv run python skills.py --duck micro --no-media   # metrics only, ~30 s
+```
+
+`demo.py` doesn't run it: the render adds about 5 minutes to a 7-minute demo.
+
 ## Files
 
 | File | What it does |
 |---|---|
-| `fetch_vendor.py` | Clones each duck's repos into `vendor/` at pinned SHAs (idempotent; `vendor/` is gitignored). `--duck micro` also downloads the Microduck policies from Hugging Face at a pinned revision. |
+| `fetch_vendor.py` | Clones each duck's repos into `vendor/` at pinned SHAs (idempotent; `vendor/` is gitignored). `--duck micro` also downloads the Microduck policies from Hugging Face at a pinned revision, and refuses any file whose sha256 doesn't match the pinned table. |
 | `ducks/` | The duck registry: `get_duck(name)`, `add_duck_arg(parser)`, and the `Duck` interface (`base.py`) with one adapter per robot (`open_duck.py`, `microduck.py`) |
 | `ducks/open_duck.py` | `DuckSim`, a headless port of `MjInfer` with experiment knobs, plus a per-stage record of every control step. `duck.py` re-exports it for old imports. |
 | `ducks/microduck.py` | `MicroduckSim`, a headless port of microduck_rl's `infer_policy.py`. It uses the BAM actuators and the skill state machine (sit-stand, ground pick, kicks, roulade), and has three modes: `reference` (the script), `as_trained` and `as_deployed`. |
@@ -207,6 +243,7 @@ The stack map, drawn from the pinned sources: `media/micro/stack_map.png`.
 | `experiments.py` | The sweep → `data/<duck>/experiments.parquet` (Open: 115 runs; Microduck: 145 runs at 0.15 and 0.3 m/s, plus the 96-run shove test → `shove.parquet`) |
 | `vendor_walk.py` | Drives the vendor's own `MjInfer` headless. Run it in either environment to compare MuJoCo versions. |
 | `stack_map.py` | `media/<duck>/stack_map.png`, drawn from the duck's `stack_map` rows |
+| `skills.py` | Microduck only: every published policy in its own scene (default, ball, rollers) → `media/micro/skills.mp4`, `media/micro/skills.gif`, `data/micro/skills.parquet`, with the metrics printed. `--only roulade --out x.mp4 --stills dir` renders a single chapter. |
 | `train_progress.py` | Retrains with the vendor code in the vendor env, a checkpoint every 100 PPO iterations |
 | `training_eval.py` / `training_video.py` | Walk + shove tests per checkpoint; `training.mp4`, `training.gif`, `training_chart.png` |
 | `report.py` | Prints every number quoted in this README from the parquet files |
