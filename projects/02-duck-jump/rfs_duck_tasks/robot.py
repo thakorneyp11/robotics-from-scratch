@@ -8,7 +8,7 @@ call of `VoltageControlledActuator.compute_control`: the PWM duty is clamped so 
 |(duty * vin - kt * dq) / R| <= max_current, then to +/-max_pwm.
 
 This touches a private BAM attribute (`BamActuator._bam_model.actuator.max_current`), so
-`tests/test_robot.py` reads the limit back out of the actuators of a built env.
+`tests/test_built_env.py` reads the limit back out of the actuators of a built env.
 
 The cfgs below are the vendor's, with only the actuator swapped, so everything else
 (model, HOME frame, collisions, soft limits, kp_fw, voltage DR, delays) stays in sync with

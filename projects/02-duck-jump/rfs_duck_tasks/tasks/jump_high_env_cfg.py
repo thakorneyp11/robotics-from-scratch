@@ -57,7 +57,7 @@ from rfs_duck_tasks.tasks import mdp
 
 TASK_ID = "Rfs-JumpHigh-Flat-Backlash-MicroDuck"
 EPISODE_LENGTH_S = 3.0
-# Trunk z standing at HOME on the groundcontact model: Pollen measured 0.115 in sim
+# Trunk z standing at HOME: Pollen measured 0.115 in sim on the non-backlash groundcontact model
 # (microduck_roulade_env_cfg.STAND_Z); the kinematic HOME pose with feet flat gives 0.117 on
 # the backlash model (our kinematic check, 2026-11-20); a full Roulade tuck gives 0.071.
 STAND_Z = 0.115
