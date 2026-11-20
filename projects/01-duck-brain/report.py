@@ -1,14 +1,16 @@
-"""Print every number the README quotes, straight from data/*.parquet.
+"""Print every number the README quotes, straight from data/<duck>/*.parquet.
 
-uv run python report.py      (after trace.py and experiments.py, or make demo)
+uv run python report.py [--duck open]     (after trace.py and experiments.py, or make demo)
 """
 
+import argparse
 import trace
 
 import experiments
 import numpy as np
 import pandas as pd
 from duck import ACTION_SCALE, JOINTS, MAX_MOTOR_VELOCITY, SIM_DT, cols
+from ducks import add_duck_arg, get_duck
 
 
 def knee_lag(df: pd.DataFrame) -> tuple[int, float]:
@@ -22,9 +24,10 @@ def knee_lag(df: pd.DataFrame) -> tuple[int, float]:
     return lags[int(np.argmax(corr))], float(q.std() / c.std())
 
 
-def main() -> None:
-    df = pd.read_parquet(trace.TRACE)
-    exp = pd.read_parquet(experiments.OUT)
+def main(duck: str = "open") -> None:
+    get_duck(duck).require("report")
+    df = pd.read_parquet(trace.trace_path(duck))
+    exp = pd.read_parquet(experiments.out_path(duck))
 
     print("== trace (16 s: stand 2 s, 0.15 m/s for 10 s, turn 4 s)")
     walk = df[(df.t >= 4) & (df.t < 12)]
@@ -68,4 +71,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)

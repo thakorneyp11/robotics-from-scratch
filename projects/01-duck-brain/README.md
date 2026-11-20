@@ -1,6 +1,6 @@
 # 01 · duck-brain
 
-![hero](media/hero.gif)
+![hero](media/open/hero.gif)
 
 **Question:** what happens between a walking robot's IMU and its motors, 50 times a second? This project traces it through [Open Duck Mini v2](https://github.com/apirrone/Open_Duck_Mini), a 3D-printed open-source biped whose training code, trained policy and onboard runtime are all public.
 
@@ -11,7 +11,7 @@
 4. Read the robot's onboard loop next to the sim's to map each arrow to a file and line.
 5. Run 115 simulated walks to measure what each sim-vs-robot difference does.
 
-![stack map](media/stack_map.png)
+![stack map](media/open/stack_map.png)
 
 ## Result
 
@@ -23,7 +23,7 @@ Commanded 0.15 m/s, it walks at **0.096 m/s** (64 % of the command) and never fa
 
 The policy is a small MLP, read from the ONNX graph: 101 → 512 → 256 → 128 → 28 with SiLU (`x·sigmoid(x)`) activations, 220,060 parameters. The observation is normalised inside the graph (a baked-in mean and std), and the 28 outputs are split in two, with `tanh` on the 14 actions. That is why every action stays in (−1, 1).
 
-**Videos** (`media/`, not committed; `make demo` writes them):
+**Videos** (`media/open/`, not committed; `make demo` writes them):
 - `long.mp4` (64 s): the traced walk with the live stack, then **0.1× slow motion**, re-simulated at 2 ms resolution. One 20 ms control step spans 5 frames, one stage per frame, and a translucent orange "ghost" shows the duck posed at its motor targets, so you can see the motors chasing them. After that come the control-rate race, the ablation race, the chart and the stack map.
 - `explainer.mp4` (59 s): one stage per chapter, each with its own overlay and live numbers:
   1. the loop
@@ -35,7 +35,7 @@ The policy is a small MLP, read from the ONNX graph: 101 → 512 → 256 → 128
   7. action → target, with the target ghost
   8. the PD motors at 0.1×, knee target vs actual at 2 ms resolution
 - `how_it_works.mp4` (261 s): the slow, deep version, meant for understanding the whole machine. Nine chapters, in slow motion (0.1–0.25×) wherever something moves:
-  1. **Anatomy:** callouts anchored at the real 3D positions of the IMU, all 14 joints (with servo bus IDs and rotation axes) and both foot soles, then a sim-vs-robot table for every input. Saved as `media/sensor_map.png`, below.
+  1. **Anatomy:** callouts anchored at the real 3D positions of the IMU, all 14 joints (with servo bus IDs and rotation axes) and both foot soles, then a sim-vs-robot table for every input. Saved as `media/open/sensor_map.png`, below.
   2. **IMU:** gyro and accelerometer, with live traces and arrows. Standing still, the accelerometer reads +9.64 m/s² on z, because gravity counts.
   3. **Joint encoders:** all 14 angles and speeds, as the policy sees them.
   4. **Foot contacts:** the switches. The policy only gets 1 or 0, never MuJoCo's contact force.
@@ -45,7 +45,7 @@ The policy is a small MLP, read from the ONNX graph: 101 → 512 → 256 → 128
   8. **Actuators:** action → target → speed clip → torque = kp·(ctrl − q), for the left knee at 2 ms resolution. In 4–12 s its torque peaks at 3.01 of the ±3.23 N·m allowed.
   9. **The whole loop,** then the live stack at real time.
 
-![sensor map](media/sensor_map.png)
+![sensor map](media/open/sensor_map.png)
 
 Every number in `how_it_works.mp4` is read from the run, the compiled model, the ONNX file or the pinned vendor sources. GPIO pins, servo IDs, baud rate, kp registers and every `file:line` are parsed out of the vendor code, so a changed pin fails the build instead of going stale. Before drawing anything, `how_it_works.py` asserts four things:
 - The network, re-implemented in numpy from the ONNX initializers, matches onnxruntime on all 800 traced observations (max |diff| 4.17e-07).
@@ -53,7 +53,7 @@ Every number in `how_it_works.mp4` is read from the run, the compiled model, the
 - MuJoCo's `actuator_force` equals clip(kp·(ctrl − q), ±3.23 N·m).
 - The 128 layer-3 shares plus the bias add up to the knee's pre-activation.
 
-![chart](media/chart.png)
+![chart](media/open/chart.png)
 
 | Experiment (5 seeds each, 16 s, 0.15 m/s command) | Speed | vs baseline | Falls |
 |---|---|---|---|
@@ -71,7 +71,7 @@ All 115 runs stayed upright: the base never dropped below 0.152 m (0.154 m stand
 
 ## Watching it learn
 
-![training](media/training.gif)
+![training](media/open/training.gif)
 
 I retrained the policy from scratch with the vendor's own training code, unchanged: `joystick.Joystick` with the imitation reward, `randomize.domain_randomize`, and Brax PPO with the vendor runner's hyperparameters. The only change is the schedule: 1,000 PPO iterations of 163,840 simulated control steps each (164 M in total), with a checkpoint every 100. It took **21.6 minutes on the RTX 4080**. Every exported checkpoint matches its JAX policy to within 0.0024 on fixed probe inputs.
 
@@ -102,12 +102,12 @@ What the numbers show:
 - the chart
 
 ```bash
-vendor/Open_Duck_Playground/.venv/bin/python train_progress.py   # ~22 min on an RTX 4080 -> data/training/
-uv run python training_eval.py                                    # walk + shove tests -> data/training_*.parquet
-uv run python training_video.py                                   # media/training.{mp4,gif}, training_chart.png
+vendor/Open_Duck_Playground/.venv/bin/python train_progress.py   # ~22 min on an RTX 4080 -> data/open/training/
+uv run python training_eval.py                                    # walk + shove tests -> data/open/training_*.parquet
+uv run python training_video.py                                   # media/open/training.{mp4,gif}, training_chart.png
 ```
 
-![training chart](media/training_chart.png)
+![training chart](media/open/training_chart.png)
 
 ## Sim vs real: the diff table
 
@@ -148,24 +148,45 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 
 **Timing on this PC** (wall-clock, not robot timing): one control step takes 45–47 µs (median, two runs) from sense to ctrl, against a 20 ms budget. The ONNX forward pass is 21–23 µs, and 10 physics steps 110–112 µs.
 
+## Choosing the duck
+
+Every script takes `--duck open|micro` (default `open`):
+
+- `open`: Open Duck Mini v2, everything above.
+- `micro`: Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl). For now this is only the adapter (`ducks/microduck.py`): joint order, home pose, the 61-number observation layout and the pinned sources. Its simulation comes in phase 2, and until then every script exits with `not implemented yet (phase N)`.
+
+Each duck reads and writes its own folders, named by its `--duck` value:
+
+| Path | Contents |
+|---|---|
+| `data/open/`, `data/micro/` | parquet files and training checkpoints (gitignored) |
+| `media/open/`, `media/micro/` | that duck's renders (`.gif`/`.png` committed, `.mp4` ignored) |
+| `media/hero.gif`, `media/long.mp4`, `media/chart.png` | the project contract `make demo` checks; for now, copies of the Open Duck files |
+
+```bash
+uv run python report.py --duck open
+uv run python fetch_vendor.py --duck micro    # the two Pollen repos + the published policies
+```
+
 ## Files
 
 | File | What it does |
 |---|---|
-| `fetch_vendor.py` | Clones the three repos into `vendor/` at pinned SHAs (idempotent; `vendor/` is gitignored) |
-| `duck.py` | `DuckSim`, a headless port of `MjInfer` with experiment knobs, plus a per-stage record of every control step |
+| `fetch_vendor.py` | Clones each duck's repos into `vendor/` at pinned SHAs (idempotent; `vendor/` is gitignored). `--duck micro` also downloads the Microduck policies from Hugging Face at a pinned revision. |
+| `ducks/` | The duck registry: `get_duck(name)`, `add_duck_arg(parser)`, and the `Duck` interface (`base.py`) with one adapter per robot (`open_duck.py`, `microduck.py`) |
+| `ducks/open_duck.py` | `DuckSim`, a headless port of `MjInfer` with experiment knobs, plus a per-stage record of every control step. `duck.py` re-exports it for old imports. |
 | `check_parity.py` | Gate: the port equals the vendor's `MjInfer.run()` bit for bit, and the themed scene has identical physics. `demo.py` runs it first. |
-| `trace.py` | One 16 s walk → `data/trace.parquet` (800 rows × 236 columns). `--view` opens a live viewer paced to real time (needs a display, e.g. `DISPLAY=:0` on WSLg); same trajectory, but `us_physics` then includes the sleeps. |
-| `experiments.py` | The 115-run sweep → `data/experiments.parquet` |
+| `trace.py` | One 16 s walk → `data/open/trace.parquet` (800 rows × 236 columns). `--view` opens a live viewer paced to real time (needs a display, e.g. `DISPLAY=:0` on WSLg); same trajectory, but `us_physics` then includes the sleeps. |
+| `experiments.py` | The 115-run sweep → `data/open/experiments.parquet` |
 | `vendor_walk.py` | Drives the vendor's own `MjInfer` headless. Run it in either environment to compare MuJoCo versions. |
-| `stack_map.py` | `media/stack_map.png` |
+| `stack_map.py` | `media/open/stack_map.png`, drawn from the duck's `stack_map` rows |
 | `train_progress.py` | Retrains with the vendor code in the vendor env, a checkpoint every 100 PPO iterations |
 | `training_eval.py` / `training_video.py` | Walk + shove tests per checkpoint; `training.mp4`, `training.gif`, `training_chart.png` |
 | `report.py` | Prints every number quoted in this README from the parquet files |
 | `viz.py` | The traced walk replayed at every 2 ms physics step, plus duck renders with overlays (IMU arrow, joint dots, contacts, target ghost, x-ray) and a 3D-to-pixel projection for callouts. Visual only: frames are re-rendered from recorded state. |
-| `explainer.py` | `media/explainer.mp4`, the step-by-step chapters |
-| `how_it_works.py` | `media/how_it_works.mp4` and `media/sensor_map.png`: the slow walkthrough, from sensors to policy layers to actuators. It includes a numpy re-implementation of the policy, checked against onnxruntime. `uv run python how_it_works.py policy` renders a single chapter to check it. |
-| `demo.py` | All of the above, then `hero.gif` (duck walking toward the camera), `long.mp4`, `explainer.mp4`, `how_it_works.mp4` and `chart.png` |
+| `explainer.py` | `media/open/explainer.mp4`, the step-by-step chapters |
+| `how_it_works.py` | `media/open/how_it_works.mp4` and `media/open/sensor_map.png`: the slow walkthrough, from sensors to policy layers to actuators. It includes a numpy re-implementation of the policy, checked against onnxruntime. `uv run python how_it_works.py policy` renders a single chapter to check it. |
+| `demo.py` | All of the above, then `hero.gif` (duck walking toward the camera), `long.mp4`, `explainer.mp4`, `how_it_works.mp4` and `chart.png` into `media/open/`, and copies `hero.gif`, `long.mp4` and `chart.png` to `media/` |
 
 ```bash
 make demo P=01-duck-brain        # ~7 min; first run also clones the vendor repos (~260 MB)

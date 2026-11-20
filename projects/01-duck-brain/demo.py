@@ -1,6 +1,6 @@
 """01 · duck-brain: what happens between the duck's IMU and its motors?
 
-Writes into media/:
+Writes into media/<duck>/ (only --duck open is implemented so far):
   hero.gif        the duck walking + the live stack (IMU -> obs -> policy -> targets -> motors)
   long.mp4        title, the traced walk, the control-rate race, the ablation race,
                   results, the stack map, end card
@@ -11,9 +11,15 @@ Writes into media/:
                   the slow, deep version: every sensor, the network layer by layer, the
                   actuators (how_it_works.py)
 
+and copies hero.gif, long.mp4 and chart.png to media/, the project contract `make demo`
+checks. (Later phases replace those root files with the Open Duck vs Microduck comparison.)
+
 Run:  make demo P=01-duck-brain   (clones the pinned vendor repos on first run)
+      uv run python demo.py [--duck open]
 """
 
+import argparse
+import shutil
 import trace
 
 import common  # noqa: F401  (headless GL + ffmpeg setup; import before mujoco)
@@ -31,12 +37,13 @@ import report
 import stack_map
 import viz
 from duck import JOINTS, SIM_DT, Config, DuckSim, cols
+from ducks import add_duck_arg, get_duck
 from matplotlib.patches import FancyBboxPatch
 from PIL import Image, ImageDraw
 
 FPS = 25  # 2 control steps per frame at 50 Hz
 NN = paths.project_number(__file__)
-MEDIA = paths.media_dir(__file__)
+MEDIA_ROOT = paths.media_dir(__file__)  # the contract files make demo checks
 TITLE = "duck-brain"
 QUESTION = "What happens between a walking robot's IMU and its motors, 50 times a second?"
 
@@ -299,18 +306,22 @@ def slow_motion(run: viz.FineRun) -> list[np.ndarray]:
     return [np.concatenate([a, b], axis=1) for a, b in zip(duck, diag, strict=True)]
 
 
-def main() -> None:
+def main(duck: str = "open") -> None:
+    d = get_duck(duck)
+    d.require("demo")
+    MEDIA = d.media_dir
     print("parity gate ...", flush=True)
-    check_parity.main()  # the port must equal the vendor loop before anything is measured
+    check_parity.main(duck)  # the port must equal the vendor loop before anything is measured
     print("trace ...", flush=True)
     run = viz.fine_run()  # the trace walk, plus state at every 2 ms physics step
     df = run.df
-    trace.DATA.mkdir(exist_ok=True)
-    df.to_parquet(trace.TRACE)
+    trace_file = trace.trace_path(duck)
+    trace_file.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(trace_file)
     print("experiments ...", flush=True)
-    experiments.main()
-    exp = pd.read_parquet(experiments.OUT)
-    stack_map.draw(MEDIA / "stack_map.png")
+    experiments.main(duck)
+    exp = pd.read_parquet(experiments.out_path(duck))
+    stack_map.draw(MEDIA / "stack_map.png", d)
     chart = make_chart(exp, df, MEDIA / "chart.png")
 
     model = run.model
@@ -371,6 +382,8 @@ def main() -> None:
     )  # fmt: skip
     video.write_mp4(MEDIA / "long.mp4", cut, fps=FPS)
     print(f"long.mp4: {len(cut) / FPS:.1f} s; hero frames {len(hero)}", flush=True)
+    for name in paths.REQUIRED_MEDIA:  # hero.gif, long.mp4, chart.png -> media/ (a copy:
+        shutil.copy2(MEDIA / name, MEDIA_ROOT / name)  # GitHub won't follow symlinks)
 
     print("rendering explainer ...", flush=True)
     lag, amp = report.knee_lag(df)
@@ -381,8 +394,8 @@ def main() -> None:
     how_it_works.make(run, MEDIA / "how_it_works.mp4", stack_clip=finale,
                       poster=MEDIA / "sensor_map.png")  # fmt: skip
     print()
-    report.main()
+    report.main(duck)
 
 
 if __name__ == "__main__":
-    main()
+    main(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)

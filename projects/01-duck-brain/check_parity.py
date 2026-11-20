@@ -1,7 +1,7 @@
 """Gate: duck.DuckSim reproduces the vendor's MjInfer.run() exactly, and the themed scene
 has the same physics as the vendor scene.
 
-uv run python check_parity.py
+uv run python check_parity.py [--duck open]
 
 The vendor class is imported for real. Only what the headless box can't provide is
 stubbed: the viewer window (a fake whose sync() records qpos and stops after N steps),
@@ -9,6 +9,7 @@ real-time sleeps, and two jax-only imports (`base.get_assets`, `utils.LowPassAct
 which mujoco_infer.py constructs but never uses). Commands are set on the instance.
 """
 
+import argparse
 import contextlib
 import os
 import sys
@@ -24,6 +25,7 @@ import mujoco
 import mujoco.viewer
 import numpy as np
 from duck import Config, DuckSim, const_command, load_model
+from ducks import add_duck_arg, get_duck
 from fetch_vendor import DUCK_V2, ONNX, PLAYGROUND, POLY_PKL, SCENE_XML, fetch
 
 N_PHYSICS = 3000  # 6 s, 300 control steps
@@ -101,7 +103,8 @@ def run_port(themed: bool) -> tuple[np.ndarray, np.ndarray]:
     return np.array([r["obs"] for r in recs]), np.array(qpos)
 
 
-def main() -> None:
+def main(duck: str = "open") -> None:
+    get_duck(duck).require("check_parity")
     fetch(verbose=True)  # vendor/ is gitignored: clone it on a fresh checkout
     v_obs, v_q = run_vendor()
     p_obs, p_q = run_port(themed=False)
@@ -123,4 +126,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)

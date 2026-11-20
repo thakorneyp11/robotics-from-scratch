@@ -21,7 +21,7 @@ class FineRun:
     """The trace walk, with state at every 2 ms physics step as well as every control step."""
 
     model: mujoco.MjModel
-    df: object  # pandas DataFrame, one row per control step (same as data/trace.parquet)
+    df: object  # pandas DataFrame, one row per control step (same as data/<duck>/trace.parquet)
     t: np.ndarray  # (n,) physics-step times
     qpos: np.ndarray  # (n, nq)
     qvel: np.ndarray  # (n, nv)

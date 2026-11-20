@@ -1,8 +1,9 @@
 """Score every training checkpoint the same way, and say how it fails.
 
-uv run python training_eval.py     (after train_progress.py)  -> data/training_eval.parquet
+uv run python training_eval.py [--duck open]   (after train_progress.py)
+  -> data/<duck>/training_eval.parquet, data/<duck>/training_push.parquet
 
-Each checkpoint data/training/iter_NNNN.onnx drives DuckSim (the verified port of the
+Each checkpoint data/<duck>/training/iter_NNNN.onnx drives DuckSim (the verified port of the
 vendor loop) with the observation as the training env builds it (accelerometer +0): stand
 1 s, then walk forward at 0.15 m/s, 12 s, five seeds (+/-0.05 m/s base jitter at reset).
 
@@ -18,17 +19,16 @@ Failure mode, from the trajectory alone:
   walks                                 everything else
 """
 
+import argparse
 import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from duck import Config, DuckSim, load_model
+from ducks import add_duck_arg, data_dir, get_duck
 from experiments import count_touchdowns
 
-HERE = Path(__file__).resolve().parent
-TRAIN = HERE / "data" / "training"
-OUT = HERE / "data" / "training_eval.parquet"
 SECONDS, STAND, VX = 12.0, 1.0, 0.15
 SEEDS = range(5)
 
@@ -37,12 +37,26 @@ def command(t: float) -> np.ndarray:
     return np.array([VX if t >= STAND else 0.0, 0, 0, 0, 0, 0, 0])
 
 
-def checkpoints() -> list[tuple[int, Path]]:
-    return sorted((int(p.stem.split("_")[1]), p) for p in TRAIN.glob("iter_*.onnx"))
+def train_dir(duck: str = "open") -> Path:
+    """data/<duck>/training/: train_progress.py's checkpoints and metrics.jsonl"""
+    return data_dir(duck) / "training"
 
 
-def training_metrics() -> pd.DataFrame:
-    rows = [json.loads(line) for line in (TRAIN / "metrics.jsonl").read_text().splitlines()]
+def out_path(duck: str = "open") -> Path:
+    return data_dir(duck) / "training_eval.parquet"
+
+
+def push_path(duck: str = "open") -> Path:
+    return data_dir(duck) / "training_push.parquet"
+
+
+def checkpoints(duck: str = "open") -> list[tuple[int, Path]]:
+    return sorted((int(p.stem.split("_")[1]), p) for p in train_dir(duck).glob("iter_*.onnx"))
+
+
+def training_metrics(duck: str = "open") -> pd.DataFrame:
+    lines = (train_dir(duck) / "metrics.jsonl").read_text().splitlines()
+    rows = [json.loads(line) for line in lines]
     return pd.DataFrame(rows).set_index("iteration")
 
 
@@ -108,7 +122,6 @@ def evaluate(onnx: Path, seed: int, model=None) -> tuple[DuckSim, list[dict], di
     return sim, recs, classify(sim, recs)
 
 
-PUSH_OUT = HERE / "data" / "training_push.parquet"
 PUSH_MAGNITUDES = (0.3, 0.45, 0.6, 0.75, 1.0)  # m/s, inside the training range 0.1-1.0
 PUSH_STEPS = (2000, 4000)  # physics steps: shoves at t = 4 s and 8 s
 PUSH_DIRECTIONS = 8
@@ -143,23 +156,23 @@ def push_test(onnx: Path, model) -> list[dict]:
     return rows
 
 
-def main() -> None:
-    from fetch_vendor import ONNX
-
+def main(duck: str = "open") -> None:
+    d = get_duck(duck)
+    d.require("training_eval")
     model = load_model()
     rows, push_rows = [], []
-    for it, path in [*checkpoints(), (PUBLISHED, ONNX)]:
+    for it, path in [*checkpoints(duck), (PUBLISHED, d.policy)]:
         for seed in SEEDS:
             _, _, m = evaluate(path, seed, model)
             rows.append({"iteration": it, "seed": seed, **m})
         push_rows += [{"iteration": it, **r} for r in push_test(path, model)]
     df = pd.DataFrame(rows)
-    tm = training_metrics()
+    tm = training_metrics(duck)
     df["train_reward"] = df.iteration.map(tm["eval/episode_reward"])
     df["train_ep_len"] = df.iteration.map(tm["eval/avg_episode_length"])
-    df.to_parquet(OUT)
+    df.to_parquet(out_path(duck))
     push = pd.DataFrame(push_rows)
-    push.to_parquet(PUSH_OUT)
+    push.to_parquet(push_path(duck))
     print(summarize(df).to_string())
     print("\nshove test: falls out of 8 directions (shoves at 4 s and 8 s)")
     print(push_table(push).to_string())
@@ -190,4 +203,4 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
 
 
 if __name__ == "__main__":
-    main()
+    main(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)

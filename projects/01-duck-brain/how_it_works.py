@@ -17,12 +17,12 @@ Built by demo.py from the same traced walk (viz.fine_run). Every number on scree
 from the run, the compiled model, the ONNX file or the vendor sources (`vendor_facts`), and
 every formula shown is asserted against the data before it is drawn.
 
+uv run python how_it_works.py [--duck open]   -> media/<duck>/how_it_works.mp4, sensor_map.png
 uv run python how_it_works.py [chapter ...]   render only some chapters (e.g. `policy`) to
-                                              media/how_it_works_<names>.mp4, for checking
+                                              media/<duck>/how_it_works_<names>.mp4, for checking
 """
 
 import re
-import sys
 import textwrap
 import time
 from collections.abc import Callable
@@ -61,7 +61,6 @@ from PIL import Image, ImageDraw
 
 FPS = 25
 NN = paths.project_number(__file__)
-MEDIA = paths.media_dir(__file__)
 H, W = render.WIDE
 KNEE = JOINTS.index("left_knee")
 HEAD = [JOINTS.index(j) for j in ("neck_pitch", "head_pitch", "head_yaw", "head_roll")]
@@ -1392,7 +1391,17 @@ def make(run: viz.FineRun, path: Path, stack_clip=None, only: list[str] | None =
 
 
 if __name__ == "__main__":
-    names = sys.argv[1:] or None
+    import argparse
+
+    from ducks import add_duck_arg, get_duck
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("chapters", nargs="*", help="render only these chapters (default: all)")
+    args = add_duck_arg(ap).parse_args()
+    duck = get_duck(args.duck)
+    duck.require("how_it_works")
+    MEDIA = duck.media_dir
+    names = args.chapters or None
     tag = "_".join(names) if names else ""
     target = MEDIA / (f"how_it_works_{tag}.mp4" if tag else "how_it_works.mp4")
     marks = make(

@@ -1,6 +1,6 @@
 """What the stack is sensitive to: control rate, and each sim-vs-robot difference.
 
-uv run python experiments.py      -> data/experiments.parquet, summary printed
+uv run python experiments.py [--duck open]   -> data/<duck>/experiments.parquet, summary printed
 
 Every run: 1 s standing, then 15 s walking forward at 0.15 m/s. Five seeds per config;
 a seed adds +/-0.05 uniform base velocity at reset (as the training reset does). A fall is
@@ -16,18 +16,23 @@ the vendor's termination test: IMU up-vector z < 0.
   E6 robot loop      E2 + E4 + E5 together: the sim run the way the robot code runs
 """
 
+import argparse
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from duck import SIM_DT, Config, DuckSim
+from ducks import add_duck_arg, data_dir, get_duck
 
-DATA = Path(__file__).resolve().parent / "data"
-OUT = DATA / "experiments.parquet"
 SECONDS = 16.0
 STAND = 1.0
 VX = 0.15
 SEEDS = range(5)
+
+
+def out_path(duck: str = "open") -> Path:
+    """data/<duck>/experiments.parquet"""
+    return data_dir(duck) / "experiments.parquet"
 
 
 def command(t: float) -> np.ndarray:
@@ -88,7 +93,9 @@ def configs():
     }  # fmt: skip
 
 
-def main() -> None:
+def main(duck: str = "open") -> None:
+    get_duck(duck).require("experiments")
+    out = out_path(duck)
     rows = []
     for exp, name, kw in configs():
         for seed in SEEDS:
@@ -96,10 +103,10 @@ def main() -> None:
             rows.append({"exp": exp, "config": name, "seed": seed,
                          "control_hz": cfg.control_hz, **kw, **measure(cfg)})  # fmt: skip
     df = pd.DataFrame(rows)
-    DATA.mkdir(exist_ok=True)
-    df.to_parquet(OUT)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(out)
     summary = summarize(df)
-    print(f"wrote {OUT.name}: {len(df)} runs")
+    print(f"wrote {out.name}: {len(df)} runs")
     print(summary.to_string())
 
 
@@ -120,4 +127,4 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
 
 
 if __name__ == "__main__":
-    main()
+    main(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)

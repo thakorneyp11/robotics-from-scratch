@@ -5,6 +5,9 @@ the stage does, its live numbers from the traced walk, and where it lives in the
 
 Built by demo.py (make demo P=01-duck-brain). Every number shown is read from the run,
 the model or the ONNX file at render time.
+
+uv run python explainer.py [--duck open]   -> media/<duck>/explainer.mp4 (standalone, without
+                                              demo.py's live-stack finale)
 """
 
 import textwrap
@@ -381,3 +384,17 @@ def make(run: viz.FineRun, path, lag_ms: int, amp: float, stack_clip=None) -> in
     cut = video.concat(*parts)
     video.write_mp4(path, cut, fps=FPS)
     return len(cut)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    import report
+    from ducks import add_duck_arg, get_duck
+
+    duck = get_duck(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)
+    duck.require("explainer")
+    run = viz.fine_run()
+    lag, amp = report.knee_lag(run.df)
+    n = make(run, duck.media_dir / "explainer.mp4", lag * 20, amp)
+    print(f"explainer.mp4: {n / FPS:.1f} s")

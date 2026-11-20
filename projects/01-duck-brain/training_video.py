@@ -1,6 +1,7 @@
 """training.mp4 / training.gif / training_chart.png: the duck learning to walk.
 
-uv run python training_video.py     (after train_progress.py and training_eval.py)
+uv run python training_video.py [--duck open]   (after train_progress.py and training_eval.py)
+  -> media/<duck>/training.mp4, training.gif, training_chart.png
 
   1. every checkpoint side by side, same start, same command (0.15 m/s forward)
   2. one close-up per checkpoint: its training score, our test results and how it fails;
@@ -8,6 +9,8 @@ uv run python training_video.py     (after train_progress.py and training_eval.p
   3. the chart: training reward and episode length vs PPO iteration, and what each
      checkpoint does in our test
 """
+
+import argparse
 
 import common  # noqa: F401
 from common import cards, compose, paths, render, theme, video
@@ -18,11 +21,11 @@ import pandas as pd
 import training_eval as te
 import viz
 from duck import SIM_DT, Config, DuckSim, load_model
+from ducks import add_duck_arg, get_duck
 from matplotlib.patches import FancyBboxPatch
 
 FPS = 25
 NN = paths.project_number(__file__)
-MEDIA = paths.media_dir(__file__)
 SHOW = (0, 100, 200, 400, 600, 800, 1000)
 CELL = (356, 316)
 GRID_CAM = dict(lookat=(0.55, 0.0, 0.12), distance=1.9, azimuth=125, elevation=-14)
@@ -294,16 +297,18 @@ def fit(img: np.ndarray) -> np.ndarray:
     return compose.letterbox(compose.resize(img, (round(h * k), round(w * k))), render.WIDE)
 
 
-def main() -> None:
-    ev = pd.read_parquet(te.OUT)
-    push = pd.read_parquet(te.PUSH_OUT)
+def main(duck: str = "open") -> None:
+    get_duck(duck).require("training_video")
+    media = get_duck(duck).media_dir
+    ev = pd.read_parquet(te.out_path(duck))
+    push = pd.read_parquet(te.push_path(duck))
     summary = te.summarize(ev)
     shoves = te.push_table(push)
-    tm = te.training_metrics()
+    tm = te.training_metrics(duck)
     print(summary.to_string())
-    chart = make_chart(tm, summary, push, MEDIA / "training_chart.png")
+    chart = make_chart(tm, summary, push, media / "training_chart.png")
 
-    paths_by_it = dict(te.checkpoints())
+    paths_by_it = dict(te.checkpoints(duck))
     model = load_model(themed=True)
     runs = {}
     for it in SHOW:
@@ -319,7 +324,7 @@ def main() -> None:
     cells.append([curve] * len(cells[0]))
     grid = compose.grid(cells, cols=4, gap=4)
     grid = [compose.letterbox(f, render.WIDE) for f in grid]
-    video.write_gif(MEDIA / "training.gif", grid[: round(8 * FPS)], fps=FPS, gif_fps=12,
+    video.write_gif(media / "training.gif", grid[: round(8 * FPS)], fps=FPS, gif_fps=12,
                     width=720)  # fmt: skip
 
     print("shove grid ...", flush=True)
@@ -343,9 +348,9 @@ def main() -> None:
     parts += [video.fade(video.hold(fit(chart), 6.0, FPS), n_in=6),
               cards.end_card(NN, size=render.WIDE, fps=FPS)]  # fmt: skip
     cut = video.concat(*parts)
-    video.write_mp4(MEDIA / "training.mp4", cut, fps=FPS)
+    video.write_mp4(media / "training.mp4", cut, fps=FPS)
     print(f"training.mp4: {len(cut) / FPS:.1f} s")
 
 
 if __name__ == "__main__":
-    main()
+    main(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)

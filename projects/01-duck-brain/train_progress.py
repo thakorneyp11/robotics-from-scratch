@@ -12,7 +12,8 @@ the ones the vendor runner uses (MuJoCo Playground's BerkeleyHumanoidJoystickFla
 Only the schedule differs: num_timesteps = iterations x 163,840 (one PPO iteration =
 batch 256 x unroll 20 x 32 minibatches), and an eval + ONNX export every `every` iterations.
 
-Writes data/training/: iter_0000.onnx ... , metrics.jsonl (brax eval metrics per checkpoint).
+Writes data/<duck>/training/ (--duck open only, for now): iter_0000.onnx ... ,
+metrics.jsonl (brax eval metrics per checkpoint).
 """
 
 import argparse
@@ -21,12 +22,9 @@ import json
 import os
 import sys
 import time
-from pathlib import Path
 
+from ducks import add_duck_arg, data_dir, get_duck
 from fetch_vendor import PLAYGROUND
-
-HERE = Path(__file__).resolve().parent
-OUT = HERE / "data" / "training"
 
 
 def main() -> None:
@@ -34,7 +32,10 @@ def main() -> None:
     p.add_argument("--iterations", type=int, default=1000)
     p.add_argument("--every", type=int, default=100)
     p.add_argument("--seed", type=int, default=0)
-    args = p.parse_args()
+    args = add_duck_arg(p).parse_args()
+    if args.duck != "open":  # the open adapter needs the rfs env; this runs in the vendor's
+        get_duck(args.duck).require("train_progress")
+    OUT = data_dir(args.duck) / "training"
     assert args.iterations % args.every == 0
 
     sys.path.insert(0, str(PLAYGROUND))

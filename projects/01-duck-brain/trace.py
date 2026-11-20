@@ -1,6 +1,6 @@
 """Trace one walk through the whole stack, one row per 20 ms control step.
 
-uv run python trace.py            -> data/trace.parquet
+uv run python trace.py [--duck open]   -> data/<duck>/trace.parquet
 uv run python trace.py --view     also open a live viewer (needs a display, e.g. DISPLAY=:0);
                                   paced to real time, so us_physics then includes the sleeps
 
@@ -16,10 +16,14 @@ from pathlib import Path
 
 import numpy as np
 from duck import JOINTS, OBS_DIM, STAGES, Config, DuckSim, load_model, to_frame
+from ducks import add_duck_arg, data_dir, get_duck
 
-DATA = Path(__file__).resolve().parent / "data"
-TRACE = DATA / "trace.parquet"
 SECONDS = 16.0
+
+
+def trace_path(duck: str = "open") -> Path:
+    """data/<duck>/trace.parquet"""
+    return data_dir(duck) / "trace.parquet"
 
 
 def walk_command(t: float) -> np.ndarray:
@@ -56,17 +60,19 @@ def run(view: bool = False, themed: bool = True) -> DuckSim:
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--view", action="store_true", help="watch it live in a viewer window")
-    args = p.parse_args()
+    args = add_duck_arg(p).parse_args()
+    get_duck(args.duck).require("trace")
+    trace = trace_path(args.duck)
     sim = run(view=args.view)
     df = to_frame(sim.records)
-    DATA.mkdir(exist_ok=True)
-    df.to_parquet(TRACE)
+    trace.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(trace)
     x0, x1 = df["qpos_00"].iloc[[0, -1]]
     walk = df[(df.t >= 4) & (df.t < 12)]
     speed = (walk["qpos_00"].iloc[-1] - walk["qpos_00"].iloc[0]) / (
         walk.t.iloc[-1] - walk.t.iloc[0]
     )
-    print(f"wrote {TRACE.relative_to(Path.cwd()) if TRACE.is_relative_to(Path.cwd()) else TRACE}")
+    print(f"wrote {trace.relative_to(Path.cwd()) if trace.is_relative_to(Path.cwd()) else trace}")
     shape = f"{len(df)} control steps x {len(df.columns)} columns"
     print(f"  {shape}, obs dim {OBS_DIM}, {len(JOINTS)} joints")
     print(f"  fell: {bool(df.fallen.any())}; base x {x0:.3f} -> {x1:.3f} m")
