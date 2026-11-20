@@ -1,0 +1,24 @@
+# Our mjlab task package. NOT a workspace member (the root's `projects/*` glob does not reach it):
+# it runs only in microduck_rl's venv, installed editable without touching that venv's pins:
+#   uv pip install --python projects/01-duck-brain/vendor/microduck_rl/.venv/bin/python \
+#     --no-deps -e projects/02-duck-jump/rfs_duck_tasks
+# Its dependencies (mjlab 1.3.0, mjlab_microduck, torch, bam) are microduck_rl's, pinned by its
+# uv.lock, so none are declared here.
+[project]
+name = "rfs-duck-tasks"
+version = "0.1.0"
+description = "02 · duck-jump: mjlab tasks for Pollen's Microduck (1.0 A servos, jumps)"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[project.entry-points."mjlab.tasks"]
+rfs_duck_tasks = "rfs_duck_tasks.tasks"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+# This folder IS the package: map the import name onto it (tests/ is not shipped).
+[tool.setuptools]
+package-dir = { "rfs_duck_tasks" = "." }
+packages = ["rfs_duck_tasks", "rfs_duck_tasks.tasks"]
