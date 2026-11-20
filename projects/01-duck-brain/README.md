@@ -31,7 +31,7 @@ Every number in this table is printed by `compare.py` (which reads the per-duck 
 | Walk test (12 s, 5 starts): net forward speed, mean \|turn\| | published `BEST_WALK_ONNX_2`: 0.110 m/s (73 % of the command), 1.8° · our retrain (1000): 0.112 m/s (74 %), 16.2° | shipped `velstand`: 0.134 m/s (45 %), 13.1° · our VelStand (2999): 0.104 (35 %), 34.6° · shipped `alpha_walking`: 0.134 (45 %), 20.8° · our walk (3999): 0.086 (29 %), 77.9° |
 | Shove test (40 shoves, 0.3–1.0 m/s): falls past 70° tilt | published 16/40 · our retrain 21/40 | shipped `velstand` 15/40 · our VelStand 15/40 · `alpha_walking` 15/40 · our walk 20/40 |
 | ... and up again by 12 s | n/a: only the soles collide, so a fallen duck can't get up in this sim | `velstand` 15 of 15 · our VelStand 14 of 15 · `alpha_walking` 0 of 15 · our walk 0 of 20 |
-| Get-up test (24 lying starts) | n/a | `velstand` 23/24 · our VelStand 23/24 · `alpha_walking` 0/24 · our walk 0/24 (on the VelStand robot) |
+| Get-up test (24 lying starts) | n/a | `velstand` 23/24 · our VelStand 23/24 · `alpha_walking` 0/24 · our walk 0/24 (all four on the VelStand robot, so the two walk policies are not on their own training robot here) |
 | Published skills | 1 policy (walk) | 10 policies: walk + stand, the earlier walk/stand pair, sit-stand, ground pick, two kicks, roulade, roller skates and crouch (see [Skills](#skills)) |
 | Known sim-vs-robot mismatch | `mujoco_infer.py` adds +1.3 m/s² to the accelerometer's x axis, training and robot add nothing: without it the sim walks 15 % faster (0.1101 vs 0.0959 m/s) | the robot's runtime scales actions by 0.9 and low-passes the targets (head 0.5, legs 0.7), training and `infer_policy.py` don't: −9 % at 0.3 m/s (scale alone −14 %, low-pass alone +13 %) |
 
@@ -241,7 +241,7 @@ All from `report.py --duck micro`; the side-by-side with Open Duck is [Two ducks
 Two things to know when reading these numbers:
 
 - **The low-pass filter.** The robot's runtime says its 0.5/0.7 low-pass is "the values the alpha policies are TRAINED with" (`deploy/robotd.toml:232-235`, `robotd/src/control.rs:63-67`). The training configs at the pinned `microduck_rl` commit have no action filter, and Pollen's notes there say the policies are unfiltered.
-- **The training model.** The published walk policy trained on the all-collisions robot with backlash, on which mjlab makes 70 robot geoms collide (`as_trained` uses that robot; an earlier version of this mode let only the two soles collide and measured +37 %, 7.3 cm steps and 28°). `infer_policy.py` loads the ground-contact robot without backlash, so `reference` mode does too.
+- **The training model.** The published walk policy trained on the all-collisions robot with backlash, on which mjlab makes 70 robot geoms collide (`as_trained` uses that robot). `infer_policy.py` loads the ground-contact robot without backlash, so `reference` mode does too.
 
 The stack map, drawn from the pinned sources: `media/micro/stack_map.png`.
 
@@ -414,7 +414,7 @@ uv run python report.py --duck micro                         # every number abov
 
 ## Licence and attribution
 
-- **Microduck meshes:** © Pollen Robotics, CC BY-NC-SA 4.0. Every rendered Microduck frame in this project (`media/hero.gif`, `media/long.mp4`, everything in `media/micro/`) carries that attribution, and those media are for non-commercial use only.
+- **Microduck meshes:** © Pollen Robotics, CC BY-NC-SA 4.0. Every rendered Microduck frame in this project (in `media/hero.gif`, `media/long.mp4` and the videos and GIFs in `media/micro/`) carries that attribution, and those media are for non-commercial use only.
 - **Microduck policies and code:** Apache-2.0 (`pollen-robotics/microduck-policies`, `microduck_rl`).
 - **VelStand teachers:** the walk anchor and stand expert come from Hugging Face `pollen-robotics/microduck-training` @ `64d28ce`. They were used locally for training only; nothing from that repo is redistributed here.
 - **Open Duck Mini v2:** its repos' own licences apply to the cloned code, meshes and policy in `vendor/` (gitignored, fetched by `fetch_vendor.py`).
@@ -443,8 +443,10 @@ uv run python report.py --duck micro                         # every number abov
 | `compare.py` | The two-duck comparison: `media/hero.gif`, `media/long.mp4` (streamed, never held in memory), `media/chart.png`, and every number of [Two ducks](#two-ducks). Reads the per-duck parquets, checkpoints and `media/micro/skills.mp4`, and stops with a list of what is missing |
 | `demo.py` | The Open Duck set (parity gate, trace, experiments, then `hero.gif`, `long.mp4`, `explainer.mp4`, `how_it_works.mp4` and `chart.png` into `media/open/`), then `compare.py` for the root `media/` files |
 
+`make demo` re-renders the Open Duck set from scratch, but `compare.py` needs the gitignored per-duck results first: both ducks' training checkpoints and eval parquets (`train_progress.py`, `training_eval.py`), `experiments.py --duck micro`, and `media/micro/skills.mp4` (`skills.py --duck micro`). It stops with a list of whatever is missing.
+
 ```bash
-make demo P=01-duck-brain        # ~8.5 min (Open Duck set ~6 min, then compare.py); first run also clones the vendor repos (~260 MB)
+make demo P=01-duck-brain        # ~8.5 min here; first run also clones the vendor repos (~260 MB)
 
 # the guide's Step 2, literally (own env, resolved as of the repo's last commit):
 cd projects/01-duck-brain/vendor/Open_Duck_Playground

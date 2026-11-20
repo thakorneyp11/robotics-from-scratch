@@ -119,6 +119,12 @@ def require_inputs() -> None:
         *(te.push_path("micro", r) for r in te.MICRO_RUNS),
         te.run_dir("open") / "metrics.jsonl",
         *(te.run_dir("micro", r) / "metrics.jsonl" for r in te.MICRO_RUNS),
+        te.run_dir("open") / "iter_1000.onnx", te.run_dir("open") / "iter_0100.onnx",
+        te.run_dir("open") / "iter_0400.onnx", te.run_dir("micro", "walk") / "iter_0250.onnx",
+        te.run_dir("micro", "walk") / "iter_0500.onnx",
+        te.run_dir("micro", "walk") / "iter_3999.onnx",
+        te.run_dir("micro", "velstand") / "iter_2999.onnx",
+        SKILLS_MP4,
     ]  # fmt: skip
     missing = [str(p.relative_to(PROJECT)) for p in need if not p.exists()]
     if missing:
