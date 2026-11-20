@@ -44,8 +44,31 @@ PY, TRAIN = MICRO_RL / ".venv/bin/python", MICRO_RL / ".venv/bin/train"
 DATA = HERE / "data/training"
 VELSTAND_RUN = MICRO_RL / "logs/rsl_rl/velstand/2026-11-20_14-09-35_velstand_rb_ws_s42"
 
+_JUMP_HIGH_V2 = dict(
+    experiment="rfs_jump_high",
+    num_envs=4096,
+    iterations=2000,
+    every=200,
+    init_checkpoint=VELSTAND_RUN / "model_2999.pt",
+    warm_start=True,
+)
 TASKS = {
     # later: onefoot_stand, jump_onefoot (warm start from jump_high), jump_gap
+    # reward v2 (COM frontier, clawback on a fall, frontier closes 1 s before the timeout)
+    "jump_high_1a0": dict(
+        _JUMP_HIGH_V2,
+        task_id="Rfs-JumpHigh-Flat-Backlash-MicroDuck",
+        unit="duck-jump-high-1a0",
+        run_name="jump_high_v2_1a0_s42",
+    ),
+    "jump_high_1a75": dict(
+        _JUMP_HIGH_V2,
+        task_id="Rfs-JumpHigh-Flat-Backlash-1A75-MicroDuck",
+        unit="duck-jump-high-1a75",
+        run_name="jump_high_v2_1a75_s42",
+    ),
+    # reward v1 (trunk frontier, no clawback): the record of 2026-11-20 21:23, data/training/
+    # jump_high/. Its task id now builds v2, so re-running this entry does not reproduce v1.
     "jump_high": dict(
         task_id="Rfs-JumpHigh-Flat-Backlash-MicroDuck",
         experiment="rfs_jump_high",

@@ -4,13 +4,21 @@ Per-env jump state lives on the env (`env._jump`, a dict of tensors) and is adva
 control step by `_update` (step-guarded on `common_step_counter`, as Roulade's accumulator is),
 whichever reward term reads it first.
 
-    z        trunk height above the env origin (root link, world z)
-    z0       frontier start = max(spawn z, stand_z): spawn-height noise never pays
-    zmax_air max trunk z while the WHOLE robot is off the ground (>= 2 steps) and tilt < 45 deg
-    zmax_gnd max trunk z with or without flight, capped at z0 + ground_cap: leg extension and
-             tiptoes pay a bounded amount, so the first hop has a gradient to climb
+    h        whole-robot COM height above the env origin (v2; v1 used the trunk root link,
+             which a pitched-up dive with legs thrust down raises without raising the COM)
+    z0       frontier start = COM height at step ARM_STEPS (latched once per episode), so
+             spawn height and the settling drop never pay
+    zmax_air max COM height while the WHOLE robot is off the ground (>= 2 steps), tilt < 30 deg
+             and the frontier is open (it closes `close_s` before the timeout, so every paid
+             jump has time to land before the episode ends)
+    zmax_gnd max COM height with or without flight, capped at z0 + ground_cap: leg extension
+             pays a bounded amount, so the first hop has a gradient to climb
     apex     latch: set on the first step of a flight on which v_z < 0; apex_step is then the
              episode step, apex_h = zmax_air - z0
+    clawback on a termination (fall), `jump_clawback` charges back every height unit paid in
+             the episode: v1 learned to jump and dive (COM +4.3 cm, 0/64 survived) because a
+             fall cost 2 units and the dive's height paid 14
+    mid-air spawns (landing practice) pay no height at all; their landing gate is at full scale
 
 Sign convention (microduck_rl AGENTS.md): cost functions return >= 0 and get a NEGATIVE weight;
 `*_penalty` functions return <= 0 and get a POSITIVE weight; rewards return >= 0, weight > 0.
@@ -32,7 +40,8 @@ FEET_SENSOR = "feet_ground_contact"  # left, right foot geom vs terrain, `found`
 
 ARM_STEPS = 5  # 0.1 s after reset before any frontier moves (standing spawns drop <= 1 cm)
 MIN_FLIGHT_STEPS = 2  # consecutive fully airborne steps that make a flight
-UPRIGHT_COS = math.cos(math.radians(45.0))  # frontier only counts while tilt < 45 deg
+UPRIGHT_COS = math.cos(math.radians(30.0))  # frontier only counts while tilt < 30 deg
+CLOSE_S = 1.0  # frontier closes this long before the timeout
 
 
 def _any_contact(env, name: str) -> torch.Tensor:
@@ -49,6 +58,11 @@ def _feet_contact(env) -> torch.Tensor:
 def _trunk_z(env, asset) -> torch.Tensor:
     z = asset.data.root_link_pos_w[:, 2] - env.scene.env_origins[:, 2]
     return torch.nan_to_num(z, nan=0.0)
+
+
+def _com_z(env, asset) -> torch.Tensor:
+    com = asset.data.data.subtree_com[:, asset.indexing.root_body_id, 2]
+    return torch.nan_to_num(com - env.scene.env_origins[:, 2], nan=0.0)
 
 
 def _cos_tilt(asset) -> torch.Tensor:
@@ -71,6 +85,7 @@ def jump_state(env) -> dict:
             "mid": torch.zeros(n, dtype=torch.bool, device=dev),
             "apex_step": torch.zeros(n, dtype=torch.long, device=dev),
             "ground_cap": 0.02,
+            "close_s": CLOSE_S,
             "last_step": -1,
         }
     return env._jump
@@ -82,9 +97,14 @@ def _update(env, asset) -> dict:
     if step == s["last_step"]:
         return s
     s["last_step"] = step
-    z = _trunk_z(env, asset)
+    z = _com_z(env, asset)
     airborne = ~_any_contact(env, ROBOT_GROUND_SENSOR)
-    armed = (env.episode_length_buf >= ARM_STEPS) | s["mid"]  # mid-air spawns: at once
+    latch = (env.episode_length_buf == ARM_STEPS) & ~s["mid"]
+    for key in ("z0", "zmax_air", "paid_air", "zmax_gnd", "paid_gnd"):
+        s[key] = torch.where(latch, z, s[key])
+    close_steps = int(round(s["close_s"] / env.step_dt))
+    open_ = env.episode_length_buf <= env.max_episode_length - close_steps
+    armed = (env.episode_length_buf >= ARM_STEPS) & ~s["mid"] & open_
     upright = _cos_tilt(asset) > UPRIGHT_COS
     s["air_steps"] = torch.where(airborne, s["air_steps"] + 1, torch.zeros_like(s["air_steps"]))
     flying = airborne & (s["air_steps"] >= MIN_FLIGHT_STEPS)
@@ -96,10 +116,12 @@ def _update(env, asset) -> dict:
     s["zmax_gnd"] = torch.where(count_gnd, torch.maximum(s["zmax_gnd"], z_gnd), s["zmax_gnd"])
 
     vz = torch.nan_to_num(asset.data.root_link_lin_vel_w[:, 2], nan=0.0)
-    new_apex = flying & armed & ~s["apex"] & (vz < 0.0)
+    gate_ok = (env.episode_length_buf >= ARM_STEPS) | s["mid"]
+    new_apex = flying & gate_ok & ~s["apex"] & (vz < 0.0)
     s["apex"] = s["apex"] | new_apex
     s["apex_step"] = torch.where(new_apex, env.episode_length_buf, s["apex_step"])
-    s["apex_h"] = torch.where(new_apex, (s["zmax_air"] - s["z0"]).clamp(min=0.0), s["apex_h"])
+    h = torch.where(s["mid"], torch.ones_like(z), (s["zmax_air"] - s["z0"]).clamp(min=0.0))
+    s["apex_h"] = torch.where(new_apex, h, s["apex_h"])
     return s
 
 
@@ -113,11 +135,16 @@ def _pay_frontier(env, s: dict, zmax_key: str, paid_key: str, height_scale: floa
 
 # --- rewards (>= 0, positive weight) -------------------------------------------------------
 def jump_height_air(
-    env, height_scale: float = 0.05, asset_cfg: SceneEntityCfg = _ROBOT
+    env,
+    height_scale: float = 0.05,
+    close_s: float = CLOSE_S,
+    asset_cfg: SceneEntityCfg = _ROBOT,
 ) -> torch.Tensor:
-    """Pay increments of the in-flight trunk-height frontier: one weight unit per
+    """Pay increments of the in-flight COM-height frontier: one weight unit per
     `height_scale` metres of apex above z0. Max-so-far, so hovering, re-hopping to the same
     height or bouncing pays nothing; only a new record does."""
+    s = jump_state(env)
+    s["close_s"] = close_s
     s = _update(env, env.scene[asset_cfg.name])
     return _pay_frontier(env, s, "zmax_air", "paid_air", height_scale)
 
@@ -133,6 +160,26 @@ def jump_height_ground(
     s = _update(env, env.scene[asset_cfg.name])
     s["ground_cap"] = ground_cap
     return _pay_frontier(env, s, "zmax_gnd", "paid_gnd", height_scale)
+
+
+def jump_clawback(
+    env,
+    air_weight: float,
+    ground_weight: float,
+    height_scale: float = 0.05,
+    asset_cfg: SceneEntityCfg = _ROBOT,
+) -> torch.Tensor:
+    """Cost (>= 0, weight -1): on the step an episode terminates (fall, too low, NaN; not the
+    timeout), the height reward paid so far in it, in reward units (air_weight and
+    ground_weight must equal the two frontier terms' weights). Declare it AFTER them: it reads
+    what they paid this step. A jump that ends in a fall therefore nets exactly the fall
+    penalty, whatever its height."""
+    s = _update(env, env.scene[asset_cfg.name])
+    units = (
+        air_weight * (s["paid_air"] - s["z0"]).clamp(min=0.0)
+        + ground_weight * (s["paid_gnd"] - s["z0"]).clamp(min=0.0)
+    ) / height_scale
+    return units / env.step_dt * env.termination_manager.terminated.float()
 
 
 def _landing_gate(env, s: dict, window_s: float, full_height: float) -> torch.Tensor:
@@ -256,10 +303,10 @@ def reset_jump_state(
     qvel[env_ids, :6] = 0.0
     qvel[env_ids, 2] = vz
 
-    z0 = torch.where(mid, torch.full_like(z, stand_z), torch.clamp(z, min=stand_z))
-    ballistic = z + vz.clamp(min=0.0) ** 2 / (2 * GRAVITY)
-    start = torch.where(mid, ballistic, z0)
-    s["z0"][env_ids] = z0
+    # placeholders: a standing spawn's frontier starts when _update latches the COM height at
+    # step ARM_STEPS; a mid-air spawn's frontier never moves (it pays no height)
+    start = z + vz.clamp(min=0.0) ** 2 / (2 * GRAVITY)
+    s["z0"][env_ids] = start
     s["zmax_air"][env_ids] = start
     s["paid_air"][env_ids] = start
     s["zmax_gnd"][env_ids] = start

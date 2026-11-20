@@ -1,5 +1,5 @@
 """Build the real env (4 worlds; CUDA if available, else CPU) and read back what matters:
-the 1.0 A limit INSIDE the constructed BAM actuators (guards against BAM internals changing),
+the 1.0 / 1.75 A limit INSIDE the constructed BAM actuators (guards against BAM internals changing),
 obs/action dims, and the per-step sign of every reward term under random actions."""
 
 import pytest
@@ -7,18 +7,23 @@ import torch
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.tasks.registry import load_env_cfg
 from rfs_duck_tasks.robot import CurrentLimitedBacklashBamActuator
-from rfs_duck_tasks.tasks.jump_high_env_cfg import TASK_ID
-from test_jump_high_cfg import EXPECTED_SIGN
+from test_jump_high_cfg import AMPS, EXPECTED_SIGN
 
 TASK_REWARDS = {"jump_height_air", "jump_height_ground", "jump_landing", "jump_upright_after_apex"}
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
 
 
-@pytest.fixture(scope="module", params=[False, True], ids=["train", "play"])
+PARAMS = [(t, p) for t in AMPS for p in (False, True)]
+
+
+@pytest.fixture(scope="module", params=PARAMS,
+                ids=[f"{t}-{'play' if p else 'train'}" for t, p in PARAMS])  # fmt: skip
 def env(request):
-    cfg = load_env_cfg(TASK_ID, play=request.param)
+    task, play = request.param
+    cfg = load_env_cfg(task, play=play)
     cfg.scene.num_envs = 4
     e = ManagerBasedRlEnv(cfg=cfg, device=DEVICE)
+    e._rfs_amps = AMPS[task]
     yield e
     e.close()
 
@@ -28,8 +33,8 @@ def test_current_limit_inside_training_actuators(env):
     assert acts and all(type(a) is CurrentLimitedBacklashBamActuator for a in acts)
     for a in acts:
         bam = a._bam_model.actuator  # what VoltageControlledActuator.compute_control reads
-        assert bam.max_current == 1.0
-        assert a.max_current == 1.0
+        assert bam.max_current == env._rfs_amps
+        assert a.max_current == env._rfs_amps
         assert bam.backend.__class__.__name__ == "TorchBackend"  # initialised by mjlab
 
 

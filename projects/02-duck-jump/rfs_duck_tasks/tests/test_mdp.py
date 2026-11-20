@@ -18,15 +18,19 @@ class FakeEnv:
         self.num_envs, self.device, self.step_dt = n, "cpu", DT
         self.common_step_counter = 0
         self.episode_length_buf = torch.zeros(n, dtype=torch.long)
+        self.max_episode_length = 150  # 3 s
+        self.termination_manager = SimpleNamespace(terminated=torch.zeros(n, dtype=torch.bool))
+        # the fake COM sits at the trunk root (subtree_com mirrors root_link_pos_w in set())
         self.data = SimpleNamespace(
             root_link_pos_w=torch.zeros(n, 3),
             root_link_lin_vel_w=torch.zeros(n, 3),
             projected_gravity_b=torch.tensor([[0.0, 0.0, -1.0]] * n),
+            data=SimpleNamespace(subtree_com=torch.zeros(n, 1, 3)),
         )
         self.ground = SimpleNamespace(data=SimpleNamespace(found=torch.ones(n, 1)))
         self.feet = SimpleNamespace(data=SimpleNamespace(found=torch.ones(n, 2)))
         sensors = {mdp.ROBOT_GROUND_SENSOR: self.ground, mdp.FEET_SENSOR: self.feet}
-        robot = SimpleNamespace(data=self.data)
+        robot = SimpleNamespace(data=self.data, indexing=SimpleNamespace(root_body_id=0))
         self.scene = _Scene(sensors=sensors, env_origins=torch.zeros(n, 3), robot=robot)
         self.sim = SimpleNamespace(data=SimpleNamespace(qpos=torch.zeros(n, 21),
                                                         qvel=torch.zeros(n, 20)))  # fmt: skip
@@ -37,10 +41,14 @@ class FakeEnv:
                              standing_z_range=(z, z), tilt_max=0.0,
                              midair_prob=midair_prob)  # fmt: skip
         self.data.root_link_pos_w[:, 2] = self.sim.data.qpos[:, 2]
+        self.data.data.subtree_com[:, 0, 2] = self.sim.data.qpos[:, 2]
         self.data.root_link_lin_vel_w[:, 2] = self.sim.data.qvel[:, 2]
+        self.termination_manager.terminated[:] = False
 
-    def set(self, z, vz=0.0, airborne=False, feet=(True, True), tilt_deg=0.0):
+    def set(self, z, vz=0.0, airborne=False, feet=(True, True), tilt_deg=0.0, done=False):
         self.data.root_link_pos_w[:, 2] = z
+        self.data.data.subtree_com[:, 0, 2] = z
+        self.termination_manager.terminated[:] = done
         self.data.root_link_lin_vel_w[:, 2] = vz
         t = math.radians(tilt_deg)
         self.data.projected_gravity_b[:] = torch.tensor([math.sin(t), 0.0, -math.cos(t)])
@@ -109,7 +117,7 @@ def test_frontier_needs_flight(env):
 
 def test_frontier_ignores_tilted_flight(env):
     traj = settle() + [dict(z=STAND_Z + 0.03, vz=0.5, airborne=True, feet=(False, False),
-                            tilt_deg=60.0)] * 5  # fmt: skip
+                            tilt_deg=35.0)] * 5  # fmt: skip
     assert sum(run(env, traj, [mdp.jump_height_air])["jump_height_air"]) == 0.0
 
 
@@ -165,3 +173,53 @@ def test_midair_spawn_momentum_does_not_pay(env):
     ballistic = z + max(vz, 0.0) ** 2 / (2 * mdp.GRAVITY)
     traj = [dict(z=ballistic, vz=0.0, airborne=True, feet=(False, False))] * 3
     assert sum(run(env, traj, [mdp.jump_height_air])["jump_height_air"]) == pytest.approx(0.0)
+
+
+def clawback(e):
+    return mdp.jump_clawback(e, air_weight=10.0, ground_weight=2.0)
+
+
+PAY = [mdp.jump_height_air, mdp.jump_height_ground, clawback]
+
+
+def net_height_units(out):
+    """Episode sum (x dt, as mjlab does) of the weighted height pay minus the clawback."""
+    return DT * (10 * sum(out["jump_height_air"]) + 2 * sum(out["jump_height_ground"])
+                 - sum(out["clawback"]))  # fmt: skip
+
+
+def test_jump_then_fall_nets_zero_height_pay(env):
+    traj = settle() + hop(STAND_Z + 0.03) + [dict(z=0.04, tilt_deg=80.0, done=True)]
+    out = run(env, traj, PAY)
+    assert sum(out["jump_height_air"]) > 0.0 and min(out["clawback"]) >= 0.0
+    assert net_height_units(out) == pytest.approx(0.0, abs=1e-4)
+
+
+def test_jump_and_stand_keeps_its_pay(env):
+    out = run(env, settle() + hop(STAND_Z + 0.03) + settle(20), PAY)
+    assert sum(out["clawback"]) == 0.0
+    assert net_height_units(out) == pytest.approx(10 * 0.03 / 0.05 + 2 * 0.02 / 0.05, rel=0.05)
+
+
+def test_standing_still_pays_nothing(env):
+    out = run(env, settle(140), PAY)
+    assert net_height_units(out) == 0.0
+
+
+def test_late_jump_pays_nothing(env):
+    # frontier closes 1 s (50 steps) before the 150-step timeout: a jump starting at step 110
+    # has no time to prove its landing, so it is not paid
+    out = run(env, settle(110) + hop(STAND_Z + 0.03) + settle(20), PAY)
+    assert sum(out["jump_height_air"]) == 0.0
+
+
+def test_frontier_follows_com_not_trunk(env):
+    # trunk root rises 3 cm in flight (legs thrust down / pitch) while the COM stays put
+    run(env, settle(), [mdp.jump_height_air])
+    air = []
+    for _ in range(5):
+        env.tick()
+        env.set(z=STAND_Z, airborne=True, feet=(False, False))
+        env.data.root_link_pos_w[:, 2] = STAND_Z + 0.03
+        air.append(float(mdp.jump_height_air(env)[0]))
+    assert sum(air) == 0.0

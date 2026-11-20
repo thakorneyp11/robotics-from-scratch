@@ -81,11 +81,22 @@ def with_actuator(robot: EntityCfg, actuator_cfg) -> EntityCfg:
     return dataclasses.replace(robot, articulation=art)
 
 
+BAM_DEFAULT_CURRENT_A = 1.75  # BAM XL330 class default = what microduck_rl trains with
+
+
+def backlash_robot_cfg(max_current: float = MAX_CURRENT_A) -> EntityCfg:
+    """groundcontact + backlash model (the vendor's Roulade/StandUp robot with backlash), its
+    BAM servos limited to `max_current` A (set explicitly, also at the BAM default, so a test
+    can read the value back)."""
+    return with_actuator(
+        mc.MICRODUCK_BACKLASH_ROBOT_CFG,
+        CurrentLimitedBacklashBamActuatorCfg(**mc._BAM_ACTUATOR_KWARGS, max_current=max_current),
+    )
+
+
 # groundcontact model (the vendor's StandUp/Roulade robot), plain and with backlash
 STANDUP_1A_ROBOT_CFG = with_actuator(
     mc.MICRODUCK_STANDUP_ROBOT_CFG, CurrentLimitedBamActuatorCfg(**mc._BAM_ACTUATOR_KWARGS)
 )
-BACKLASH_1A_ROBOT_CFG = with_actuator(
-    mc.MICRODUCK_BACKLASH_ROBOT_CFG,
-    CurrentLimitedBacklashBamActuatorCfg(**mc._BAM_ACTUATOR_KWARGS),
-)
+BACKLASH_1A_ROBOT_CFG = backlash_robot_cfg(MAX_CURRENT_A)
+BACKLASH_1A75_ROBOT_CFG = backlash_robot_cfg(BAM_DEFAULT_CURRENT_A)

@@ -10,9 +10,17 @@ groundcontact + backlash model whose BAM servos are limited to 1.0 A (robot.py);
 VelStand's exact 76-D layout back (Roulade drops `foot_height`), so a VelStand checkpoint
 warm-starts actor, critic and optimizer.
 
-Reward (weights below; episode sums are weight x the stated quantity, mjlab scales by dt):
-  jump_height_air    +10  per 5 cm of in-flight trunk-height record above z0 (frontier)
-  jump_height_ground  +2  per 5 cm of trunk-height record without flight, capped at 2 cm
+Two current limits: TASK_ID (1.0 A, the real firmware) and TASK_ID_1A75 (1.75 A, BAM's XL330
+default, what microduck_rl trains with); nothing else differs.
+
+Reward v2 (weights below; episode sums are weight x the stated quantity, mjlab scales by dt).
+v1 paid the trunk-height record in flight and lost only 2 units per fall; it learned to jump
+and dive (iteration 1999: COM +4.3 cm, 0/64 standing episodes survived; iteration 200: COM
++3.2 cm, 63/64 survived). v2 pays the COM record, claws the height pay back on a fall, closes
+the frontier 1 s before the timeout and gates it at tilt < 30 deg; falls terminate at 50 deg.
+  jump_height_air    +10  per 5 cm of in-flight COM-height record above z0 (frontier)
+  jump_height_ground  +2  per 5 cm of COM-height record without flight, capped at 2 cm
+  jump_clawback       -1  x everything the two frontier terms paid, on a termination
   jump_landing        +4  per s: upright x height ~ STAND_Z x low speed x feet down, for 1 s
                           after the apex, scaled by min(1, apex / 2 cm)
   jump_upright_after  +1  per s: cos(tilt), same gate
@@ -52,17 +60,18 @@ from mjlab_microduck.tasks.microduck_roulade_env_cfg import (
     make_microduck_roulade_env_cfg,
 )
 
-from rfs_duck_tasks.robot import BACKLASH_1A_ROBOT_CFG
+from rfs_duck_tasks.robot import MAX_CURRENT_A, backlash_robot_cfg
 from rfs_duck_tasks.tasks import mdp
 
 TASK_ID = "Rfs-JumpHigh-Flat-Backlash-MicroDuck"
+TASK_ID_1A75 = "Rfs-JumpHigh-Flat-Backlash-1A75-MicroDuck"
 EPISODE_LENGTH_S = 3.0
 # Trunk z standing at HOME: Pollen measured 0.115 in sim on the non-backlash groundcontact model
 # (microduck_roulade_env_cfg.STAND_Z); the kinematic HOME pose with feet flat gives 0.117 on
 # the backlash model (our kinematic check, 2026-11-20); a full Roulade tuck gives 0.071.
 STAND_Z = 0.115
 MIN_TRUNK_Z = 0.05  # base too low: below the deepest crouch (0.071), above a trunk on the floor
-FALL_TILT_DEG = 70.0
+FALL_TILT_DEG = 50.0  # v1: 70
 LAND_WINDOW_S = 1.0
 LAND_FULL_HEIGHT = 0.02  # apex at which the landing reward reaches full weight
 HEIGHT_SCALE = 0.05  # one frontier weight unit per 5 cm
@@ -85,7 +94,12 @@ STEPS = 24  # env steps per PPO iteration (num_steps_per_env)
 FOOT_SITES = ("left_foot", "right_foot")
 
 
-def make_jump_high_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+AIR_W, GROUND_W = 10.0, 2.0
+
+
+def make_jump_high_env_cfg(
+    play: bool = False, max_current: float = MAX_CURRENT_A
+) -> ManagerBasedRlEnvCfg:
     cfg = make_microduck_roulade_env_cfg(play=play)
     cfg.episode_length_s = EPISODE_LENGTH_S
 
@@ -118,12 +132,20 @@ def make_jump_high_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     for name in [n for n in cfg.rewards if n.startswith("roulade_")] + list(_ROULADE_ONLY_REWARDS):
         del cfg.rewards[name]
     cfg.rewards["jump_height_air"] = RewardTermCfg(
-        func=mdp.jump_height_air, weight=10.0, params={"height_scale": HEIGHT_SCALE}
+        func=mdp.jump_height_air,
+        weight=AIR_W,
+        params={"height_scale": HEIGHT_SCALE, "close_s": LAND_WINDOW_S},
     )
     cfg.rewards["jump_height_ground"] = RewardTermCfg(
         func=mdp.jump_height_ground,
-        weight=2.0,
+        weight=GROUND_W,
         params={"height_scale": HEIGHT_SCALE, "ground_cap": 0.02},
+    )
+    # after the two frontier terms (dict order = compute order): it reads what they paid
+    cfg.rewards["jump_clawback"] = RewardTermCfg(
+        func=mdp.jump_clawback,
+        weight=-1.0,
+        params={"air_weight": AIR_W, "ground_weight": GROUND_W, "height_scale": HEIGHT_SCALE},
     )
     land = {"window_s": LAND_WINDOW_S, "full_height": LAND_FULL_HEIGHT}
     cfg.rewards["jump_landing"] = RewardTermCfg(
@@ -212,8 +234,8 @@ def make_jump_high_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             },
         )  # fmt: skip
 
-    # --- robot: groundcontact + backlash, BAM at 1.0 A; backlash obs (encoder view) --------
-    return make_backlash_variant(cfg, BACKLASH_1A_ROBOT_CFG)
+    # --- robot: groundcontact + backlash, BAM at max_current; backlash obs (encoder view) ---
+    return make_backlash_variant(cfg, backlash_robot_cfg(max_current))
 
 
 JumpHighRlCfg = dataclasses.replace(

@@ -8,7 +8,14 @@ from mjlab_microduck.robot import microduck_constants as mc
 from mjlab_microduck.tasks import mdp as microduck_mdp
 from rfs_duck_tasks.robot import CurrentLimitedBacklashBamActuatorCfg
 from rfs_duck_tasks.tasks import mdp
-from rfs_duck_tasks.tasks.jump_high_env_cfg import ACTOR_ORDER, CRITIC_ORDER, TASK_ID
+from rfs_duck_tasks.tasks.jump_high_env_cfg import (
+    ACTOR_ORDER,
+    CRITIC_ORDER,
+    TASK_ID,
+    TASK_ID_1A75,
+)
+
+AMPS = {TASK_ID: 1.0, TASK_ID_1A75: 1.75}
 
 # every reward term and the sign its weight must have (AGENTS.md: cost >= 0 -> weight < 0;
 # self-negating *_penalty <= 0 -> weight > 0; reward >= 0 -> weight > 0)
@@ -17,6 +24,7 @@ EXPECTED_SIGN = {
     "jump_height_ground": +1,
     "jump_landing": +1,
     "jump_upright_after_apex": +1,
+    "jump_clawback": -1,  # cost, the height pay of a fallen episode
     "landing_accel": +1,  # self-negating
     "trunk_head_impact": -1,  # cost
     "fall": -1,  # is_terminated, 1 on a fall
@@ -30,13 +38,30 @@ EXPECTED_SIGN = {
 SELF_NEGATING = {mdp.landing_vertical_accel_penalty, microduck_mdp.trunk_vertical_accel_penalty}
 
 
-@pytest.fixture(params=[False, True], ids=["train", "play"])
+CASES = [(t, p) for t in AMPS for p in (False, True)]
+
+
+@pytest.fixture(params=CASES, ids=[f"{t}-{'play' if p else 'train'}" for t, p in CASES])
 def cfg(request):
-    return load_env_cfg(TASK_ID, play=request.param)
+    task, play = request.param
+    c = load_env_cfg(task, play=play)
+    c._rfs_task = task
+    return c
 
 
 def test_registered():
-    assert TASK_ID in list_tasks()
+    assert TASK_ID in list_tasks() and TASK_ID_1A75 in list_tasks()
+
+
+def test_clawback_after_frontier_and_matching_weights(cfg):
+    names = list(cfg.rewards)
+    assert names.index("jump_clawback") > max(
+        names.index("jump_height_air"), names.index("jump_height_ground")
+    )
+    p = cfg.rewards["jump_clawback"].params
+    assert p["air_weight"] == cfg.rewards["jump_height_air"].weight
+    assert p["ground_weight"] == cfg.rewards["jump_height_ground"].weight
+    assert p["height_scale"] == cfg.rewards["jump_height_air"].params["height_scale"]
 
 
 def test_obs_layout(cfg):
@@ -88,15 +113,18 @@ def test_terminations(cfg):
     assert t["base_too_low"].params["minimum_height"] < 0.071  # deepest (full tuck) crouch
 
 
-def test_robot_is_backlash_at_1a(cfg):
+def test_robot_is_backlash_at_its_current_limit(cfg):
     robot = cfg.scene.entities["robot"]
     assert robot.spec_fn is mc.get_backlash_spec  # groundcontact + backlash model
     (act,) = robot.articulation.actuators
-    assert type(act) is CurrentLimitedBacklashBamActuatorCfg and act.max_current == 1.0
+    assert (
+        type(act) is CurrentLimitedBacklashBamActuatorCfg and act.max_current == AMPS[cfg._rfs_task]
+    )
     # everything else as the vendor's backlash actuator
     (ref,) = mc.MICRODUCK_BACKLASH_ROBOT_CFG.articulation.actuators
     for f in dataclasses.fields(ref):
-        assert getattr(act, f.name) == getattr(ref, f.name), f.name
+        if f.name != "max_current":
+            assert getattr(act, f.name) == getattr(ref, f.name), f.name
 
 
 def test_rl_cfg():
