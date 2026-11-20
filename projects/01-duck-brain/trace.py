@@ -19,25 +19,13 @@ import argparse
 import time
 from pathlib import Path
 
-import numpy as np
 from ducks import add_duck_arg, data_dir, get_duck
-
-SECONDS = 16.0
+from ducks.schedule import SECONDS, walk_command
 
 
 def trace_path(duck: str = "open") -> Path:
     """data/<duck>/trace.parquet"""
     return data_dir(duck) / "trace.parquet"
-
-
-def walk_command(t: float, n: int = 7) -> np.ndarray:
-    """Stand 2 s, walk forward at 0.15 m/s for 10 s, then turn on the spot (n-D command)."""
-    c = np.zeros(n)
-    if 2.0 <= t < 12.0:
-        c[0] = 0.15
-    elif t >= 12.0:
-        c[2] = 0.6
-    return c
 
 
 def run(view: bool = False, themed: bool = True, duck: str = "open"):

@@ -12,7 +12,9 @@ wall clock stubbed) and asserts identical observations, actions, motor targets a
 
 Physics: 5 ms MuJoCo steps, 4 per control step (50 Hz). Every servo is a BAM M6 model of the
 XL330 (bam.mujoco.MujocoController): the firmware P loop (kp 200) sets a PWM duty, the DC motor
-equation turns it into a torque, and BAM rewrites joint friction every step.
+equation turns it into a torque, and BAM rewrites joint friction every step. `Config.max_current`
+turns on BAM's firmware current limiter (off by default, as in infer_policy.py); `sim.current`
+is each motor's current in the latest physics step.
 
 Modes are presets over independent flags (any flag set explicitly in Config wins):
 
@@ -206,6 +208,10 @@ class Config:
     bam: bool = True  # False: the XML position actuators (infer_policy --no-bam)
     vin: float = 7.4  # BAM supply voltage, and the pack voltage robotd's adapt reads
     vin_drop_gain: float = 0.1
+    # BAM's firmware current limiter, A per motor (VoltageControlledActuator.compute_control:
+    # the PWM duty is clamped so |(V - kt*dq) / R| <= max_current, then to +/-max_pwm, so
+    # past the no-load speed it can't hold). None = off, as infer_policy.py sets it.
+    max_current: float | None = None
     # mode presets (None = the mode's value)
     action_scale: float | None = None
     lowpass: tuple[float, float] | None | str = "mode"  # (head, legs) alpha, None = off
@@ -506,13 +512,14 @@ class MicroduckSim:
         self.data = d = mujoco.MjData(m)
 
         self.bam_ctrl = None
+        self.current: np.ndarray | None = None  # A per motor, latest physics step (BAM)
         if cfg.bam:
             from bam.model import load_model as bam_load
 
             bam_model = bam_load(motor_name=BAM_MOTOR, model=BAM_MODEL)  # fresh per sim
             bam_model.actuator.kp = BAM_KP_FW
             bam_model.actuator.vin = cfg.vin
-            bam_model.actuator.max_current = None
+            bam_model.actuator.max_current = cfg.max_current
             names = [m.actuator(i).name for i in range(m.nu)]
             self.bam_ctrl = _controller_class()(
                 bam_model, names, m, d, vin_drop_gain=cfg.vin_drop_gain or None,
@@ -662,6 +669,8 @@ class MicroduckSim:
                 self.bam_ctrl.q_target[:] = self.delay_hist[-1 - lag]
                 del self.delay_hist[: -(self.delay[1] + 1)]
             self.bam_ctrl.update()
+            # the DC motor's current: BAM's torque is kt * (V - kt*dq) / R (compute_torque)
+            self.current = self.data.ctrl / self.bam_ctrl.model.kt.value
         mujoco.mj_step(self.model, self.data)
         self.counter += 1
         if on_physics is not None:
@@ -760,10 +769,15 @@ class MicroduckSim:
         for _ in range(n):
             rec = self.control()
             t_phys = time.perf_counter()
+            peak = np.zeros(self.model.nu)
             for _ in range(self.decimation):
                 self._physics_step(on_physics)
+                if self.current is not None:
+                    peak = np.maximum(peak, np.abs(self.current))
             rec["us"]["physics"] = time.perf_counter() - t_phys
             rec["torque"] = self.data.ctrl.copy() if self.bam_ctrl is not None else np.nan
+            # max |motor current| over this control step's physics steps, A (not in to_frame)
+            rec["current_peak"] = peak if self.bam_ctrl is not None else np.nan
             records.append(rec)
             if rec["fallen"] and stop_on_fall:
                 break

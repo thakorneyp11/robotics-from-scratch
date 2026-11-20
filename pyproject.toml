@@ -31,7 +31,7 @@ members = ["projects/*"]
 exclude = ["projects/_template"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "projects/*/tests"]
 
 [tool.ruff]
 line-length = 100

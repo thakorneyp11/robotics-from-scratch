@@ -11,6 +11,7 @@ resolution-markers = [
 members = [
     "rfs-00-demo-kit",
     "rfs-01-duck-brain",
+    "rfs-02-duck-jump",
     "rfs-common",
 ]
 
@@ -70,6 +71,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/a9/95/a3dbbb5028f35eafb79008e7522a75244477d2838f38cbb722248dabc2a8/cycler-0.12.1.tar.gz", hash = "sha256:88bb128f02ba341da8ef447245a9e138fae777f6a23943da4540077d3601eb1c", size = 7615, upload-time = "2023-10-07T05:32:18.335Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl", hash = "sha256:85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30", size = 8321, upload-time = "2023-10-07T05:32:16.783Z" },
+]
+
+[[package]]
+name = "editables"
+version = "0.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/82/f8/02a4e9a0cb961b0feeb431ac96b231c157ecdcbbeacafe9e2fdb4b1dde39/editables-0.6.tar.gz", hash = "sha256:1163834902381c4613787951c5914800fdf155ae08848a373b8ea5006780977c", size = 16763, upload-time = "2026-04-14T10:39:04.677Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cc/0e/d095533037fc9468f947b19f2da53f869804632b508808de41e86e801797/editables-0.6-py3-none-any.whl", hash = "sha256:d70e4698078a1d033e7786d9c64e5be070d058a67c21417024d38a58ac20aa43", size = 5438, upload-time = "2026-04-14T10:39:03.663Z" },
 ]
 
 [[package]]
@@ -632,9 +642,10 @@ requires-dist = [{ name = "rfs-common", editable = "." }]
 [[package]]
 name = "rfs-01-duck-brain"
 version = "0.1.0"
-source = { virtual = "projects/01-duck-brain" }
+source = { editable = "projects/01-duck-brain" }
 dependencies = [
     { name = "better-actuator-models" },
+    { name = "editables" },
     { name = "onnx" },
     { name = "onnxruntime" },
     { name = "pandas" },
@@ -645,10 +656,26 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "better-actuator-models", git = "https://github.com/Rhoban/bam.git?rev=62bd8ce12154340be97e06f7f41a0ca8f116d967" },
+    { name = "editables", specifier = "~=0.3" },
     { name = "onnx", specifier = ">=1.23.2" },
     { name = "onnxruntime", specifier = ">=1.32.0" },
     { name = "pandas", specifier = ">=3.1.1" },
     { name = "pyarrow", specifier = ">=26.0.1" },
+    { name = "rfs-common", editable = "." },
+]
+
+[[package]]
+name = "rfs-02-duck-jump"
+version = "0.1.0"
+source = { virtual = "projects/02-duck-jump" }
+dependencies = [
+    { name = "rfs-01-duck-brain" },
+    { name = "rfs-common" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "rfs-01-duck-brain", editable = "projects/01-duck-brain" },
     { name = "rfs-common", editable = "." },
 ]
 

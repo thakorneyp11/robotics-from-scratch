@@ -6,7 +6,6 @@ Everything here is visual. Frames are re-rendered from recorded state, so overla
 touch the physics.
 """
 
-import trace
 from dataclasses import dataclass, field
 
 import common  # noqa: F401
@@ -15,6 +14,7 @@ from common import compose, render, theme
 import mujoco
 import numpy as np
 from ducks import get_duck
+from ducks.schedule import SECONDS, walk_command
 
 # The Microduck meshes are CC BY-NC-SA 4.0: every Microduck render carries this line.
 ATTRIBUTION = "Microduck © Pollen Robotics · meshes CC BY-NC-SA 4.0"
@@ -54,14 +54,14 @@ class FineRun:
 
 
 def fine_run(duck: str = "open", **kw) -> FineRun:
-    """The walk the videos replay. Open Duck: the trace walk (trace.walk_command). Microduck:
+    """The walk the videos replay. Open Duck: the trace walk (walk_command). Microduck:
     the same schedule at MICRO_VX (see _fine_run_micro for its options)."""
     if duck == "micro":
         return _fine_run_micro(**kw)
-    from duck import Config, DuckSim, load_model, to_frame
+    from ducks.open_duck import Config, DuckSim, load_model, to_frame
 
     model = load_model(themed=True)
-    sim = DuckSim(Config(command=trace.walk_command), model=model)
+    sim = DuckSim(Config(command=walk_command), model=model)
     t, qpos, qvel, ctrl, k, counter = [], [], [], [], [], []
 
     def grab(s: DuckSim) -> None:
@@ -72,19 +72,19 @@ def fine_run(duck: str = "open", **kw) -> FineRun:
         k.append(s.k - 1)
         counter.append(s.counter)
 
-    records = sim.run(trace.SECONDS, on_physics=grab)
+    records = sim.run(SECONDS, on_physics=grab)
     return FineRun(model, to_frame(records), np.array(t), np.array(qpos), np.array(qvel),
                    np.array(ctrl), np.array(k), np.array(counter))  # fmt: skip
 
 
 def micro_command(t: float) -> np.ndarray:
-    """trace.walk_command's schedule (stand 2 s, walk 10 s, turn 0.6 rad/s) at MICRO_VX."""
-    c = trace.walk_command(t, 13)
+    """walk_command's schedule (stand 2 s, walk 10 s, turn 0.6 rad/s) at MICRO_VX."""
+    c = walk_command(t, 13)
     c[0] *= MICRO_VX / 0.15
     return c
 
 
-def _fine_run_micro(mode: str = "reference", seconds: float = trace.SECONDS,
+def _fine_run_micro(mode: str = "reference", seconds: float = SECONDS,
                     ort_threads: int = 1) -> FineRun:  # fmt: skip
     """MicroduckSim (infer_policy.py in "reference" mode) with every physics step recorded.
 

@@ -7,6 +7,9 @@ requires-python = ">=3.12,<3.13"
 # (import name `bam`) is the XL330 actuator model the Microduck policies are trained against.
 dependencies = [
     "better-actuator-models",
+    # the import hook of the editable install below. Hatchling only lists it in the built
+    # wheel's metadata; uv locks from this file, so it has to be named here.
+    "editables~=0.3",
     "onnx>=1.23.2",
     "onnxruntime>=1.32.0",
     "pandas>=3.1.1",
@@ -14,8 +17,17 @@ dependencies = [
     "rfs-common",
 ]
 
-[tool.uv]
-package = false
+# Installed (editable) so later projects can reuse the duck code: `from ducks import get_duck`.
+# Only these three top-level names are exposed (dev-mode-exact maps each one; no .pth adds this
+# folder to sys.path), so 01's scripts (trace.py would shadow stdlib `trace`, demo.py, ...) stay
+# private to this folder. Paths still resolve here: fetch_vendor.VENDOR is this folder's vendor/.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["ducks", "fetch_vendor.py", "viz.py"]
+dev-mode-exact = true
 
 [tool.uv.sources]
 rfs-common = { workspace = true }
