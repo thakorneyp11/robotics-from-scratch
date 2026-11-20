@@ -1,6 +1,6 @@
 """01 · duck-brain: what happens between the duck's IMU and its motors?
 
-Writes into media/<duck>/ (only --duck open is implemented so far):
+Two parts. First the Open Duck set, into media/open/ (only --duck open renders here):
   hero.gif        the duck walking + the live stack (IMU -> obs -> policy -> targets -> motors)
   long.mp4        title, the traced walk, the control-rate race, the ablation race,
                   results, the stack map, end card
@@ -11,15 +11,20 @@ Writes into media/<duck>/ (only --duck open is implemented so far):
                   the slow, deep version: every sensor, the network layer by layer, the
                   actuators (how_it_works.py)
 
-and copies hero.gif, long.mp4 and chart.png to media/, the project contract `make demo`
-checks. (Later phases replace those root files with the Open Duck vs Microduck comparison.)
+Then compare.py: the Open Duck vs Microduck comparison, written to media/hero.gif,
+media/long.mp4 and media/chart.png, the project contract `make demo` checks.
+
+The Microduck's own media (explainer, how_it_works, skills, training films) are not
+re-rendered here: they come from their scripts (explainer.py / how_it_works.py / skills.py /
+training_video.py --duck micro), and compare.py reads their data (data/micro/*.parquet, the
+training checkpoints) and skills.mp4 as they are. Re-run those scripts when their inputs
+change (README "Files" lists which writes what).
 
 Run:  make demo P=01-duck-brain   (clones the pinned vendor repos on first run)
       uv run python demo.py [--duck open]
 """
 
 import argparse
-import shutil
 import trace
 
 import common  # noqa: F401  (headless GL + ffmpeg setup; import before mujoco)
@@ -322,6 +327,14 @@ def slow_motion(run: viz.FineRun) -> list[np.ndarray]:
 
 
 def main(duck: str = "open") -> None:
+    open_set(duck)  # returns before compare starts, so its frame lists are freed
+    import compare  # lazily: compare imports demo's neighbours, and demo runs as __main__
+
+    print("comparison ...", flush=True)
+    compare.main()
+
+
+def open_set(duck: str = "open") -> None:
     d = get_duck(duck)
     d.require("demo")
     MEDIA = d.media_dir
@@ -397,12 +410,11 @@ def main(duck: str = "open") -> None:
     )  # fmt: skip
     video.write_mp4(MEDIA / "long.mp4", cut, fps=FPS)
     print(f"long.mp4: {len(cut) / FPS:.1f} s; hero frames {len(hero)}", flush=True)
-    for name in paths.REQUIRED_MEDIA:  # hero.gif, long.mp4, chart.png -> media/ (a copy:
-        shutil.copy2(MEDIA / name, MEDIA_ROOT / name)  # GitHub won't follow symlinks)
+    finale = walk[round(10 * FPS) : round(14 * FPS)]  # the full live stack, real time
+    del cut, walk, slow, rate_race, ablation_race, hero, front, duck  # before the next renders
 
     print("rendering explainer ...", flush=True)
     lag, amp = report.knee_lag(df)
-    finale = walk[round(10 * FPS) : round(14 * FPS)]  # the full live stack, real time
     n = explainer.make(run, MEDIA / "explainer.mp4", lag * 20, amp, stack_clip=finale)
     print(f"explainer.mp4: {n / FPS:.1f} s", flush=True)
     print("rendering how it works ...", flush=True)

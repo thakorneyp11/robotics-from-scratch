@@ -95,26 +95,43 @@ def main_micro() -> None:
           f"{sorted(fell[~fell.upright_end].tilt_end.round(0).tolist())}")  # fmt: skip
 
 
+def micro_log(run: str) -> dict:
+    """The rsl_rl training log of a Microduck run: its last "Total steps" and "Time elapsed"
+    (hh:mm:ss), and the count of contact-sensor overflow warnings."""
+    import re
+
+    import training_eval as te
+    from train_progress import MICRO_TASKS
+
+    task = MICRO_TASKS[run]
+    text = (te.train_dir("micro") / f"{task['run_name']}.log").read_text()
+    elapsed = re.findall(r"Time elapsed: (\S+)", text)[-1]
+    h, m, s = (int(x) for x in elapsed.split(":"))
+    return {
+        "task": task["task_id"], "num_envs": task["num_envs"], "iterations": task["iterations"],
+        "total_steps": int(re.findall(r"Total steps: (\d+)", text)[-1]),
+        "elapsed": elapsed, "elapsed_s": 3600 * h + 60 * m + s,
+        "overflow": text.count("contact match overflow"),
+    }  # fmt: skip
+
+
 def main_micro_training(run: str = "walk") -> None:
     """The Microduck retrain (train_progress.py --duck micro, training_eval.py --duck micro)."""
     import json
-    import re
 
     import training_eval as te
     from train_progress import MICRO_TASKS, SAVE_INTERVAL
 
     task = MICRO_TASKS[run]
-    log = te.train_dir("micro") / f"{task['run_name']}.log"
     print(f"\n== training run {run!r}: {task['task_id']}, {task['num_envs']} envs, "
           f"{task['iterations']} iterations, checkpoint every {SAVE_INTERVAL}")  # fmt: skip
-    text = log.read_text()
-    elapsed = re.findall(r"Time elapsed: (\S+)", text)[-1]
-    total = int(re.findall(r"Total steps: (\d+)", text)[-1])
+    lg = micro_log(run)
+    elapsed, total = lg["elapsed"], lg["total_steps"]
     per = total / task["iterations"]
     print(f"rsl_rl log: total steps {total:,} (= {per:,.0f} per iteration = "
           f"{task['num_envs']} envs x {per / task['num_envs']:.0f} steps), "
           f"time elapsed {elapsed}")  # fmt: skip
-    overflow = text.count("contact match overflow")
+    overflow = lg["overflow"]
     print(f"log lines 'contact match overflow' (Option.contact_sensor_maxmatch): {overflow}")
     ex = [json.loads(line) for line in (te.run_dir("micro", run) / "exports.jsonl").open()]
     print(f"exports: {len(ex)} ONNX checkpoints, torch-vs-ONNX probe max |diff| "
@@ -170,6 +187,10 @@ def main_micro_training(run: str = "walk") -> None:
         if te.bench_path().exists():
             print(f"\n== {te.bench_path().name}")
             te.print_bench(pd.read_parquet(te.bench_path()))
+            log = te.bench_path().with_suffix(".log")
+            if log.exists():
+                n = log.read_text().count("contact match overflow")
+                print(f"{log.name}: 'contact match overflow' lines {n}")
 
 
 def main(duck: str = "open", run: str = "all") -> None:

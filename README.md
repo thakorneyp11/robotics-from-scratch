@@ -9,7 +9,7 @@
 | # | Project | Question | Demo |
 |---|---|---|---|
 | 00 | [demo-kit](projects/00-demo-kit) | Can 30 demos share one look and render in minutes? | [GIF](projects/00-demo-kit/media/hero.gif) |
-| 01 | [duck-brain](projects/01-duck-brain) | What happens between a walking robot's IMU and its motors, 50 times a second? | [GIF](projects/01-duck-brain/media/open/hero.gif) · [stack map](projects/01-duck-brain/media/open/stack_map.png) |
+| 01 | [duck-brain](projects/01-duck-brain) | What happens between a walking robot's IMU and its motors, 50 times a second? Traced through two ducks: Open Duck Mini v2 and Pollen's Microduck | [GIF](projects/01-duck-brain/media/hero.gif) · [chart](projects/01-duck-brain/media/chart.png) · stack maps: [Open Duck](projects/01-duck-brain/media/open/stack_map.png), [Microduck](projects/01-duck-brain/media/micro/stack_map.png) |
 
 ## Layout
 

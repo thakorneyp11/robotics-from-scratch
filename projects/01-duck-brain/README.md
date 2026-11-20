@@ -1,19 +1,86 @@
 # 01 · duck-brain
 
-![hero](media/open/hero.gif)
+![Open Duck Mini v2 and Pollen's Microduck walking towards the camera, each with its live sensor-to-motor stack](media/hero.gif)
 
-**Question:** what happens between a walking robot's IMU and its motors, 50 times a second? This project traces it through [Open Duck Mini v2](https://github.com/apirrone/Open_Duck_Mini), a 3D-printed open-source biped whose training code, trained policy and onboard runtime are all public.
+**Question:** what happens between a walking robot's IMU and its motors, 50 times a second? This project traces it through two small bipeds whose training code and trained policies are public: [Open Duck Mini v2](https://github.com/apirrone/Open_Duck_Mini), a 3D-printed open-source duck, and Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl), its commercial successor.
 
 **Build:**
-1. Clone the three Open Duck repos at pinned commits.
-2. Port the sim inference loop so it runs headless, and prove the port matches the original **bit for bit**.
-3. Log every stage of every control step to `trace.parquet`.
-4. Read the robot's onboard loop next to the sim's to map each arrow to a file and line.
-5. Run 115 simulated walks to measure what each sim-vs-robot difference does.
+1. Clone each duck's repos (and the Microduck's published policies) at pinned commits.
+2. Port each sim inference loop so it runs headless, and prove the port matches the original **bit for bit** (`check_parity.py`).
+3. Log every stage of every control step, and read each robot's onboard loop next to its sim to map every arrow to a file and line.
+4. Measure what each sim-vs-robot difference does, retrain both from scratch with their own training code, and test every checkpoint.
+5. Put the two side by side (`compare.py`).
+
+## Two ducks
+
+![comparison chart](media/chart.png)
+
+Every number in this table is printed by `compare.py` (which reads the per-duck results) or by `report.py --duck open|micro`. The walk and shove tests are the same protocol for both: stand 1 s, then walk forward at each duck's working command (Open Duck 0.15 m/s, Microduck 0.3 m/s: from a standstill the shipped Microduck policy doesn't step at 0.15). Microduck tests run in `as_trained` physics, with each policy on the robot it was trained on.
+
+| | Open Duck Mini v2 | Pollen Microduck |
+|---|---|---|
+| Hardware (sim model) | 14 joints, Feetech STS3215 serial-bus servos; 2.107 kg in the MJCF | 14 joints, Dynamixel XL330 servos; 0.737 kg in the MJCF |
+| What the policy senses | BNO055 gyro + raw accelerometer, **2 foot switches**, a **gait phase clock** | LSM6DSV16X gyro + its on-chip SFLP fusion, read as **projected gravity**; no foot switches, no clock |
+| Observation | **101**: gyro 3 · accel 3 · command 7 · q−q₀ 14 · q̇ 14 · last three actions 42 · motor targets 14 · foot contacts 2 · phase 2 | **61**: gyro 3 · projected gravity 3 · q−q₀ 14 · q̇ 14 · last action 14 · command 13 |
+| Network (from the ONNX) | 101 → 512 → 256 → 128 → 28, SiLU, tanh on the first 14 outputs; 220,060 weights + biases | 61 → 512 → 256 → 128 → 14, ELU, outputs used raw (no tanh, no clip); 197,774 weights + biases |
+| Actuator in sim | MuJoCo position actuator, kp 13.37 N·m/rad, ±3.23 N·m; target = q₀ + 0.25·action | BAM model of the XL330 (firmware P loop → PWM → DC motor), ≤ 0.963 N·m at 7.4 V; training adds 14 backlash hinges of ±1°; target = q₀ + 1.0·action |
+| Left knee behind its target (hero walk, 4–9 s) | 80 ms, amplitude ×0.82 | 80 ms, amplitude ×0.34 |
+| Training stack | `Open_Duck_Playground`: MJX (JAX) + Brax PPO | `microduck_rl`: mjlab (MuJoCo Warp) + rsl_rl PPO |
+| Training cost (RTX 4080) | 8192 envs, 1,000 iterations × 163,840 = 163,840,000 env steps in 21.4 min | walk: 2048 envs, 4,000 iterations × 49,152 = 196,608,000 env steps in 3:07:41 · VelStand: 3,000 iterations, 147,456,000 env steps in 2:53:52 |
+| What it learned first | stands by iteration 100 (reward 14.8 → 208.3), walks by 400 | walk run: stands by iteration 250 (reward −0.1 → 90.1), walks by 500 · VelStand run: gets up from all 24 lying starts by iteration 250 (0 at iteration 0) |
+| Walk test (12 s, 5 starts): net forward speed, mean \|turn\| | published `BEST_WALK_ONNX_2`: 0.110 m/s (73 % of the command), 1.8° · our retrain (1000): 0.112 m/s (74 %), 16.2° | shipped `velstand`: 0.134 m/s (45 %), 13.1° · our VelStand (2999): 0.104 (35 %), 34.6° · shipped `alpha_walking`: 0.134 (45 %), 20.8° · our walk (3999): 0.086 (29 %), 77.9° |
+| Shove test (40 shoves, 0.3–1.0 m/s): falls past 70° tilt | published 16/40 · our retrain 21/40 | shipped `velstand` 15/40 · our VelStand 15/40 · `alpha_walking` 15/40 · our walk 20/40 |
+| ... and up again by 12 s | n/a: only the soles collide, so a fallen duck can't get up in this sim | `velstand` 15 of 15 · our VelStand 14 of 15 · `alpha_walking` 0 of 15 · our walk 0 of 20 |
+| Get-up test (24 lying starts) | n/a | `velstand` 23/24 · our VelStand 23/24 · `alpha_walking` 0/24 · our walk 0/24 (on the VelStand robot) |
+| Published skills | 1 policy (walk) | 10 policies: walk + stand, the earlier walk/stand pair, sit-stand, ground pick, two kicks, roulade, roller skates and crouch (see [Skills](#skills)) |
+| Known sim-vs-robot mismatch | `mujoco_infer.py` adds +1.3 m/s² to the accelerometer's x axis, training and robot add nothing: without it the sim walks 15 % faster (0.1101 vs 0.0959 m/s) | the robot's runtime scales actions by 0.9 and low-passes the targets (head 0.5, legs 0.7), training and `infer_policy.py` don't: −9 % at 0.3 m/s (scale alone −14 %, low-pass alone +13 %) |
+
+What the comparison shows:
+- **Both stand before they walk.** Open Duck stands by iteration 100 and steps by 400; the Microduck walk run stands by 250 and steps by 500. In both, the reward has already jumped (14.8 → 208.3, −0.1 → 90.1) before a single step is taken.
+- **They fall about as often; what differs is what happens next.** Under the same shoves, every policy falls in 15–21 of 40. The two VelStand policies are back up after 14 and 15 of their 15 falls. The walk-only policies never get up, and Open Duck can't in this sim at all.
+- **Open Duck tracks its command closer.** Its walks reach 73–74 % of 0.15 m/s. The Microduck reaches 29–45 % of 0.3 m/s, and all four of its policies turn more (a mean of 13.1–77.9° by 12 s, against 1.8° for Open Duck's published one).
+- **The Microduck costs far more wall-clock per step.** Open Duck's 164 M steps took 21.4 min with 8192 envs; the Microduck walk's 197 M took 3:07:41 with 2048: 127,413 against 17,459 env steps per second (VelStand: 14,135).
+
+`media/long.mp4` (2 min 8 s, 1280×720, 25 fps; not committed, `make demo` writes it): the two ducks walking with their live stacks; what each senses; the two observation layouts; the two networks; the two actuator models with each knee's target and angle; the walk test and a 1.0 m/s shove side by side (Open Duck freezes at the fall, the Microduck gets back up); training progress on a shared env-steps axis and a shared wall-clock axis; what each learned first, as renders of those checkpoints; a few seconds of four Microduck skills from `skills.mp4`; the mismatch each project has; and the chart. Every Microduck frame carries the meshes' attribution.
+
+```bash
+uv run python compare.py               # media/hero.gif, media/long.mp4, media/chart.png + the table's numbers
+uv run python compare.py --no-media    # the numbers only
+uv run python compare.py --only walk   # one long.mp4 section -> media/compare_walk.mp4, to check it
+```
+
+## Choosing the duck
+
+Every script takes `--duck open|micro` (default `open`):
+
+- `open`: Open Duck Mini v2, the [Open Duck](#open-duck-mini-v2) sections below.
+- `micro`: Pollen Robotics' Microduck, the [Microduck](#pollen-microduck) sections. `ducks/microduck.py` is a headless port of its CPU rehearsal script, `scripts/infer_policy.py`, with the same BAM actuator model of the XL330 servos. `check_parity.py`, `trace.py`, `experiments.py`, `report.py`, `stack_map.py`, `explainer.py`, `how_it_works.py`, `training_eval.py`, `training_video.py` and `skills.py` (Microduck only) all work for it; `train_progress.py` trains it in `microduck_rl`'s own venv.
+
+Each duck reads and writes its own folders, named by its `--duck` value:
+
+| Path | Contents |
+|---|---|
+| `data/open/`, `data/micro/` | parquet files and training checkpoints (gitignored) |
+| `media/open/`, `media/micro/` | that duck's renders (`.gif`/`.png` committed, `.mp4` ignored) |
+| `media/hero.gif`, `media/long.mp4`, `media/chart.png` | the project contract `make demo` checks: the two-duck comparison (`compare.py`) |
+
+```bash
+uv run python report.py --duck open
+uv run python report.py --duck micro
+uv run python fetch_vendor.py --duck micro    # the two Pollen repos + the published policies
+```
+
+`demo.py` renders the Open Duck set and then runs `compare.py`. The Microduck's own videos come from their scripts (`explainer.py`, `how_it_works.py`, `skills.py`, `training_video.py`, each with `--duck micro`), and `compare.py` reuses their data and `skills.mp4` as they are, so re-run those when their inputs change.
+
+## Open Duck Mini v2
+
+![Open Duck walking towards the camera with its live stack](media/open/hero.gif)
+
+The Open Duck's training code, trained policy and onboard runtime are all public. Its stack, sim and robot side by side:
 
 ![stack map](media/open/stack_map.png)
 
-## Result
+### Result
 
 The published policy (`BEST_WALK_ONNX_2.onnx`) walks in MuJoCo straight from the checkpoint. Its 101-number observation matches the layout read from the code:
 
@@ -69,11 +136,11 @@ Every number in `how_it_works.mp4` is read from the run, the compiled model, the
 
 All 115 runs stayed upright: the base never dropped below 0.152 m (0.154 m standing), and the up-vector test never fired. The seeds add ±0.05 m/s of base velocity at reset, which moves speed by at most 0.0013 m/s. The vendor's own `MjInfer` walks at 0.0962 m/s under MuJoCo 4.0.1 and 0.0981 m/s under MuJoCo 3.3.4, so effects within about 2 % (phase order, speed clip) are within the version spread.
 
-## Watching it learn
+### Watching it learn
 
 ![training](media/open/training.gif)
 
-I retrained the policy from scratch with the vendor's own training code, unchanged: `joystick.Joystick` with the imitation reward, `randomize.domain_randomize`, and Brax PPO with the vendor runner's hyperparameters. The only change is the schedule: 1,000 PPO iterations of 163,840 simulated control steps each (164 M in total), with a checkpoint every 100. It took **21.6 minutes on the RTX 4080**. Every exported checkpoint matches its JAX policy to within 0.0024 on fixed probe inputs.
+I retrained the policy from scratch with the vendor's own training code, unchanged: `joystick.Joystick` with the imitation reward, `randomize.domain_randomize`, and Brax PPO with the vendor runner's hyperparameters. The only change is the schedule: 1,000 PPO iterations of 163,840 simulated control steps each (164 M in total), with a checkpoint every 100. It took **21.4 minutes on the RTX 4080** (`metrics.jsonl`, at the last evaluation). Every exported checkpoint matches its JAX policy to within 0.0024 on fixed probe inputs.
 
 Each checkpoint then gets two tests in `DuckSim`, with the observation built as in training (accelerometer +0):
 - **Walk test:** 0.15 m/s forward, 12 s, 5 starts.
@@ -109,7 +176,7 @@ uv run python training_video.py                                   # media/open/t
 
 ![training chart](media/open/training_chart.png)
 
-## Sim vs real: the diff table
+### Sim vs real: the diff table
 
 Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Real means `Open_Duck_Mini_Runtime/` at `376de65`, where `scripts/v2_rl_walk_mujoco.py` (class `RLWalk`) is the loop that runs on the duck's Raspberry Pi. The Microduck column is from `pollen-robotics/microduck_rl` at `0daab16`, `tasks/microduck_velocity_env_cfg.py`, which is Pollen Robotics' commercial successor; "not checked" means I didn't verify it there.
 
@@ -127,7 +194,7 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 | Servo control | `<position>` actuator, kp 13.37, torque ≤ 3.23 N·m, damping 0.56, armature 0.027 (`xmls/open_duck_mini_v2.xml:49`) | Feetech STS3215's own PD: register kp 30 (head 8), kd 0 (`v2_rl_walk_mujoco.py:179`) | Different units: sim kp is N·m/rad, the servo's is a register value. The MuJoCo knee lags its target by **80 ms** (4 control steps). | BAM actuator model; joint friction and armature randomised ±10 %; kp randomisation present but switched off |
 | Randomisation | Training: gyro ±0.1, accel ±0.05, joint pos/vel noise, pushes, 0–2 step action delay. Its 0–2 step IMU delay is applied to gravity, which **is not in the actor's observation** (`joystick.py:522`) | n/a | The IMU delay never reaches the policy as written. | CoM ±3 mm (curriculum to ±8 mm), mass/inertia ±5 %, foot friction 0.7–1.3, pushes ±0.3 m/s, encoder bias, IMU tilt; backlash model variants (`config_mjcf_walk_backlash.json`); PPO via rsl_rl on mjlab 1.3.0 |
 
-## Surprise
+### Surprise
 
 - **The official sim script doesn't match the training code.** `mujoco_infer.py` adds 1.3 m/s² to the accelerometer's x axis. The training env tries the same with JAX's `.at[0].set(...)` but never assigns the result, so as written it adds nothing, and the robot code adds nothing either.
   - `joystick.py` last changed on 2025-03-24, nine days before `BEST_WALK_ONNX_2.onnx` was uploaded (2025-04-02). The checkpoint was most likely trained with this code, but the repo doesn't record that.
@@ -139,38 +206,22 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
   That gives playground 0.0.5, MuJoCo 3.3.4 and jax 0.7.0. The script then ran unmodified in a window under WSLg: 1,393 control steps of 101-D observations, standing upright.
 - **MuJoCo 3.3.4 and 4.0.1 differ from the first 20 ms.** The difference shows before the policy acts: the accelerometer z reads 12.8 vs 8.8 m/s² at step 0. Both settle into the same stance (difference 6e-5 after 28 s) and walk within 2 % of each other.
 
-## Expert check
+### Expert check
 
 1. **Why offsets around a default pose, not absolute angles?** Action 0 means "stand in `home`", so a fresh network starts upright and only has to learn corrections. In the trace, |action| ≤ 0.955, so every target stays within 0.24 rad of a known-safe pose. The servos still need absolute targets, which `q₀ + 0.25·a` provides.
 2. **Why feed the last three actions back in?** The joints lag their commands: the knee follows its target 80 ms late, at 0.83 of the amplitude. The policy can't tell what is still in flight unless it sees what it sent. Zeroing that history cut speed by 85 %, and the left foot never left the ground for 80 ms or more: the duck shuffled instead of stepping.
 3. **What is phase `[cos, sin]` for, and why not a raw counter?** It is the gait's metronome: the policy steps in time with it. In 21 of the 22 configurations where the duck steps, measured stride frequency is within 5 % of the clock's (1.538 vs 1.543 Hz at 41.7 Hz). The exception is 31 Hz with the per-step clock: the clock says 1.16 Hz and the stride falls apart to 0.52 Hz. On a circle, step 26 sits next to step 0. A raw counter would jump from 26 to 0, and a lone sine takes each value twice per cycle.
 4. **What breaks first at 40 Hz?** Not balance: none of the 85 control-rate runs fell between 31 and 62 Hz. MuJoCo at 2 ms can't do exactly 40 Hz, so I used 41.7 and 38.5 Hz. What breaks is the gait clock. Both loops advance the phase once per control step, so at 41.7 Hz the clock runs 17 % slow, stride drops from 1.84 to 1.54 Hz, steps shorten from 5.2 to 3.7 cm, and speed falls 41 %. Advancing it by `50/41.7` per step brings speed back to within 4 %. At 31 Hz the per-step clock breaks the gait outright (−80 %), while the corrected clock still walks at 0.093 m/s.
 
-**Timing on this PC** (wall-clock, not robot timing): one control step takes 45–47 µs (median, two runs) from sense to ctrl, against a 20 ms budget. The ONNX forward pass is 21–23 µs, and 10 physics steps 110–112 µs.
+**Timing on this PC** (wall-clock, not robot timing): one control step takes 44–47 µs (median, three runs) from sense to ctrl, against a 20 ms budget. The ONNX forward pass is 21–23 µs, and 10 physics steps 110–125 µs.
 
-## Choosing the duck
+## Pollen Microduck
 
-Every script takes `--duck open|micro` (default `open`):
+Pollen Robotics' commercial successor to Open Duck. Its training code (`microduck_rl`, on mjlab), its published policies and its robot runtime (`robotd`) are public.
 
-- `open`: Open Duck Mini v2, everything above.
-- `micro`: Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl). `ducks/microduck.py` is a headless port of its CPU rehearsal script, `scripts/infer_policy.py`, with the same BAM actuator model of the XL330 servos. `check_parity.py`, `trace.py`, `experiments.py`, `report.py`, `stack_map.py` and `skills.py` (Microduck only) work for it. `train_progress.py` trains it in `microduck_rl`'s own venv. The evaluation and render scripts still exit with `not implemented yet (phase N)`.
+### What the trace shows
 
-Each duck reads and writes its own folders, named by its `--duck` value:
-
-| Path | Contents |
-|---|---|
-| `data/open/`, `data/micro/` | parquet files and training checkpoints (gitignored) |
-| `media/open/`, `media/micro/` | that duck's renders (`.gif`/`.png` committed, `.mp4` ignored) |
-| `media/hero.gif`, `media/long.mp4`, `media/chart.png` | the project contract `make demo` checks; for now, copies of the Open Duck files |
-
-```bash
-uv run python report.py --duck open
-uv run python fetch_vendor.py --duck micro    # the two Pollen repos + the published policies
-```
-
-## Microduck: what the trace shows
-
-First numbers only; the side-by-side comparison with Open Duck comes later. All from `report.py --duck micro`. The walk policy is `velstand.onnx`, the "walk" entry of Pollen's published policy set.
+All from `report.py --duck micro`; the side-by-side with Open Duck is [Two ducks](#two-ducks). The walk policy is `velstand.onnx`, the "walk" entry of Pollen's published policy set.
 
 - **The port matches Pollen's script bit for bit.** `check_parity.py --duck micro` runs the real `infer_policy.py`, with the viewer, terminal and wall clock stubbed out. In eleven cases (0.15 and 0.3 m/s, zero command, a sit-stand flip, a ground pick, a mid-run joystick change, the raw-accelerometer and no-BAM paths, a left kick in the ball scene, a 2 s roulade, and the roller with its crouch) observations, actions, motor targets, joint state and BAM torques are identical to the last bit. The script's own 100-step BAM check also passes on MuJoCo 4.0.1.
 - **From a standstill, it doesn't walk at 0.15 m/s.** In the 16 s trace (the Open Duck schedule) it moves 4 mm forward and turns at 0.003 rad/s against 0.6 commanded. No five-seed config walks at 0.15 m/s except one with a broken sensor input (see the raw-accelerometer result below). Already moving, it keeps going: after 3 s at 0.3 m/s it holds 0.0502 m/s at 0.15 (E8). The training command sampler has no deadband: it draws uniformly in ±0.4 m/s.
@@ -194,7 +245,15 @@ Two things to know when reading these numbers:
 
 The stack map, drawn from the pinned sources: `media/micro/stack_map.png`.
 
-## Microduck skills
+### Explainers
+
+![Microduck sensor map](media/micro/sensor_map.png)
+
+The Microduck has its own pair of explainer videos, built on the same plumbing as Open Duck's (`explainer.py --duck micro`, `how_it_works.py --duck micro`; the content is in `micro_story.py`). Both replay the 0.3 m/s walk in `reference` mode:
+- `media/micro/explainer.mp4` (70.5 s): one stage per chapter, from the IMU's projected gravity to the BAM servo model.
+- `media/micro/how_it_works.mp4` (286.7 s): the slow version. Anatomy (the poster above), the IMU, joint encoders, the feet (simulated contact, which the policy never sees), the 13-number command, the 61-number observation, the policy layer by layer, the BAM actuators and the backlash the training adds (`as_trained`, on velstand's 70-geom training robot), then the live stack. Before drawing, `micro_story.py` asserts that its numpy forward pass equals onnxruntime on every traced observation, that every observation slice equals its source, and that BAM's torque law and friction budget, recomputed in numpy, equal what BAM wrote.
+
+### Skills
 
 ![Microduck skills](media/micro/skills.gif)
 
@@ -228,9 +287,9 @@ uv run python skills.py --duck micro              # ~5 min: metrics, video, GIF
 uv run python skills.py --duck micro --no-media   # metrics only, ~30 s
 ```
 
-`demo.py` doesn't run it: the render adds about 5 minutes to a 7-minute demo.
+`demo.py` doesn't re-render it; `compare.py` cuts four short clips from `skills.mp4` for the comparison film, so re-run `skills.py` if its inputs change.
 
-## Microduck: watching it learn (walk)
+### Watching it learn (walk)
 
 ![Microduck training](media/micro/training_walk.gif)
 
@@ -238,7 +297,7 @@ I retrained the Microduck's walk from scratch with Pollen's own training code (`
 
 Each checkpoint, plus the two shipped walking policies (`velstand.onnx`, `alpha_walking.onnx`), then gets the Open Duck tests in `MicroduckSim`, in two physics modes:
 - **reference**: `infer_policy.py`'s loop (the shipped groundcontact robot with its 11 collision geoms, no backlash, Euler).
-- **as_trained**: the walk task's robot: ±1° backlash, implicitfast, a 3–6 physics-step command delay, and the 5 collision geoms mjlab gives this robot (the soles, the trunk's power support and both legs). Not matched: the rough floor, domain randomization and observation noise. The shipped policies run on this robot too, although velstand was trained on a different one.
+- **as_trained**: the walk task's robot: ±1° backlash, implicitfast, a 3–6 physics-step command delay, and the 5 collision geoms mjlab gives this robot (the soles, the trunk's power support and both legs). Not matched: the rough floor, domain randomization and observation noise. The shipped policies run on this robot too, although velstand was trained on a different one: this table compares everything on one robot. ([Two ducks](#two-ducks) instead takes each shipped policy from the run whose robot it was trained on.)
 - **Walk test:** stand 1 s, then forward at 0.3 m/s (the speed the shipped velstand walks at) and at 0.15 m/s (Open Duck's speed), 12 s, 5 starts.
 - **Shove test:** 0.3–1.2 m/s added to the base velocity at 4 s and 8 s, from 8 directions, walking at 0.15 and at 0.3 m/s.
 
@@ -275,7 +334,7 @@ How this retrain differs from the Open Duck one:
 | Simulator / algorithm | MJX (JAX) / Brax PPO | mjlab (MuJoCo Warp) / rsl_rl PPO |
 | Envs × steps per iteration | 163,840 control steps | 2048 × 24 = 49,152 |
 | Iterations / total steps | 1,000 / 164 M | 4,000 / 197 M |
-| Wall time (RTX 4080) | 21.6 min | 3 h 07 min 41 s |
+| Wall time (RTX 4080) | 21.4 min | 3 h 07 min 41 s |
 | Checkpoints | every 100 | every 250, from 0 |
 | Training shoves | 0.1–1.0 m/s every 5–10 s | ±0.3 m/s in x and y every 3–6 s |
 | Robot extras | — | backlash, rough-terrain curriculum, domain randomization |
@@ -292,7 +351,7 @@ uv run python report.py --duck micro                       # every number above
 
 ![Microduck training chart](media/micro/training_walk_chart.png)
 
-## Microduck: walk + recover (VelStand)
+### Walk + recover (VelStand)
 
 ![Microduck VelStand training: every checkpoint getting up from its back](media/micro/training_velstand.gif)
 
@@ -345,6 +404,21 @@ uv run python report.py --duck micro                         # every number abov
 
 ![Microduck VelStand training chart](media/micro/training_velstand_chart.png)
 
+## Caveats
+
+- **Our sim is not either training env.** Both ducks are tested on a flat floor with no domain randomization and no observation noise, and Open Duck without its training's action delay. The Microduck's `as_trained` mode matches its training robot (backlash, collision geoms, integrator, command delay) but not the rough terrain, the randomized masses, frictions and voltages, or the IMU delay.
+- **2048 envs, not 4096.** Both Microduck retrains ran half the parallel envs of Pollen's setup, because 4096 doesn't fit in the RTX 4080's 16 GB. Open Duck ran the vendor's 8192.
+- **VelStand is distilled towards Pollen's walk.** Its upright frames are behaviour-cloned towards Pollen's walk checkpoint (`alpha_walking`'s), and its fallen frames towards Pollen's stand expert. Our walk run only supplies its starting weights (see [Walk + recover](#walk--recover-velstand)).
+- **Contact-sensor overflow.** The VelStand training log has 1,023 `contact match overflow` warnings, and Pollen's bench log 13,476; the walk run had none. They are truncated contact-*sensor* matches (reward and critic inputs), not dropped physics contacts.
+- **Different fall tests in the per-duck sections.** The comparison uses one test for every policy (tilt past 70°). The Open Duck and Microduck walk sections count a fall when the trunk passes horizontal, and the VelStand section uses 70°, as `compare.py`'s docstring explains.
+
+## Licence and attribution
+
+- **Microduck meshes:** © Pollen Robotics, CC BY-NC-SA 4.0. Every rendered Microduck frame in this project (`media/hero.gif`, `media/long.mp4`, everything in `media/micro/`) carries that attribution, and those media are for non-commercial use only.
+- **Microduck policies and code:** Apache-2.0 (`pollen-robotics/microduck-policies`, `microduck_rl`).
+- **VelStand teachers:** the walk anchor and stand expert come from Hugging Face `pollen-robotics/microduck-training` @ `64d28ce`. They were used locally for training only; nothing from that repo is redistributed here.
+- **Open Duck Mini v2:** its repos' own licences apply to the cloned code, meshes and policy in `vendor/` (gitignored, fetched by `fetch_vendor.py`).
+
 ## Files
 
 | File | What it does |
@@ -355,7 +429,7 @@ uv run python report.py --duck micro                         # every number abov
 | `ducks/microduck.py` | `MicroduckSim`, a headless port of microduck_rl's `infer_policy.py`. It uses the BAM actuators and the skill state machine (sit-stand, ground pick, kicks, roulade), and has three modes: `reference` (the script), `as_trained` and `as_deployed`. |
 | `check_parity.py` | Gate: the port equals the vendor loop bit for bit (Open: `MjInfer.run()`; Microduck: `infer_policy.py`), and the themed scene has identical physics. `demo.py` runs it first. |
 | `trace.py` | One 16 s walk → `data/<duck>/trace.parquet` (Open: 800 rows × 236 columns; Microduck: 800 × 217). `--view` opens a live viewer paced to real time (needs a display, e.g. `DISPLAY=:0` on WSLg); same trajectory, but `us_physics` then includes the sleeps. |
-| `experiments.py` | The sweep → `data/<duck>/experiments.parquet` (Open: 115 runs; Microduck: 145 runs at 0.15 and 0.3 m/s, plus the 96-run shove test → `shove.parquet`) |
+| `experiments.py` | The sweep → `data/<duck>/experiments.parquet` (Open: 115 runs; Microduck: 145 runs at 0.15 and 0.3 m/s, plus the 96-run shove test → `shove.parquet`). `--duck micro --only <config>` reruns just those configs and splices them in, after checking that the reference rows rerun bit for bit |
 | `vendor_walk.py` | Drives the vendor's own `MjInfer` headless. Run it in either environment to compare MuJoCo versions. |
 | `stack_map.py` | `media/<duck>/stack_map.png`, drawn from the duck's `stack_map` rows |
 | `skills.py` | Microduck only: every published policy in its own scene (default, ball, rollers) → `media/micro/skills.mp4`, `media/micro/skills.gif`, `data/micro/skills.parquet`, with the metrics printed. `--only roulade --out x.mp4 --stills dir` renders a single chapter. |
@@ -363,12 +437,14 @@ uv run python report.py --duck micro                         # every number abov
 | `training_eval.py` / `training_video.py` | Walk + shove tests per checkpoint; `training.mp4`, `training.gif`, `training_chart.png`. `--duck micro --run walk`: the same in two physics modes and at two speeds → `data/micro/training_{eval,push}_walk.parquet`, `media/micro/training_walk.{mp4,gif}`, `training_walk_chart.png` (frames are streamed to the encoder, never held as a whole film) |
 | `report.py` | Prints every number quoted in this README from the parquet files |
 | `viz.py` | The traced walk replayed at every 2 ms physics step, plus duck renders with overlays (IMU arrow, joint dots, contacts, target ghost, x-ray) and a 3D-to-pixel projection for callouts. Visual only: frames are re-rendered from recorded state. |
-| `explainer.py` | `media/open/explainer.mp4`, the step-by-step chapters |
-| `how_it_works.py` | `media/open/how_it_works.mp4` and `media/open/sensor_map.png`: the slow walkthrough, from sensors to policy layers to actuators. It includes a numpy re-implementation of the policy, checked against onnxruntime. `uv run python how_it_works.py policy` renders a single chapter to check it. |
-| `demo.py` | All of the above, then `hero.gif` (duck walking toward the camera), `long.mp4`, `explainer.mp4`, `how_it_works.mp4` and `chart.png` into `media/open/`, and copies `hero.gif`, `long.mp4` and `chart.png` to `media/` |
+| `explainer.py` | `media/<duck>/explainer.mp4`, the step-by-step chapters |
+| `how_it_works.py` | `media/<duck>/how_it_works.mp4` and `media/<duck>/sensor_map.png`: the slow walkthrough, from sensors to policy layers to actuators. It includes a numpy re-implementation of the policy, checked against onnxruntime. `uv run python how_it_works.py policy` renders a single chapter to check it. |
+| `micro_story.py` | The Microduck's chapters for `explainer.py` / `how_it_works.py` `--duck micro` |
+| `compare.py` | The two-duck comparison: `media/hero.gif`, `media/long.mp4` (streamed, never held in memory), `media/chart.png`, and every number of [Two ducks](#two-ducks). Reads the per-duck parquets, checkpoints and `media/micro/skills.mp4`, and stops with a list of what is missing |
+| `demo.py` | The Open Duck set (parity gate, trace, experiments, then `hero.gif`, `long.mp4`, `explainer.mp4`, `how_it_works.mp4` and `chart.png` into `media/open/`), then `compare.py` for the root `media/` files |
 
 ```bash
-make demo P=01-duck-brain        # ~7 min; first run also clones the vendor repos (~260 MB)
+make demo P=01-duck-brain        # ~8.5 min (Open Duck set ~6 min, then compare.py); first run also clones the vendor repos (~260 MB)
 
 # the guide's Step 2, literally (own env, resolved as of the repo's last commit):
 cd projects/01-duck-brain/vendor/Open_Duck_Playground
