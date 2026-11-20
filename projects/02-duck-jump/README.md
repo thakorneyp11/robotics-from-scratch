@@ -2,19 +2,40 @@
 
 ![hero](media/hero.gif)
 
-**Question:** how high and how far can a 0.74 kg robot duck jump? Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl) learns three jumps: a vertical high jump, a jump that lands on one foot, and a jump across a gap.
+**Question:** how high and how far can a 0.74 kg robot duck jump? Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl) learns three jumps: a vertical high jump, a jump that lands on one foot, and a jump across a gap it has to see first.
 
-**Build:** TODO. The duck, its BAM servo model and the vendor clones come from [01 · duck-brain](../01-duck-brain), installed as the `rfs-01-duck-brain` workspace package (`from ducks import get_duck`), not copied.
+**Build:**
+- **Step 0, the physical limit** (below): CMA-ES over scripted open-loop jumps in 01's verified CPU sim (BAM XL330 servos), at the real robot's 1.0 A servo current limit and at mjlab's 1.75 A.
+- **Three RL tasks** in mjlab (MuJoCo Warp) + rsl_rl PPO, our package `rfs_duck_tasks/`, each trained at 1.0 A and at 1.75 A, warm-started from 01's VelStand policy: `Rfs-JumpHigh` (COM-height frontier, flight required, land upright, the frontier clawed back on a fall), `Rfs-JumpOneFoot` (land on the commanded foot and hold it), `Rfs-JumpGap` (gap width and distance in the command; refusing an infeasible gap is allowed). Each is a Roulade-style episodic skill: a 61-D observation, a constant command, the ±1° backlash robot, domain randomisation.
+- **Perception and planning on the CPU** (`gap_perception.py`, `gap_trial.py`): the head's 8×8 ToF sensor (the vendor's `tof.py` model, dropouts, mounting error) → an edge map in the odometry frame (IMU + leg odometry, no ground-truth pose) → a planner that walks up, looks down, stops, and jumps only if a feasibility table measured on the gap policy says it can.
+- **Transfer check** (`replay.py`): every exported checkpoint replayed in 01's CPU BAM sim at the same current limit, triggered the way 01's scheduler triggers Roulade, and measured the same way as the GPU eval.
+- The duck, its BAM servo model and the vendor clones come from [01 · duck-brain](../01-duck-brain), installed as the `rfs-01-duck-brain` workspace package (`from ducks import get_duck`), not copied.
 
-**Result:** TODO, with a number you measured. See `media/chart.png`.
+**Result:** high jump at 1.0 A: TBD (pending final run). At 1.75 A: TBD (pending final run). One foot: TBD (pending final run). Widest gap cleared: TBD (pending final run). Open-loop ceiling for comparison: 0.8 cm COM rise at 1.0 A, 2.1 cm at 1.75 A (Step 0). See `media/chart.png`.
 
-**Surprise:** TODO, the thing that didn't go as expected.
+![chart](media/chart.png)
 
-**Expert check:** TODO, the core idea in two sentences.
+**Surprise:** the first reward was hackable, and the standard height metric hid it. With reward v1 (a trunk-height frontier, no clawback), iteration 200 jumps and lands: 63/64 GPU episodes survive, COM +3.15 cm above standing (median), 100 ms of flight. By iteration 1999 the median "jump" is +4.28 cm and 0/64 survive: it learned to dive. Most of either number is leg extension, not flight: measured above the take-off height (GPU eval, 50 Hz samples, which read high because the reference sample can be up to 20 ms before lift-off), iteration 200's surviving jumpers rise 0.49 cm (median), iteration 1999's jumpers 1.87 cm. The chart's RL bars therefore use the CPU replay's 200 Hz take-off rise, the definition step 0 uses. Reward v2 pays only for COM height a fall cannot keep. Its numbers: TBD (pending final run).
+
+**Transfer to the CPU sim:** GPU eval vs CPU replay at the best checkpoint of each final run: TBD (pending final run). (Reward v1's iteration 200 survives 63/64 on the GPU but 0/3 CPU replays.)
+
+**Expert check:** at a 1.0 A current limit the XL330s leave a 0.74 kg duck 0.8 cm of COM rise in the best open-loop jump found (2.1 cm at 1.75 A); a policy can only shape the push and the landing within what the current allows. Measure jump height above the take-off COM, not above standing, or leg extension and diving look like progress.
 
 ```bash
 make demo P=02-duck-jump
 ```
+
+`demo.py` only renders (CPU); it needs the training exports and the measurements first:
+
+```bash
+uv run --no-sync python results.py --gpu   # missing GPU evals (eval_jumps / eval_gap, 64 envs),
+                                           # CPU replays, ceilings, gap table, gap_trial v0 vs v1
+                                           # -> data/results.parquet, data/results.json
+uv run --no-sync python report.py --rl     # every RL number in this README
+make demo P=02-duck-jump                   # media/hero.gif, long.mp4, chart.png
+```
+
+`make demo` also writes `media/progress_<run>.mp4` (each run's checkpoints side by side, then its best take-off and landing in true slow motion). Every frame is a CPU BAM sim replay with a fixed camera; the gap chapter draws the ToF rays from `gap_perception`'s ray origins and directions, the true edges (white), the estimated edge brackets (orange), the planned arc (orange dots: a ballistic arc from the decision's w and d with the best measured take-off rise, a drawing of the plan, not a simulation) and the COM path, and includes a jump into the pit with the planner overridden.
 
 ## Step 0: what the hardware can do
 

@@ -1,14 +1,24 @@
-"""Print every number ceiling.py measured (reads data/ceiling.parquet; nothing is recomputed).
+"""Print every number the README quotes. Nothing is recomputed.
 
-Run:  uv run --no-sync python report.py
+Part 1, step 0: every number ceiling.py measured (data/ceiling.parquet).
+Part 2, RL: every number results.py collected (data/results.json): per run and checkpoint the
+GPU eval (eval_jumps.py / eval_gap.py) and the CPU replay (replay.py), the best checkpoints,
+the gap feasibility table and gap_trial v0 vs v1. Slots whose final run has not landed print
+"TBD (pending final run)"; stand-in numbers are printed only in the per-run tables, marked.
+
+Run:  uv run --no-sync python report.py [--step0 | --rl]
 """
 
+import argparse
+import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 OUT = Path(__file__).resolve().parent / "data" / "ceiling.parquet"
+RESULTS = Path(__file__).resolve().parent / "data" / "results.json"
+TBD = "TBD (pending final run)"
 KEYS = ["1.00A", "1.75A", "none"]
 OBJ = ("height", "height_upright", "rise", "rise_upright", "distance", "distance_upright")
 METRIC = {"height": "apex_gain", "rise": "com_rise", "distance": "dist_trunk"}
@@ -41,7 +51,7 @@ HEAD = (f"{'objective':17s} {'limit':6s} {'apex':>6s} {'rise':>6s} {'sole':>6s} 
         f"{'A':>5s} {'Nm':>6s} {'rad/s':>5s}  {'deg':>5s} {'deg':>5s}")  # fmt: skip
 
 
-def main() -> None:
+def step0() -> None:
     df = pd.read_parquet(OUT)
     cand = df[df.kind == "candidate"]
     best = df[df.kind == "best"]
@@ -191,6 +201,120 @@ def main() -> None:
     )
     by = cand.groupby(["objective", "limit_key"]).size().unstack()
     print("  rollouts per condition:\n" + by.to_string())
+
+
+# --- part 2: RL (results.py) ----------------------------------------------------------------
+def _v(x, fmt="{:.2f}") -> str:
+    return "-" if x is None or (isinstance(x, float) and not np.isfinite(x)) else fmt.format(x)
+
+
+def _rows(res, **kw):
+    return [r for r in res["rows"] if all(r.get(k) == v for k, v in kw.items())]
+
+
+def _jump_line(r: dict) -> str:
+    cur = r.get("current_peak_A")
+    surv = f"{round(r['survived'] * r['n'])}/{r['n']}" if np.isfinite(r["survived"]) else "-"
+    return (f"survived {surv}  jumped {_v(r['jumped'], '{:4.0%}')}"
+            f"  COM rise (eval, above standing) med {_v(r['com_rise_med_cm'])} max "
+            f"{_v(r['com_rise_max_cm'])}  take-off rise: jumpers med {_v(r['rise_to_med_cm'])}, "
+            f"surviving jumpers med {_v(r['rise_to_surv_med_cm'])} max "
+            f"{_v(r['rise_to_surv_max_cm'])} cm  flight med {_v(r['flight_med_ms'], '{:.0f}')} max "
+            f"{_v(r['flight_max_ms'], '{:.0f}')} ms  foot clear max {_v(r['foot_clear_max_cm'])} cm"
+            f"  jumpers end tilt med {_v(r['jumpers_end_tilt_med_deg'], '{:.0f}')} deg"
+            f"  one foot: survivors med {_v(r['onefoot_surv_med_s'])} s, max "
+            f"{_v(r['onefoot_max_s'])} s  peak current {_v(cur)} A"
+            + (f"  take-off rise at 200 Hz: jumpers med {_v(r.get('rise200_med_cm'))}, surviving "
+               f"jumpers med {_v(r.get('rise200_surv_med_cm'))} max "
+               f"{_v(r.get('rise200_surv_max_cm'))} cm"
+               if "rise200_med_cm" in r else ""))  # fmt: skip
+
+
+def rl() -> None:
+    if not RESULTS.exists():
+        print("\n(no data/results.json: run results.py)")
+        return
+    res = json.loads(RESULTS.read_text())
+    print("\n== RL runs (results.py; role: final / stand_in / history) ==")
+    for run in res["runs"]:
+        print(f"\n[{run['task']} @ {run['amps']:.2f} A] {run['name']}  role {run['role']}"
+              f"{'  (' + run['note'] + ')' if run['note'] else ''}  task {run['task_id']}  "
+              f"checkpoints {run['iters']}  best {run['best_iter']}")  # fmt: skip
+        for src, sim, name in (("gpu", "", "GPU eval  "), ("cpu", "reference", "CPU ref   "),
+                               ("cpu", "as_trained", "CPU as-trn")):  # fmt: skip
+            for r in sorted(_rows(res, run=run["name"], source=src, sim=sim),
+                            key=lambda r: r["iter"]):  # fmt: skip
+                if run["task"] == "gap" and src == "gpu":
+                    print(f"  {name} iter {r['iter']:5d}  n {r['n']}  success {r['success']:.2f} "
+                          f"(gaps > 0: {r['success_w_gt0']:.2f})  pit {r['pit']:.2f}  refusal "
+                          f"{r['refusal']:.2f}  widest >= 80 %: {_v(r['widest_ok_cm'], '{:.0f}')} "
+                          f"cm  by width (cm: rate) {r['success_by_width']}")  # fmt: skip
+                elif run["task"] == "gap":
+                    print(f"  {name} iter {r['iter']:5d}  n {r['n']}  success {r['success']:.2f}"
+                          f"  outcomes {r['outcomes']}  peak current "
+                          f"{_v(r.get('current_peak_A'))} A")  # fmt: skip
+                else:
+                    print(f"  {name} iter {r['iter']:5d}  " + _jump_line(r))
+    for key, t in res.get("gap_tables", {}).items():
+        print(
+            f"\n== Gap feasibility table {key} -> {t['path']} (placeholder {t['placeholder']}) =="
+        )
+        print(f"  widths (m) {t['widths_m']}\n  success    {t['success_rate']}\n  {t['source']}")
+    for key, trials in res.get("gap_trials", {}).items():
+        print(f"\n== gap_trial.py, {key} gap policy: v0 (true w, d) vs v1 (estimated) ==")
+        for mode, g in trials.items():
+            print(
+                f"  {mode}: {g['n']} trials, jumped {g['jumped']}, refused {g['refused']}, "
+                f"crossed {g['crossed']}; outcomes {g['outcomes']}; median |d err| "
+                f"{g['abs_err_d_med_cm']:.2f} cm, |w err| {g['abs_err_w_med_cm']:.2f} cm"
+            )
+            print(f"      by width {g['by_width']}")
+
+    print("\n== README numbers (final runs only; others TBD) ==")
+    best = {r["task"] + f"@{r['amps']:.2f}A": r for r in res["runs"] if r["role"] != "history"}
+    for task in ("jump_high", "onefoot", "gap"):
+        for amps in (1.0, 1.75):
+            key = f"{task}@{amps:.2f}A"
+            run = best.get(key)
+            if run is None or run["role"] != "final" or run["best_iter"] is None:
+                print(f"  {key:16s} {TBD}")
+                continue
+            g = _rows(res, run=run["name"], iter=run["best_iter"], source="gpu")[0]
+            if task == "gap":
+                print(
+                    f"  {key:16s} best iter {run['best_iter']}: widest gap >= 80 % "
+                    f"{_v(g['widest_ok_cm'], '{:.0f}')} cm, success (gaps > 0) "
+                    f"{g['success_w_gt0']:.2f}, pit {g['pit']:.2f}, refusal {g['refusal']:.2f}"
+                )
+                continue
+            print(f"  {key:16s} best iter {run['best_iter']} GPU: " + _jump_line(g))
+            for sim in ("reference", "as_trained"):
+                c = _rows(res, run=run["name"], iter=run["best_iter"], source="cpu", sim=sim)
+                if c:
+                    print(f"  {'':16s} CPU {sim}: " + _jump_line(c[0]))
+    hist = [r for r in res["runs"] if r["role"] == "history"]
+    for h in hist:
+        first, last = h["iters"][1] if len(h["iters"]) > 1 else h["iters"][0], h["iters"][-1]
+        for it in (first, last):
+            g = _rows(res, run=h["name"], iter=it, source="gpu")
+            c = _rows(res, run=h["name"], iter=it, source="cpu", sim="reference")
+            if g:
+                print(f"  {h['note']} iter {it}: GPU {_jump_line(g[0])}")
+            if c:
+                print(f"  {'':10s} CPU reference: " + _jump_line(c[0]))
+    print(f"\n  pending slots: {', '.join(res['pending_slots']) or 'none'}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--step0", action="store_true", help="only the step-0 ceiling")
+    g.add_argument("--rl", action="store_true", help="only the RL results")
+    a = ap.parse_args()
+    if not a.rl:
+        step0()
+    if not a.step0:
+        rl()
 
 
 if __name__ == "__main__":
