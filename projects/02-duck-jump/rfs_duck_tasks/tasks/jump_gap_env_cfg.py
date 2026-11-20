@@ -14,10 +14,13 @@ Command (constant, v0 = the true gap): the head_command term carries [w, d, 0, 0
 and 52, critic obs 66 and 67; the mirror leaves both unchanged). The twist command stays ~0.
 
 Rewards (episode sums are weight x the stated quantity; mjlab scales every term by dt):
-  gap_progress    +PROGRESS_W per 5 cm of forward COM-progress record past the take-off edge,
-                  capped 10 cm beyond the far edge; frontier closes 1 s before the timeout
-  gap_success     +SUCCESS_W once: both feet on the landing platform, upright, held 0.5 s
-  gap_clawback    -1 x everything the two terms above paid, on a termination
+  gap_progress    +PROGRESS_W per 5 cm rise of the held progress phi: COM past the take-off
+                  edge while standing (tilt < 30 deg, trunk > 0.08 m), capped 10 cm beyond the
+                  far edge; phi stops rising 1 s before the timeout
+  gap_success     +SUCCESS_W once: both foot sites over the landing platform, upright, trunk
+                  > 0.08 m, held 0.5 s
+  gap_clawback    -1 x every fall of phi (crouch, tilt, step back) on its step, and on a
+                  termination everything the two terms above paid
   gap_alive       +ALIVE_W per s while upright (tilt < 30 deg)
   fall            FALL_W x is_terminated (pit, platform fall, tilt > 50 deg, NaN; not the
                   timeout): -5 units per fall at dt = 0.02

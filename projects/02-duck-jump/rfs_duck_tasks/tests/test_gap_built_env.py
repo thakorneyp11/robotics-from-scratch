@@ -8,6 +8,7 @@ import torch
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.tasks.registry import load_env_cfg
 from rfs_duck_tasks.robot import CurrentLimitedBacklashBamActuator
+from rfs_duck_tasks.tasks import mdp_gap
 from rfs_duck_tasks.tasks.gap_terrain import EDGE_X, TOE_X, geometry
 from test_gap_cfg import AMPS, EXPECTED_SIGN, TASK_REWARDS
 
@@ -124,3 +125,23 @@ def test_reward_terms_have_their_sign(env):
             assert worst[n] >= 0.0, (n, worst[n])
         else:
             assert best[n] <= 0.0, (n, best[n])
+
+
+def test_success_is_reachable_standing_on_the_landing_platform(env):
+    """Teleport the duck, standing, 3 cm onto every env's landing platform; zero action (the
+    default pose). The success latch must fire right after the 0.5 s hold, nothing terminates
+    before it, and no progress is paid (the teleport is not a crossing the env counted)."""
+    env.reset()
+    s = env._gap
+    qpos, qvel = env.sim.data.qpos, env.sim.data.qvel
+    qpos[:, 0] = s["x_far"] + 0.03
+    qpos[:, 2] = env.scene.env_origins[:, 2] + 0.12
+    qpos[:, 3:7] = torch.tensor([1.0, 0.0, 0.0, 0.0], device=env.device)
+    qvel[:] = 0.0
+    env.sim.forward()
+    hold = int(round(mdp_gap.HOLD_S / env.step_dt))
+    zero = torch.zeros(env.num_envs, env.action_manager.total_action_dim, device=env.device)
+    for _ in range(hold + 3):
+        env.step(zero)
+        assert not env.termination_manager.terminated.any()
+    assert s["success"].all()

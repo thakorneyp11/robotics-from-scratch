@@ -210,11 +210,60 @@ def test_success_needs_the_hold(env):
     hold = int(round(mdp_gap.HOLD_S / DT))
     out = run(env, stand(env, 6) + jump_across(env) + land(env, hold - 3))
     assert units(out, "gap_success") == 0.0
-    # contact lost once: the hold restarts
+    # the trunk drops below the standing floor once (a stumble): the hold restarts
     env.reset()
     traj = stand(env, 6) + jump_across(env) + land(env, hold - 3)
-    traj += [dict(x=float(env.s["x_far"][0]) + 0.12, feet=(False, False))] + land(env, hold - 3)
+    low = mdp_gap.SUCCESS_MIN_TRUNK_Z - 0.005
+    traj += [dict(x=float(env.s["x_far"][0]) + 0.12, z=low)] + land(env, hold - 3)
     assert units(run(env, traj), "gap_success") == 0.0
+
+
+def test_foot_contact_flicker_does_not_break_the_hold(env):
+    """Regression (abandoned_drange_v2): under the exploration noise the feet flicker in and out
+    of contact; a hold that needed both feet in contact on 25 consecutive steps almost never
+    finished (sampled warm start at level 0: 0/64), so success was never learned."""
+    hold = int(round(mdp_gap.HOLD_S / DT))
+    x = float(env.s["x_far"][0]) + 0.12
+    flicker = [dict(x=x, feet=((True, False), (False, True), (False, False))[i % 3])
+               for i in range(2 * hold)]  # fmt: skip
+    out = run(env, stand(env, 6) + jump_across(env) + flicker)
+    assert units(out, "gap_success") == pytest.approx(1.0)
+    # airborne steps over the landing platform do not count towards the hold
+    env.reset()
+    hop = [dict(x=x, feet=(False, False))] * (2 * hold) + land(env, hold - 3)
+    assert units(run(env, stand(env, 6) + jump_across(env) + hop), "gap_success") == 0.0
+
+
+def test_cross_then_crouch_until_timeout_nets_no_more_than_refusing(env):
+    """Regression (abandoned_drange_v2): the policy crossed the level-0 gaps, then knelt with the
+    trunk at ~0.07 m (below the success floor) and kept the whole progress frontier at every
+    timeout. Crouching past the edge must net no more than refusing on the take-off platform,
+    and the charge must come on the crouch step, not at the (discounted) timeout."""
+    x_far = float(env.s["x_far"][0])
+    crouch = dict(x=x_far + 0.12, z=0.071, tilt_deg=21.0)
+    pre = stand(env, 6) + jump_across(env) + land(env, 5)
+    traj = pre + [crouch] * (env.max_episode_length - len(pre))
+    out = run(env, traj)
+    assert units(out, "gap_progress") > 0.0 and units(out, "gap_success") == 0.0
+    assert task_units(out) <= 1e-4
+    k = len(pre)  # first crouch step
+    assert out["clawback"][k] > 0.0 and sum(out["clawback"][k + 1 :]) == 0.0
+    assert DT * out["clawback"][k] == pytest.approx(PROGRESS_W * units(out, "gap_progress"))
+    env.reset()
+    refusal = run(env, stand(env, len(traj)))
+    assert task_units(out) <= task_units(refusal) + 1e-4
+
+
+def test_rocking_and_crouching_pay_only_the_progress_finally_held(env):
+    x_far = float(env.s["x_far"][0])
+    x0 = spawn_x(env)
+    cycle = [dict(x=x_far + 0.05), dict(x=x_far + 0.05, z=0.06), dict(x=x0),
+             dict(x=x_far + 0.03)]  # fmt: skip
+    out = run(env, stand(env, 6) + cycle * 10)
+    assert min(out["gap_progress"]) >= 0.0 and min(out["clawback"]) >= 0.0
+    held = (WIDTHS[1] + 0.03) / 0.05  # the last pose: COM 3 cm past the far edge
+    assert task_units(out) == pytest.approx(held, rel=1e-4)
+    assert units(out, "gap_progress") > 5 * held  # it paid (and charged back) every cycle
 
 
 def test_success_needs_both_feet_on_the_landing_platform(env):

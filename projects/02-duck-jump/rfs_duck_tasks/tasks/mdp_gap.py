@@ -11,16 +11,25 @@ term reads it first.
              not give it); w = x_far - x_near
     d        spawn distance toe -> take-off edge, constant over the episode; nominal (HOME pose,
              zero yaw): the joint-offset reset moves the real toe by a few mm
-    pmax     forward COM-progress frontier: max-so-far of clamp(com_x - x_near, 0, w + PAST),
-             counted while tilt < 30 deg, after ARM_STEPS, until `close_s` before the timeout.
-             Zero behind the take-off edge: walking up to the edge and stopping pays nothing,
-             only putting the COM over the gap and onto the landing platform does
-    hold     consecutive steps with both feet in contact and both foot sites at least
-             FOOT_ON beyond x_far, tilt < 30 deg, trunk above SUCCESS_MIN_TRUNK_Z
+    phi      held progress (the shaping potential, m): clamp(com_x - x_near, 0, w + PAST) while
+             the duck STANDS (tilt < 30 deg and trunk above SUCCESS_MIN_TRUNK_Z), after ARM_STEPS;
+             0 otherwise. Zero behind the take-off edge: walking up to the edge and stopping pays
+             nothing. From `close_s` before the timeout it can only fall (no late progress).
+             gap_progress pays its rises, gap_clawback charges its falls on the same step, so the
+             episode keeps exactly the final phi: "cross, then crouch / sprawl / rock" keeps
+             nothing. (v1/v2 kept a max-so-far frontier: a policy that crossed level-0 gaps and
+             then knelt at trunk z ~0.07 kept the full progress at every timeout, and never
+             stood up for the success test; see data/training/jump_gap_1a0_abandoned_drange_v2.)
+    hold     grounded steps (at least one foot touching the terrain) in an unbroken run of steps
+             with both foot sites at least FOOT_ON beyond x_far, tilt < 30 deg and trunk above
+             SUCCESS_MIN_TRUNK_Z; a step that breaks those resets it, a step with no foot contact
+             only does not count. (v1/v2 reset the hold whenever either foot lost contact: the
+             exploration noise's foot flicker broke almost every hold: the JumpHigh warm start,
+             actions sampled, level 0, first episode: 0/64 successes, 7/64 with this hold)
     success  latched once hold reaches hold_s (0.5 s); its bonus is paid once
-    clawback on a termination (fall into the pit, fall on a platform, NaN; not the timeout),
-             `gap_clawback` charges back the progress AND the success bonus paid in the
-             episode, so "jump, then fall" nets exactly the fall penalty
+    clawback the falls of phi, every step; and on a termination (fall into the pit, fall on a
+             platform, NaN; not the timeout) everything still held AND the success bonus, so "jump,
+             then fall" nets exactly the fall penalty
     level    the curriculum's own level per env; an `explore` episode is put on a harder tile
              than its level and moves no level (falls on infeasible tiles must not drag the
              curriculum down, nor lucky ones push it up)
@@ -53,13 +62,14 @@ from rfs_duck_tasks.tasks.mdp import (
 _ROBOT = SceneEntityCfg("robot")
 FOOT_SITES = ("left_foot", "right_foot")
 
-ARM_STEPS = 5  # 0.1 s after reset before the frontier moves (as mdp.ARM_STEPS)
+ARM_STEPS = 5  # 0.1 s after reset before phi moves (as mdp.ARM_STEPS)
 UPRIGHT_COS = math.cos(math.radians(30.0))
-CLOSE_S = 1.0  # frontier closes this long before the timeout: landing is confirmable in time
+CLOSE_S = 1.0  # phi stops rising this long before the timeout: landing is confirmable in time
 HOLD_S = 0.5  # success: both feet on the landing platform, upright, this long
-PROGRESS_PAST = 0.10  # frontier cap: COM this far beyond the far edge (m)
+PROGRESS_PAST = 0.10  # phi cap: COM this far beyond the far edge (m)
 FOOT_ON = 0.01  # a foot site must be this far beyond the far edge (m); heel is 0.020 behind it
-SUCCESS_MIN_TRUNK_Z = 0.08  # standing trunk is ~0.115; below 0.08 is a crouch / sprawl
+SUCCESS_MIN_TRUNK_Z = 0.08  # standing trunk is ~0.115; below 0.08 is a crouch / sprawl (also
+# the "standing" floor for phi)
 PIT_MARGIN = 0.03  # pit termination: trunk this far below the platform tops (m)
 
 
@@ -80,8 +90,9 @@ def gap_state(env) -> dict:
             "x_far": zeros.clone(),
             "w": zeros.clone(),
             "d": zeros.clone(),
-            "pmax": zeros.clone(),
-            "paid": zeros.clone(),
+            "phi": zeros.clone(),
+            "gain": zeros.clone(),
+            "loss": zeros.clone(),
             "hold": torch.zeros(n, dtype=torch.long, device=dev),
             "success": false.clone(),
             "success_paid": false.clone(),
@@ -112,20 +123,20 @@ def _update(env, asset) -> dict:
         return s
     s["last_step"] = step
     upright = _cos_tilt(asset) > UPRIGHT_COS
+    standing = upright & (_trunk_z(env, asset) > SUCCESS_MIN_TRUNK_Z)
 
     p = (torch.minimum(_com_x(asset), s["x_far"] + PROGRESS_PAST) - s["x_near"]).clamp(min=0.0)
+    p = torch.where(standing & (env.episode_length_buf >= ARM_STEPS), p, torch.zeros_like(p))
     close_steps = int(round(s["close_s"] / env.step_dt))
-    open_ = env.episode_length_buf <= env.max_episode_length - close_steps
-    count = (env.episode_length_buf >= ARM_STEPS) & open_ & upright
-    s["pmax"] = torch.where(count, torch.maximum(s["pmax"], p), s["pmax"])
+    late = env.episode_length_buf > env.max_episode_length - close_steps
+    phi = torch.where(late, torch.minimum(p, s["phi"]), p)
+    s["gain"] = (phi - s["phi"]).clamp(min=0.0)
+    s["loss"] = (s["phi"] - phi).clamp(min=0.0)
+    s["phi"] = phi
 
-    on = (
-        (_feet_x(env, asset, s) > (s["x_far"] + FOOT_ON).unsqueeze(-1)).all(dim=-1)
-        & _feet_contact(env).all(dim=-1)
-        & upright
-        & (_trunk_z(env, asset) > SUCCESS_MIN_TRUNK_Z)
-    )
-    s["hold"] = torch.where(on, s["hold"] + 1, torch.zeros_like(s["hold"]))
+    on = (_feet_x(env, asset, s) > (s["x_far"] + FOOT_ON).unsqueeze(-1)).all(dim=-1) & standing
+    grounded = _feet_contact(env).any(dim=-1).long()
+    s["hold"] = torch.where(on, s["hold"] + grounded, torch.zeros_like(s["hold"]))
     s["success"] = s["success"] | (s["hold"] >= int(round(s["hold_s"] / env.step_dt)))
     return s
 
@@ -145,20 +156,18 @@ def gap_command(env, scale: float = geometry.CMD_SCALE) -> torch.Tensor:
 def gap_progress(
     env, x_scale: float = 0.05, close_s: float = CLOSE_S, asset_cfg: SceneEntityCfg = _ROBOT
 ) -> torch.Tensor:
-    """Increments of the forward COM-progress frontier past the take-off edge: one weight unit
-    per `x_scale` metres, capped at the far edge + PROGRESS_PAST. Max-so-far: rocking back and
-    forth pays nothing; only a new record does."""
+    """Rises of the held progress phi (forward COM past the take-off edge while standing): one
+    weight unit per `x_scale` metres, capped at the far edge + PROGRESS_PAST. Its falls are
+    charged by gap_clawback on the same step, so rocking or crouching pays nothing net."""
     s = gap_state(env)
     s["close_s"] = close_s
     s = _update(env, env.scene[asset_cfg.name])
-    delta = (s["pmax"] - s["paid"]).clamp(min=0.0)
-    s["paid"] = torch.maximum(s["paid"], s["pmax"])
-    return delta / (env.step_dt * x_scale)  # mjlab multiplies by step_dt
+    return s["gain"] / (env.step_dt * x_scale)  # mjlab multiplies by step_dt
 
 
 def gap_success(env, hold_s: float = HOLD_S, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
-    """One weight unit, once per episode, on the step both feet have stood on the landing
-    platform, upright, for `hold_s`."""
+    """One weight unit, once per episode, once the duck has stood on the landing platform (both
+    foot sites FOOT_ON past its edge, upright, trunk up, a foot on the ground) for `hold_s`."""
     s = gap_state(env)
     s["hold_s"] = hold_s
     s = _update(env, env.scene[asset_cfg.name])
@@ -181,12 +190,16 @@ def gap_clawback(
     x_scale: float = 0.05,
     asset_cfg: SceneEntityCfg = _ROBOT,
 ) -> torch.Tensor:
-    """Cost (>= 0, weight -1): on the step an episode terminates (not the timeout), everything
-    gap_progress and gap_success paid in it, in reward units (the weights must equal theirs).
-    Declare it AFTER them: it reads what they paid this step."""
+    """Cost (>= 0, weight -1), in reward units (the weights must equal theirs): every fall of the
+    held progress phi on the step it happens (crouch, tilt, step back), and on the step an episode
+    terminates (not the timeout) all progress still held plus the success bonus, so the episode
+    keeps progress only while standing and nothing after a fall. Declare it AFTER gap_progress
+    and gap_success: it reads what they paid this step."""
     s = _update(env, env.scene[asset_cfg.name])
-    units = progress_weight * s["paid"] / x_scale + success_weight * s["success_paid"].float()
-    return units / env.step_dt * env.termination_manager.terminated.float()
+    term = env.termination_manager.terminated.float()
+    progress = s["loss"] + s["phi"] * term
+    units = progress_weight * progress / x_scale + success_weight * s["success_paid"].float() * term
+    return units / env.step_dt
 
 
 # --- terminations ----------------------------------------------------------------------------
@@ -268,8 +281,9 @@ def reset_gap_state(
     s["x_far"][env_ids] = x_far
     s["w"][env_ids] = x_far - x_near
     s["d"][env_ids] = d
-    s["pmax"][env_ids] = 0.0
-    s["paid"][env_ids] = 0.0
+    s["phi"][env_ids] = 0.0
+    s["gain"][env_ids] = 0.0
+    s["loss"][env_ids] = 0.0
     s["hold"][env_ids] = 0
     s["success"][env_ids] = False
     s["success_paid"][env_ids] = False

@@ -10,7 +10,8 @@ The env is the task's play cfg built with one terrain row per width (gap_terrain
 `fixed_widths`: every tile of a row has exactly that width) and no curriculum; env i sits on
 width i // (len(dists) * reps) at spawn distance dists[i % len(dists)]. Each env's FIRST episode
 is classified:
-  success  the task's success latch fired (both feet on the landing platform, upright, 0.5 s)
+  success  the task's success latch fired (both foot sites over the landing platform, upright,
+           trunk up, 0.5 s)
   pit      terminated with the last alive COM over the gap (0 < x - x_near < w), or by
            fell_in_pit (trunk 3 cm below the platform tops); the tilt limit usually fires first
            as the duck tips over the edge, so the termination term alone under-counts misses
