@@ -125,6 +125,12 @@ MICRO_CASES = {
     "ground pick": (["--lin-vel-x", "0.1", "--ground-pick", "alpha_ground_pick.onnx"],
                     {50: ["g"]}, 250,
                     {"vx": 0.1, "skill": "ground_pick", "events": ((1.0, "ground_pick"),)}),
+    # the joystick path: UP (vx = vel_max_x = 0.3) at step 50, SPACE (all zero) at step 200
+    "joystick change": ([], {50: ["up"], 200: [" "]}, 300, {"vx_window": (0.99, 3.99, 0.3)}),
+    # the ablation paths experiments.py uses (E3, E4)
+    "raw accelerometer 0.3": (["--lin-vel-x", "0.3", "--raw-accelerometer"], {}, 300,
+                              {"vx": 0.3, "raw_accelerometer": True}),
+    "no BAM 0.3": (["--lin-vel-x", "0.3", "--no-bam"], {}, 300, {"vx": 0.3, "bam": False}),
 }  # fmt: skip
 
 
@@ -161,7 +167,8 @@ def run_micro_vendor(argv: list[str], keys: dict[int, list[str]], ticks: int) ->
 
     def apply_action(self, action):
         orig_apply(self, action)
-        rec["q_target"].append(self.bam_ctrl.q_target.copy())
+        target = self.bam_ctrl.q_target if self.bam_ctrl is not None else self.data.ctrl
+        rec["q_target"].append(target.copy())
 
     class FakeViewer:
         def __init__(self, data):
@@ -215,17 +222,26 @@ def run_micro_port(kw: dict, ticks: int, themed: bool = False, model=None) -> di
     from fetch_vendor import MICRO_POLICIES
 
     skill = kw.get("skill")
+    command = md.const_command(kw.get("vx", 0.0))
+    if "vx_window" in kw:  # vx inside [t0, t1), else 0
+        t0, t1, vx = kw["vx_window"]
+        command = lambda t: md.const_command(vx if t0 <= t < t1 else 0.0)(t)  # noqa: E731
+    bam = kw.get("bam", True)
     cfg = md.Config(
-        command=md.const_command(kw.get("vx", 0.0)),
+        command=command,
         events=kw.get("events", ()),
         skill_onnx={skill: str(MICRO_POLICIES / f"alpha_{skill}.onnx")} if skill else {},
+        raw_accelerometer=kw.get("raw_accelerometer", False),
+        bam=bam,
     )
-    sim = md.MicroduckSim(cfg, model=model if model is not None else md.load_model(themed))
+    if model is None:
+        model = md.load_model(themed, bam=bam)
+    sim = md.MicroduckSim(cfg, model=model)
     after = []
 
     def grab(s):
         if s.counter % s.decimation == 0:
-            after.append((s.data.qpos.copy(), s.data.qvel.copy()))
+            after.append((s.data.qpos.copy(), s.data.qvel.copy(), s.data.ctrl.copy()))
 
     recs = sim.run(ticks * sim.control_dt, on_physics=grab, stop_on_fall=False)
     return {
@@ -236,7 +252,7 @@ def run_micro_port(kw: dict, ticks: int, themed: bool = False, model=None) -> di
         "qvel": np.array([r["qvel"] for r in recs]),
         "after_qpos": np.array([a[0] for a in after]),
         "after_qvel": np.array([a[1] for a in after]),
-        "torque": np.array([r["torque"] for r in recs]),
+        "torque": np.array([a[2] for a in after]),  # data.ctrl: BAM torque, or the XML target
         "policy": np.array([r["policy"] for r in recs]),
     }
 

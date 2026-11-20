@@ -172,19 +172,19 @@ uv run python fetch_vendor.py --duck micro    # the two Pollen repos + the publi
 
 First numbers only; the side-by-side comparison with Open Duck comes later. All from `report.py --duck micro`. The walk policy is `velstand.onnx`, the "walk" entry of Pollen's published policy set.
 
-- **The port matches Pollen's script bit for bit.** `check_parity.py --duck micro` runs the real `infer_policy.py`, with the viewer, terminal and wall clock stubbed out. In five cases (0.15 and 0.3 m/s, zero command, a sit-stand flip and a ground pick) observations, actions, motor targets, joint state and BAM torques are identical to the last bit. The script's own 100-step BAM check also passes on MuJoCo 4.0.1.
-- **From a standstill, it doesn't walk at 0.15 m/s.** In the 16 s trace (the Open Duck schedule) it moves 4 mm forward and turns at 0.003 rad/s against 0.6 commanded. No five-seed config walks at 0.15 m/s except one with a broken sensor input (see the raw-accelerometer result below). Already moving, it keeps going: after 3 s at 0.3 m/s it holds 0.0502 m/s at 0.15 (E8). The training config has no deadband (its command thresholds are 0.01 m/s), so the policy learned this on its own.
+- **The port matches Pollen's script bit for bit.** `check_parity.py --duck micro` runs the real `infer_policy.py`, with the viewer, terminal and wall clock stubbed out. In eight cases (0.15 and 0.3 m/s, zero command, a sit-stand flip, a ground pick, a mid-run joystick change, and the raw-accelerometer and no-BAM paths) observations, actions, motor targets, joint state and BAM torques are identical to the last bit. The script's own 100-step BAM check also passes on MuJoCo 4.0.1.
+- **From a standstill, it doesn't walk at 0.15 m/s.** In the 16 s trace (the Open Duck schedule) it moves 4 mm forward and turns at 0.003 rad/s against 0.6 commanded. No five-seed config walks at 0.15 m/s except one with a broken sensor input (see the raw-accelerometer result below). Already moving, it keeps going: after 3 s at 0.3 m/s it holds 0.0502 m/s at 0.15 (E8). The training command sampler has no deadband: it draws uniformly in ±0.4 m/s.
 - **At 0.3 m/s it walks at 0.0985 m/s, 33 % of the command**: 2.50 strides per second, 3.9 cm steps, no falls.
 - **The last action is the gait.** Zero it in the observation and the duck stands still at 0.3 m/s (−100 %). On Open Duck, zeroing the three-action history cost 85 %.
 - **There is no clock to break.** Unlike Open Duck, the Microduck observation has no phase input. Changing the control rate shifts speed smoothly: −25 % at 66.7 Hz, +13 % at 40 Hz, +25 % at 33.3 Hz. Slower control gives longer steps (5.5 vs 3.9 cm) at a lower stride rate.
-- **Raw accelerometer in place of projected gravity** (the script's `--raw-accelerometer`): at 0.3 m/s it walks backwards (−0.0731 m/s) and tips up to 71.5°. It is also the only config that moves at 0.15 m/s (0.0894 m/s, 1 fall in 5).
+- **Raw accelerometer in place of projected gravity** (the script's `--raw-accelerometer`): at 0.3 m/s it steps faster (3.17 Hz) and turns 72° off course, tipping up to 71.5°. Along its own heading it covers 0.230 m/s; its net world-x speed is −0.0731 m/s. It is also the only config that moves at 0.15 m/s (0.0894 m/s, 1 fall in 5).
 - **Sim vs training vs robot, at 0.3 m/s:**
-  - The training setup (`as_trained`: backlash, all-collision model, implicitfast, 3–6 step command delay) walks 37 % faster, with 7.3 cm steps.
+  - The training setup (`as_trained`: backlash, all-collision model, implicitfast, 3–6 step command delay) walks 37 % faster, with 7.3 cm steps (heading turns 28°).
   - Backlash alone: +11 %.
-  - MuJoCo's position actuator instead of BAM: +15 %, but with 0.745 m of sideways drift.
+  - MuJoCo's position actuator instead of BAM: +15 %, but its heading turns 43° and it drifts 0.745 m sideways.
   - The robot's action path (`as_deployed`: scale 0.9, low-pass 0.5/0.7): −9 %. Scale 0.9 alone is −14 %, the low-pass alone +13 %.
   - A 6.5 V pack: −12 %. With the robot's voltage compensation on, +1 %.
-- **It gets back up.** In Open Duck's shove test (shoves at 4 s and 8 s, 8 directions), the duck falls past horizontal in 33 of 96 runs. It is upright again by 12 s after all 33 falls. At 0.15 m/s: no falls up to 0.6 m/s, 2/8 at 0.75, 6/8 at 1.0, 7/8 at 1.2. Velstand is trained to get up, and here it does.
+- **It gets back up.** In Open Duck's shove test (shoves at 4 s and 8 s, 8 directions), the duck falls past horizontal in 33 of 96 runs. All 33 count as recovered by 12 s under velstand's own definition (tilt under 25°, trunk above 0.09 m). At 0.15 m/s: no falls up to 0.6 m/s, 2/8 at 0.75, 6/8 at 1.0, 7/8 at 1.2. Velstand is trained to get up, and here it does.
 - **Timing on this PC:** sense, observation, ONNX and action take 79.5 µs (median) of the 20 ms budget. The four 5 ms physics steps, with BAM updating the friction every step, take 336 µs.
 
 Two things to know when reading these numbers:

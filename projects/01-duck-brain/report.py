@@ -80,15 +80,18 @@ def main_micro() -> None:
         for _, name, _ in experiments.micro_configs():
             s, stride = g.speed.mean()[(vx, name)], g.stride_hz.mean()[(vx, name)]
             step = f"{s / stride * 100:.1f} cm" if s > 0 and stride > 0 else "-"
+            fwd, yaw = g.speed_fwd.mean()[(vx, name)], g.yaw_deg.mean()[(vx, name)]
             print(f"   {name:28s} speed {s:+.4f} ({s / base - 1:+.0%} vs reference), "
+                  f"along heading {fwd:+.4f}, heading turned {yaw:+.0f} deg, "
                   f"stride {stride:.3f} Hz, step {step}")  # fmt: skip
     print(f"seed spread: max speed sd across configs {g.speed.std().max():.4f} m/s")
 
     print("\n== shove test (training_eval.py protocol: shoves at 4 s and 8 s, 8 directions)")
     print(experiments.shove_table(push).to_string())
     fell = push[push.fell]
-    print(f"falls {len(fell)}/{len(push)}; upright again at 12 s after a fall: "
-          f"{int(fell.upright_end.sum())}/{len(fell)}")  # fmt: skip
+    print(f"falls {len(fell)}/{len(push)}; recovered by 12 s after a fall (tilt < 25 deg, "
+          f"z > 0.09 m): {int(fell.upright_end.sum())}/{len(fell)}; end tilt of the rest: "
+          f"{sorted(fell[~fell.upright_end].tilt_end.round(0).tolist())}")  # fmt: skip
 
 
 def main(duck: str = "open") -> None:

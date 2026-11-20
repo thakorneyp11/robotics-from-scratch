@@ -437,7 +437,7 @@ class MicroduckSim:
         self.last_action = np.zeros(m.nu, dtype=np.float32)
         self.prev_targets: np.ndarray | None = None  # robotd low-pass memory
         self.prev_joint_vel: np.ndarray | None = None
-        self.rng = np.random.default_rng(cfg.seed)
+        self.rng = np.random.default_rng(0 if cfg.seed is None else cfg.seed)  # cmd delay
         lo, hi = g("cmd_delay")
         self.delay = (lo, hi) if hi > 0 else None
         self.delay_hist: list[np.ndarray] = []
@@ -822,7 +822,7 @@ STAGES_MAP = (
     Stage("Backlash",
           "none here; training: +/-1 deg hinge per servo, encoder reads through it",
           "scene.xml:2 (tasks/backlash.py:1-23)",
-          "the real gear play, on the output side of the encoder",
+          "the real gear play; the encoder sits on its output side",
           "(physical)", True),
     Stage("Command",
           "13-D: twist 3, head 4, body x y z roll pitch yaw 6; keyboard",

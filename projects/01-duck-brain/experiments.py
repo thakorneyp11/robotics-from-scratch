@@ -114,16 +114,25 @@ def configs():
 #         measured from 6 s on
 #   shove the Open Duck shove test (training_eval.py): 0.3-1.2 m/s added to the base's xy
 #         velocity at t = 4 s and 8 s, 8 directions, seed 0, 12 s; run on, to see recoveries
+# speed is net world-x displacement / time (as for Open Duck); speed_fwd the mean velocity along
+# the trunk's heading, yaw_deg how far that heading turned while walking.
 MICRO_SPEEDS = (0.15, 0.3)
 MICRO_PUSH_MAGNITUDES = (0.3, 0.45, 0.6, 0.75, 1.0, 1.2)  # training_eval's + 1.2
 MICRO_PUSH_T = (4.0, 8.0)
 ROLLING_VX = 0.3
+# "Recovery complete" as velstand's training defines it (microduck_velstand_env_cfg.py:291-292)
+RECOVERED_TILT, RECOVERED_Z = 25.0, 0.09
 ROLLING = "rolling start (0.3 m/s for 3 s)"
 
 
 def shove_path(duck: str = "micro") -> Path:
     """data/<duck>/shove.parquet"""
     return data_dir(duck) / "shove.parquet"
+
+
+def _yaw(quat: np.ndarray) -> float:
+    w, x, y, z = quat
+    return float(np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
 
 
 def micro_command(vx: float, start_vx: float | None = None, start_s: float = 3.0):
@@ -197,6 +206,13 @@ def measure_micro(
         "base_z_min": q[:, 2].min(),
         "max_tilt": max(r["tilt"] for r in recs),
     }
+    if walk.sum() >= 2:  # along the trunk's own heading, and how far the heading turned
+        qv = np.array([r["qvel"] for r in recs])[walk]
+        pairs = zip(q[walk], qv, strict=True)
+        fwd = [md._quat_rotate_inverse(qq[3:7], v[:3])[0] for qq, v in pairs]
+        out["speed_fwd"] = float(np.mean(fwd))
+        out["yaw_deg"] = float(np.degrees(_yaw(q[walk][-1, 3:7]) - _yaw(q[walk][0, 3:7])))
+        out["yaw_deg"] = (out["yaw_deg"] + 180) % 360 - 180
     if cfg.bam:
         tau = np.abs(np.array([r["torque"] for r in recs]))
         out["torque_sat"] = float((tau >= 0.999 * sim.model.actuator_forcerange[0, 1]).mean())
@@ -254,7 +270,9 @@ def main_micro() -> None:
                     "vx": vx, "magnitude": mag, "direction": d, "fell": bool(down),
                     "fall_t": down[0] if down else np.nan,
                     "fell_70": any(r["tilt"] > 70 for r in recs),
-                    "upright_end": not recs[-1]["fallen"],
+                    "tilt_end": recs[-1]["tilt"], "z_end": recs[-1]["qpos"][2],
+                    "upright_end": recs[-1]["tilt"] < RECOVERED_TILT
+                                   and recs[-1]["qpos"][2] > RECOVERED_Z,
                     "max_tilt": max(r["tilt"] for r in recs),
                 })  # fmt: skip
     push = pd.DataFrame(push)
@@ -272,6 +290,8 @@ def summarize_micro(df: pd.DataFrame) -> pd.DataFrame:
             "survived_s": g.survived_s.mean().round(2),
             "speed_mean": g.speed.mean().round(4),
             "speed_sd": g.speed.std().round(4),
+            "speed_fwd": g.speed_fwd.mean().round(4),
+            "yaw_deg": g.yaw_deg.mean().round(1),
             "lateral_m": g.lateral.mean().round(3),
             "stride_hz": g.stride_hz.mean().round(3),
             "max_tilt": g.max_tilt.max().round(1),
@@ -281,7 +301,8 @@ def summarize_micro(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def shove_table(push: pd.DataFrame) -> pd.DataFrame:
-    """Per speed and shove, out of 8: trunk past horizontal, past 70 deg, upright at 12 s."""
+    """Per speed and shove, out of 8: trunk past horizontal, past 70 deg, recovered at 12 s
+    (tilt < 25 deg and trunk z > 0.09 m, velstand's own definition)."""
     g = push.groupby(["vx", "magnitude"])
     return pd.DataFrame(
         {
