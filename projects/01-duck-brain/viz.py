@@ -21,7 +21,8 @@ ATTRIBUTION = "Microduck © Pollen Robotics · meshes CC BY-NC-SA 4.0"
 OPEN_DT = 0.002  # Open Duck's physics step (ducks/open_duck.py SIM_DT)
 # The world-down arrow drawn at the Microduck's IMU. Not exactly -z: mjv_connector's frame
 # for an arrow anti-parallel to its own z axis is degenerate and the arrow is not drawn.
-GRAVITY_ARROW = np.array([1e-4, 0.0, -0.16])
+# Its length: the shaft shows below the trunk, and the head stays clear of the feet in stance.
+GRAVITY_ARROW = np.array([1e-4, 0.0, -0.13])
 
 # The Microduck videos walk at 0.3 m/s: velstand does not step at the trace's 0.15 m/s from a
 # standstill (experiments.py --duck micro: reference speed 0.0001 m/s at 0.15, 0.0985 at 0.3).
@@ -208,7 +209,9 @@ class DuckRenderer:
         self.acc_adr = (self.m.sensor_adr[self.m.sensor("accelerometer").id]
                         if "accelerometer" in names else None)  # fmt: skip
         # contact visuals (scaled by the model's mean size, so set generously)
-        self.m.vis.map.force = 0.006 if not self.micro else 0.02
+        # arrow length = map.force x force / meanmass: Microduck 0.002 x 3.3 N / 0.049 kg
+        # = 0.13 m per sole contact in single stance, below the trunk
+        self.m.vis.map.force = 0.006 if not self.micro else 0.002
         self.m.vis.scale.contactwidth = 0.25
         self.m.vis.scale.contactheight = 0.05
         self.m.vis.scale.forcewidth = 0.05

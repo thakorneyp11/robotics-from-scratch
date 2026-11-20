@@ -41,6 +41,7 @@ import pandas as pd
 import report
 import viz
 from ducks import microduck as md
+from ducks import open_duck as od
 from explainer import _box, _spark, _txt
 from fetch_vendor import MICRO_HW, MICRO_POLICIES, MICRO_RL, MICRO_WALK_ONNX
 from how_it_works import (
@@ -53,7 +54,6 @@ from how_it_works import (
     callouts,
     caption_bar,
     fade,
-    footer,
     hstack_keys,
     memo,
     note,
@@ -92,6 +92,28 @@ EXPLAINER_TITLE = (
     "One control step of Pollen Robotics' Microduck, from sensors to motors.",
 )
 NOT_POLICY = "not used by the walking policy"
+
+
+FOOT_CHARS = 64  # mono 9.5 pt characters that fit the 560 px panel after the 24 px margin
+
+
+def footer(ax, lines: list[str], h: float = H, x: float = 24, chars: int = FOOT_CHARS) -> None:
+    """hw.footer, with lines longer than `chars` broken at their " · " separators; the
+    continuation is indented under the first reference."""
+    out = []
+    for s in lines:
+        head = re.match(r"\S+ +", s)
+        pad = " " * len(head[0]) if head and len(head[0]) <= 10 else ""
+        parts = s.split(" · ")
+        cur = parts[0]
+        for part in parts[1:]:
+            if len(cur) + 3 + len(part) <= chars:
+                cur += " · " + part
+            else:
+                out.append(cur + " ·")
+                cur = pad + part
+        out.append(cur)
+    hw.footer(ax, out, h, x)
 
 
 # --- facts read from the pinned vendor sources -----------------------------------------------
@@ -804,7 +826,7 @@ def table_card(D: Data, num: int | None = None) -> np.ndarray:
          "8×8 ToF; camera", "none"),
     ]  # fmt: skip
     p = Painter(render.WIDE)
-    xs, wc = (32, 232, 470, 770, 1066), (19, 30, 37, 37, 25)
+    xs, wc = (32, 232, 470, 770, 1066), (19, 30, 37, 37, 20)
 
     def draw(ax):
         if num is not None:
@@ -897,7 +919,8 @@ def ch_imu(D: Data, num: int) -> list:
 
         img = r.frame(p, viz.Overlay(imu=True, xray=True), extra=extra)
         uv = r.project(np.array([pts["grav"], pts["gyro"], *pts["axes"]]))
-        items = [(*uv[0], "gravity", theme.ACCENT), (uv[1, 0] - 70, uv[1, 1] - 24, "gyro",
+        items = [(uv[0, 0] - 95, uv[0, 1] - 14, "gravity", theme.ACCENT),
+                 (uv[1, 0] - 70, uv[1, 1] - 24, "gyro",
                                                      theme.ACCENT_2)]  # fmt: skip
         items += [(*uv[2 + c], n, theme.FG) for c, n in enumerate("xyz")]
         return tags(img, items)
@@ -959,7 +982,7 @@ def ch_joints(D: Data, num: int) -> list:
         u, v = r.project(r.d.xanchor[kid])[0]
         q = r.d.qpos[D.qadr[KNEE]]
         return callouts(img, [dict(px=(u, v), title="left knee", sub=f"angle {q:+.3f} rad")],
-                        360, (130, 560), top=48, bottom=650)  # fmt: skip
+                        0, (130, 560), top=48, bottom=650)  # fmt: skip
 
     def draw(ax, p):
         k = D.k_at(p)
@@ -1011,7 +1034,8 @@ def ch_feet(D: Data, num: int) -> list:
         def extra(scn, d):
             tint_geoms(scn, down, theme.ACCENT_2)
 
-        return r.frame(p, viz.Overlay(contacts=True, forces=True), extra=extra)
+        # x-ray: the contact points and force arrows sit under and inside the opaque feet
+        return r.frame(p, viz.Overlay(contacts=True, forces=True, xray=True), extra=extra)
 
     def draw(ax, p):
         y = hw.header(ax, num, "Not a sensor: the feet", text, 54, total=TOTAL) + 18
@@ -1151,8 +1175,8 @@ def ch_observation(D: Data, num: int) -> list:
                  11.5)  # fmt: skip
             note(ax, 24, y + 48, "Every slice was checked against its source in code (sensors, "
                  f"the previous action, the command) on all {len(D.a['obs'])} steps of the walk: "
-                 "equal to the last bit. Open Duck's has 101 numbers: 2 foot switches, a gait "
-                 "clock, 3 past actions and the last targets.", 58, 11)  # fmt: skip
+                 f"equal to the last bit. Open Duck's has {od.OBS_DIM} numbers: 2 foot switches, "
+                 "a gait clock, 3 past actions and the last targets.", 58, 11)  # fmt: skip
         footer(ax, [f"sim   {f['sim_obs_ref']} get_observations",
                     f"real  {f['obs_ref']} Observation::build · {f['obs_len_ref']}"])  # fmt: skip
 
@@ -1339,7 +1363,7 @@ def ch_policy(D: Data, num: int) -> list:
                 f"action_scale {f['onnx_scale']:g}",
                 f"robot {f['tuning_ref']} · {f['robot_lp_ref']} · claim {f['trained_claim_ref']}",
             ]
-        footer(ax, refs)
+        footer(ax, refs, chars=84)  # the policy panel is 720 px wide
 
     p0 = D.pstar
     r = viz.DuckRenderer(D.run, PDUCK, dict(distance=0.6, azimuth=150, elevation=-10,
@@ -1385,7 +1409,7 @@ def ch_actuators(D: Data, num: int) -> list:
         u, v = r.project(r.d.xanchor[kid])[0]
         return callouts(img, [dict(px=(u, v), title="left knee",
                                    sub=f"torque {run.torque[p, KNEE]:+.3f} N·m",
-                                   color=theme.ACCENT_2)], 360, (120, 540), top=48,
+                                   color=theme.ACCENT_2)], 0, (120, 540), top=48,
                         bottom=650)  # fmt: skip
 
     def draw(ax, p):
@@ -1490,7 +1514,7 @@ def backlash_part(D: Data, num: int) -> list:
         u, v_ = r.project(r.d.xanchor[kid])[0]
         return callouts(img, [dict(px=(u, v_), title="left knee play",
                                    sub=f"{np.degrees(bl[p]):+.2f}°", color=theme.ACCENT_2)],
-                        360, (120, 540), top=48, bottom=650)  # fmt: skip
+                        0, (120, 540), top=48, bottom=650)  # fmt: skip
 
     def draw(ax, p):
         y = hw.header(ax, num, "Backlash: ±1° of play", text, 56, total=TOTAL) + 14
@@ -1513,8 +1537,8 @@ def backlash_part(D: Data, num: int) -> list:
              "no backlash, and the robot's real play is whatever its gears have.", 58, 10.5,
              theme.FG, dy=17)  # fmt: skip
         footer(ax, [f"train {f['backlash_ref']} · manifest.json task_id",
-                    "sim   ducks/microduck.py mode as_trained (scene robot_allcollisions_backlash"
-                    ".xml)"])  # fmt: skip
+                    "sim   ducks/microduck.py mode as_trained · scene "
+                    "robot_allcollisions_backlash.xml"])  # fmt: skip
 
     keys = [(int(idx[0]), True)] * round(5.0 * FPS) + [(int(p), False) for p in idx]
     cache: dict = {}
