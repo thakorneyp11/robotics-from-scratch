@@ -878,9 +878,6 @@ STACK = StackMap(
 
 # script stem -> phase of the plan that implements it for the Microduck
 TODO = {
-    "trace": 2,
-    "experiments": 2,
-    "report": 2,
     "training_eval": 3,
     "training_video": 3,
     "train_progress": 3,
@@ -912,4 +909,6 @@ DUCK = Duck(
     stack_map=STACK,
     pins={**MICRO_REPOS, MICRO_HF_REPO: (f"https://huggingface.co/{MICRO_HF_REPO}", MICRO_HF_REV)},
     todo=TODO,
+    to_frame=to_frame,
+    stages=STAGES,
 )

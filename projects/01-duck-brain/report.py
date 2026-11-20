@@ -1,6 +1,6 @@
 """Print every number the README quotes, straight from data/<duck>/*.parquet.
 
-uv run python report.py [--duck open]     (after trace.py and experiments.py, or make demo)
+uv run python report.py [--duck open|micro]   (after trace.py and experiments.py, or make demo)
 """
 
 import argparse
@@ -24,8 +24,77 @@ def knee_lag(df: pd.DataFrame) -> tuple[int, float]:
     return lags[int(np.argmax(corr))], float(q.std() / c.std())
 
 
+def main_micro() -> None:
+    """Every Microduck number the README quotes."""
+    from ducks import microduck as md
+
+    df = pd.read_parquet(trace.trace_path("micro"))
+    exp = pd.read_parquet(experiments.out_path("micro"))
+    push = pd.read_parquet(experiments.shove_path("micro"))
+
+    print("== trace (16 s: stand 2 s, 0.15 m/s for 10 s, turn 0.6 rad/s 4 s; mode reference)")
+    walk = df[(df.t >= 4) & (df.t < 12)]
+    v = (walk.qpos_00.iloc[-1] - walk.qpos_00.iloc[0]) / (walk.t.iloc[-1] - walk.t.iloc[0])
+    print(f"control steps {len(df)}, fell {bool(df.fallen.any())}, "
+          f"x {df.qpos_00.iloc[-1]:.3f} m, y {df.qpos_01.iloc[-1]:.3f} m")  # fmt: skip
+    print(f"forward speed 4-12 s {v:.4f} m/s = {v / 0.15:.0%} of command")
+    turn = df[df.t >= 13]
+    w, x, y, z = (turn[f"qpos_{i:02d}"].to_numpy() for i in (3, 4, 5, 6))
+    yaw = np.unwrap(np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+    rate = (yaw[-1] - yaw[0]) / (turn.t.iloc[-1] - turn.t.iloc[0])
+    print(f"yaw rate 13-16 s {rate:.3f} rad/s (commanded 0.6)")
+    print(f"tilt max {df.tilt.max():.1f} deg; trunk z {df.qpos_02.min():.4f}-"
+          f"{df.qpos_02.max():.4f} m")  # fmt: skip
+    act, tau = cols(df, "action."), cols(df, "torque.")
+    from bam.model import load_model as bam_load
+
+    bm = bam_load(motor_name=md.BAM_MOTOR, model=md.BAM_MODEL)
+    limit = 7.4 * bm.kt.value / bm.R.value  # the forcerange bam_convert sets at 7.4 V
+    print(f"|action| max {np.abs(act).max():.3f}, p99 {np.quantile(np.abs(act), 0.99):.3f} "
+          f"-> |offset| <= {np.abs(act).max() * md.ACTION_SCALE:.3f} rad")  # fmt: skip
+    print(f"|torque| max {np.abs(tau).max():.3f} N m of the {limit:.3f} N m BAM limit; "
+          f"p99 {np.quantile(np.abs(tau), 0.99):.3f} N m")  # fmt: skip
+    for s in md.STAGES:
+        us = df[f"us_{s}"].dropna()
+        print(f"  {s:8s} median {us.median():6.1f} us")
+    total = sum(df[f"us_{s}"].median() for s in ("sense", "obs", "policy", "act"))
+    print(f"  sense+obs+policy+act median sum {total:.1f} us of a 20000 us budget")
+
+    print("\n== experiments (stand 1 s, walk 15 s; 5 seeds; fall = trunk past horizontal)")
+    print(experiments.summarize_micro(exp).to_string())
+    g = exp.groupby(["vx", "config"])
+    print(f"all runs falls: {int(exp.fell.sum())}/{len(exp)}")
+    for vx in experiments.MICRO_SPEEDS:
+        base = g.speed.mean()[(vx, "reference (infer_policy.py)")]
+        print(f"-- vx {vx}: reference speed {base:.4f} m/s = {base / vx:.0%} of command")
+        if abs(base) < 1e-3:
+            print("   reference does not step; the configs that move:")
+            for c in exp[exp.vx == vx].config.unique():
+                s = g.speed.mean()[(vx, c)]
+                if abs(s) >= 1e-3:
+                    print(
+                        f"   {c:34s} speed {s:+.4f} m/s, falls "
+                        f"{int(g.fell.sum()[(vx, c)])}/{int(g.fell.size()[(vx, c)])}"
+                    )
+            continue
+        for _, name, _ in experiments.micro_configs():
+            s, stride = g.speed.mean()[(vx, name)], g.stride_hz.mean()[(vx, name)]
+            step = f"{s / stride * 100:.1f} cm" if s > 0 and stride > 0 else "-"
+            print(f"   {name:28s} speed {s:+.4f} ({s / base - 1:+.0%} vs reference), "
+                  f"stride {stride:.3f} Hz, step {step}")  # fmt: skip
+    print(f"seed spread: max speed sd across configs {g.speed.std().max():.4f} m/s")
+
+    print("\n== shove test (training_eval.py protocol: shoves at 4 s and 8 s, 8 directions)")
+    print(experiments.shove_table(push).to_string())
+    fell = push[push.fell]
+    print(f"falls {len(fell)}/{len(push)}; upright again at 12 s after a fall: "
+          f"{int(fell.upright_end.sum())}/{len(fell)}")  # fmt: skip
+
+
 def main(duck: str = "open") -> None:
     get_duck(duck).require("report")
+    if duck == "micro":
+        return main_micro()
     df = pd.read_parquet(trace.trace_path(duck))
     exp = pd.read_parquet(experiments.out_path(duck))
 

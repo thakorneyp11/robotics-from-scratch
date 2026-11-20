@@ -153,7 +153,7 @@ Sim means `Open_Duck_Playground/playground/open_duck_mini_v2/` at `b9be205`. Rea
 Every script takes `--duck open|micro` (default `open`):
 
 - `open`: Open Duck Mini v2, everything above.
-- `micro`: Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl). For now this is only the adapter (`ducks/microduck.py`): joint order, home pose, the 61-number observation layout and the pinned sources. Its simulation comes in phase 2, and until then every script exits with `not implemented yet (phase N)`.
+- `micro`: Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl). `ducks/microduck.py` is a headless port of its CPU rehearsal script, `scripts/infer_policy.py`, with the same BAM actuator model of the XL330 servos. `check_parity.py`, `trace.py`, `experiments.py`, `report.py` and `stack_map.py` work for it. The training and render scripts still exit with `not implemented yet (phase N)`.
 
 Each duck reads and writes its own folders, named by its `--duck` value:
 
@@ -168,6 +168,32 @@ uv run python report.py --duck open
 uv run python fetch_vendor.py --duck micro    # the two Pollen repos + the published policies
 ```
 
+## Microduck: what the trace shows
+
+First numbers only; the side-by-side comparison with Open Duck comes later. All from `report.py --duck micro`. The walk policy is `velstand.onnx`, the "walk" entry of Pollen's published policy set.
+
+- **The port matches Pollen's script bit for bit.** `check_parity.py --duck micro` runs the real `infer_policy.py`, with the viewer, terminal and wall clock stubbed out. In five cases (0.15 and 0.3 m/s, zero command, a sit-stand flip and a ground pick) observations, actions, motor targets, joint state and BAM torques are identical to the last bit. The script's own 100-step BAM check also passes on MuJoCo 4.0.1.
+- **From a standstill, it doesn't walk at 0.15 m/s.** In the 16 s trace (the Open Duck schedule) it moves 4 mm forward and turns at 0.003 rad/s against 0.6 commanded. No five-seed config walks at 0.15 m/s except one with a broken sensor input (see the raw-accelerometer result below). Already moving, it keeps going: after 3 s at 0.3 m/s it holds 0.0502 m/s at 0.15 (E8). The training config has no deadband (its command thresholds are 0.01 m/s), so the policy learned this on its own.
+- **At 0.3 m/s it walks at 0.0985 m/s, 33 % of the command**: 2.50 strides per second, 3.9 cm steps, no falls.
+- **The last action is the gait.** Zero it in the observation and the duck stands still at 0.3 m/s (−100 %). On Open Duck, zeroing the three-action history cost 85 %.
+- **There is no clock to break.** Unlike Open Duck, the Microduck observation has no phase input. Changing the control rate shifts speed smoothly: −25 % at 66.7 Hz, +13 % at 40 Hz, +25 % at 33.3 Hz. Slower control gives longer steps (5.5 vs 3.9 cm) at a lower stride rate.
+- **Raw accelerometer in place of projected gravity** (the script's `--raw-accelerometer`): at 0.3 m/s it walks backwards (−0.0731 m/s) and tips up to 71.5°. It is also the only config that moves at 0.15 m/s (0.0894 m/s, 1 fall in 5).
+- **Sim vs training vs robot, at 0.3 m/s:**
+  - The training setup (`as_trained`: backlash, all-collision model, implicitfast, 3–6 step command delay) walks 37 % faster, with 7.3 cm steps.
+  - Backlash alone: +11 %.
+  - MuJoCo's position actuator instead of BAM: +15 %, but with 0.745 m of sideways drift.
+  - The robot's action path (`as_deployed`: scale 0.9, low-pass 0.5/0.7): −9 %. Scale 0.9 alone is −14 %, the low-pass alone +13 %.
+  - A 6.5 V pack: −12 %. With the robot's voltage compensation on, +1 %.
+- **It gets back up.** In Open Duck's shove test (shoves at 4 s and 8 s, 8 directions), the duck falls past horizontal in 33 of 96 runs. It is upright again by 12 s after all 33 falls. At 0.15 m/s: no falls up to 0.6 m/s, 2/8 at 0.75, 6/8 at 1.0, 7/8 at 1.2. Velstand is trained to get up, and here it does.
+- **Timing on this PC:** sense, observation, ONNX and action take 79.5 µs (median) of the 20 ms budget. The four 5 ms physics steps, with BAM updating the friction every step, take 336 µs.
+
+Two things to know when reading these numbers:
+
+- **The low-pass filter.** The robot's runtime says its 0.5/0.7 low-pass is "the values the alpha policies are TRAINED with" (`deploy/robotd.toml:232-235`, `robotd/src/control.rs:63-67`). The training configs at the pinned `microduck_rl` commit have no action filter, and Pollen's notes there say the policies are unfiltered.
+- **The training model.** The published walk policy trained on the all-collisions robot with backlash. `infer_policy.py` loads the ground-contact robot without backlash, so `reference` mode does too.
+
+The stack map, drawn from the pinned sources: `media/micro/stack_map.png`.
+
 ## Files
 
 | File | What it does |
@@ -175,11 +201,12 @@ uv run python fetch_vendor.py --duck micro    # the two Pollen repos + the publi
 | `fetch_vendor.py` | Clones each duck's repos into `vendor/` at pinned SHAs (idempotent; `vendor/` is gitignored). `--duck micro` also downloads the Microduck policies from Hugging Face at a pinned revision. |
 | `ducks/` | The duck registry: `get_duck(name)`, `add_duck_arg(parser)`, and the `Duck` interface (`base.py`) with one adapter per robot (`open_duck.py`, `microduck.py`) |
 | `ducks/open_duck.py` | `DuckSim`, a headless port of `MjInfer` with experiment knobs, plus a per-stage record of every control step. `duck.py` re-exports it for old imports. |
-| `check_parity.py` | Gate: the port equals the vendor's `MjInfer.run()` bit for bit, and the themed scene has identical physics. `demo.py` runs it first. |
-| `trace.py` | One 16 s walk → `data/open/trace.parquet` (800 rows × 236 columns). `--view` opens a live viewer paced to real time (needs a display, e.g. `DISPLAY=:0` on WSLg); same trajectory, but `us_physics` then includes the sleeps. |
-| `experiments.py` | The 115-run sweep → `data/open/experiments.parquet` |
+| `ducks/microduck.py` | `MicroduckSim`, a headless port of microduck_rl's `infer_policy.py`. It uses the BAM actuators and the skill state machine (sit-stand, ground pick, kicks, roulade), and has three modes: `reference` (the script), `as_trained` and `as_deployed`. |
+| `check_parity.py` | Gate: the port equals the vendor loop bit for bit (Open: `MjInfer.run()`; Microduck: `infer_policy.py`), and the themed scene has identical physics. `demo.py` runs it first. |
+| `trace.py` | One 16 s walk → `data/<duck>/trace.parquet` (Open: 800 rows × 236 columns; Microduck: 800 × 217). `--view` opens a live viewer paced to real time (needs a display, e.g. `DISPLAY=:0` on WSLg); same trajectory, but `us_physics` then includes the sleeps. |
+| `experiments.py` | The sweep → `data/<duck>/experiments.parquet` (Open: 115 runs; Microduck: 145 runs at 0.15 and 0.3 m/s, plus the 96-run shove test → `shove.parquet`) |
 | `vendor_walk.py` | Drives the vendor's own `MjInfer` headless. Run it in either environment to compare MuJoCo versions. |
-| `stack_map.py` | `media/open/stack_map.png`, drawn from the duck's `stack_map` rows |
+| `stack_map.py` | `media/<duck>/stack_map.png`, drawn from the duck's `stack_map` rows |
 | `train_progress.py` | Retrains with the vendor code in the vendor env, a checkpoint every 100 PPO iterations |
 | `training_eval.py` / `training_video.py` | Walk + shove tests per checkpoint; `training.mp4`, `training.gif`, `training_chart.png` |
 | `report.py` | Prints every number quoted in this README from the parquet files |

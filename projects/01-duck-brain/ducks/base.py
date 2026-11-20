@@ -76,10 +76,17 @@ class Duck:
     pins: dict[str, tuple[str, str]] = field(default_factory=dict)
     # script stem -> phase of the plan that implements it for this duck; absent = works
     todo: dict[str, int] = field(default_factory=dict)
+    to_frame: Callable[..., Any] | None = None  # (records) -> DataFrame, one row per step
+    stages: tuple[str, ...] = ()  # the per-step timing columns us_<stage>
 
     @property
     def obs_dim(self) -> int:
         return sum(n for _, n in self.obs_slices)
+
+    @property
+    def command_dim(self) -> int:
+        """Width of the command block; the twist (vx, vy, wz) is its first three slots."""
+        return dict(self.obs_slices)["command"]
 
     @property
     def policy(self) -> Path:

@@ -427,4 +427,6 @@ DUCK = Duck(
     config=Config,
     stack_map=STACK,
     pins=dict(REPOS),
+    to_frame=to_frame,
+    stages=STAGES,
 )
