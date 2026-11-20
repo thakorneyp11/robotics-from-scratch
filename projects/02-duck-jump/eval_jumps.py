@@ -72,6 +72,11 @@ def rollout(env, wrapped, policy, steps: int) -> dict:
     obs = wrapped.get_observations()
     alive = torch.ones(n, dtype=torch.bool, device=env.device)
     rec = {k: [] for k in ("trunk_z", "com_z", "foot_z", "airborne", "feet", "tilt", "qd", "alive")}
+    onefoot = "onefoot_hold" in env.reward_manager.active_terms
+    if onefoot:  # one-foot tasks: the commanded support foot (constant within an episode)
+        from rfs_duck_tasks.tasks.mdp_onefoot import support_is_left
+
+        rec["support_left"] = []
     origins_z = env.scene.env_origins[:, 2]
     for _ in range(steps):
         d = robot.data
@@ -89,6 +94,8 @@ def rollout(env, wrapped, policy, steps: int) -> dict:
         rec["tilt"].append(torch.rad2deg(torch.acos(cos_t)).cpu().numpy())
         rec["qd"].append(d.joint_vel.abs().max(dim=-1).values.cpu().numpy())
         rec["alive"].append(alive.cpu().numpy().copy())
+        if onefoot:
+            rec["support_left"].append(support_is_left(env).cpu().numpy())
         with torch.no_grad():
             act = policy(obs)
         obs, _, dones, extras = wrapped.step(act)

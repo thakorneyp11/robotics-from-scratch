@@ -125,9 +125,12 @@ def _update(env, asset) -> dict:
     return s
 
 
-def _pay_frontier(env, s: dict, zmax_key: str, paid_key: str, height_scale: float):
-    delta = (s[zmax_key] - s[paid_key]).clamp(min=0.0)
-    s[paid_key] = torch.maximum(s[paid_key], s[zmax_key])
+def _pay_frontier(
+    env, s: dict, zmax_key: str, paid_key: str, height_scale: float, cap: float | None = None
+):
+    zmax = s[zmax_key] if cap is None else torch.minimum(s[zmax_key], s["z0"] + cap)
+    delta = (zmax - s[paid_key]).clamp(min=0.0)
+    s[paid_key] = torch.maximum(s[paid_key], zmax)
     # mjlab multiplies every reward by step_dt: dividing here makes the episode sum
     # weight * (height gained / height_scale), independent of dt
     return delta / (env.step_dt * height_scale)
@@ -138,15 +141,18 @@ def jump_height_air(
     env,
     height_scale: float = 0.05,
     close_s: float = CLOSE_S,
+    cap: float | None = None,
     asset_cfg: SceneEntityCfg = _ROBOT,
 ) -> torch.Tensor:
     """Pay increments of the in-flight COM-height frontier: one weight unit per
     `height_scale` metres of apex above z0. Max-so-far, so hovering, re-hopping to the same
-    height or bouncing pays nothing; only a new record does."""
+    height or bouncing pays nothing; only a new record does. With `cap`, height above
+    z0 + cap pays nothing (the paid frontier, and so jump_clawback, stops there; the apex
+    latch still sees the true height)."""
     s = jump_state(env)
     s["close_s"] = close_s
     s = _update(env, env.scene[asset_cfg.name])
-    return _pay_frontier(env, s, "zmax_air", "paid_air", height_scale)
+    return _pay_frontier(env, s, "zmax_air", "paid_air", height_scale, cap)
 
 
 def jump_height_ground(

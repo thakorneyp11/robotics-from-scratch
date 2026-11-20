@@ -76,6 +76,9 @@ _JUMP_ONEFOOT = dict(
     every=150,  # 11 checkpoints: 0, 150, ..., 1350, 1499
     warm_start=True,
 )
+_JO_RUNS = MICRO_RL / "logs/rsl_rl/rfs_jump_onefoot"
+JUMP_ONEFOOT_V1_1A0 = _JO_RUNS / "2026-11-21_02-46-35_jump_onefoot_1a0_s42/model_1499.pt"
+JUMP_ONEFOOT_V1_1A75 = _JO_RUNS / "2026-11-21_04-10-58_jump_onefoot_1a75_s42/model_1499.pt"
 # phase 2c, gap jump: warm start from the best JumpHigh v2 checkpoint at the same current limit
 # (same 61/76 layout), the same checkpoints as the one-foot jump.
 JUMP_GAP_INIT_1A0 = JUMP_HIGH_BEST_1A0
@@ -142,6 +145,26 @@ TASKS = {
         unit="duck-jump-onefoot-1a75",
         run_name="jump_onefoot_1a75_s42",
         init_checkpoint=JUMP_HIGH_BEST_1A75,
+    ),
+    # stage B v2 (height pay capped at 3 cm, onefoot_env_cfg.HEIGHT_CAP): continues from v1's
+    # last checkpoint at the same current, which already lands and briefly holds one foot
+    "jump_onefoot_v2_1a0": dict(
+        _JUMP_ONEFOOT,
+        iterations=1000,
+        every=100,
+        task_id="Rfs-JumpOneFoot-Backlash-MicroDuck",
+        unit="duck-jump-onefoot-v2-1a0",
+        run_name="jump_onefoot_v2_1a0_s42",
+        init_checkpoint=JUMP_ONEFOOT_V1_1A0,
+    ),
+    "jump_onefoot_v2_1a75": dict(
+        _JUMP_ONEFOOT,
+        iterations=1000,
+        every=100,
+        task_id="Rfs-JumpOneFoot-Backlash-1A75-MicroDuck",
+        unit="duck-jump-onefoot-v2-1a75",
+        run_name="jump_onefoot_v2_1a75_s42",
+        init_checkpoint=JUMP_ONEFOOT_V1_1A75,
     ),
     # phase 2c: gap jump (rfs_duck_tasks/tasks/jump_gap_env_cfg.py), warm start from JumpHigh v2
     "jump_gap_1a0": dict(

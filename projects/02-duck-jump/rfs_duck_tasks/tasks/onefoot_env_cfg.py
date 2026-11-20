@@ -19,7 +19,8 @@ Stage B, Rfs-JumpOneFoot-Backlash[-1A75]-MicroDuck (4 s): JumpHigh's vertical ju
 `jump_clawback`, imported from mdp.py), then land on the support foot and hold it. The frontier
 closes 2 s before the timeout, so every paid jump has 2 s to land and confirm a 1 s hold. Warm
 start: a JumpHigh checkpoint.
-  jump_height_air/ground, jump_clawback  as JumpHigh (+10 / +2 per 5 cm, -1)
+  jump_height_air/ground, jump_clawback  as JumpHigh (+10 / +2 per 5 cm, -1); v2: the air
+                          frontier pays only up to HEIGHT_CAP = 3 cm above z0
   onefoot_hold          +4  per s of hold, for 2 s after the apex, x min(1, apex / 2 cm)
   com_over_support      +1  per s, same gate
   onefoot_landing_bonus +5  once: 1 s of consecutive hold after the apex, the lifted foot never
@@ -63,6 +64,12 @@ JUMP_CLOSE_S = 2.0  # stage B frontier closes this long before the timeout
 LAND_WINDOW_S = 2.0  # stage B one-foot pay window after the apex (= JUMP_CLOSE_S)
 CONFIRM_S = 1.0  # stage B: consecutive hold that confirms a one-foot landing
 LAND_FULL_HEIGHT = 0.02  # apex at which the stage B one-foot pay reaches full weight
+# stage B v2: the in-flight height frontier pays only up to 3 cm above z0. v1 (no cap) kept
+# raising the jump (COM +4.6 -> +5.6 cm at 1.0 A) while onefoot_landing_bonus stayed 0 for all
+# 1500 iterations at both currents (height paid ~2.6 per episode vs hold ~0.8): trick 1 owns
+# height, this task is the landing. 3 cm > LAND_FULL_HEIGHT, so a capped jump still earns the
+# full landing pay.
+HEIGHT_CAP = 0.03
 # Measured on the built env (4 envs, play cfg, HOME targets for 0.5 s, 2026-11-20): foot sites
 # 0.085 m apart, at base-frame y +0.044 (left) / -0.041 (right); the whole-robot COM sits
 # 0.041-0.051 m from the left foot's site. std 0.03 pays exp(-(0.046 / 0.03)^2) ~ 0.1 of the
@@ -138,11 +145,13 @@ def make_onefoot_stand_env_cfg(
 
 
 def make_jump_onefoot_env_cfg(
-    play: bool = False, max_current: float = MAX_CURRENT_A
+    play: bool = False, max_current: float = MAX_CURRENT_A, height_cap: float | None = HEIGHT_CAP
 ) -> ManagerBasedRlEnvCfg:
-    """Stage B: jump (JumpHigh's frontier), land on the commanded foot and hold it."""
+    """Stage B: jump (JumpHigh's frontier, paid up to `height_cap`; None = v1, uncapped), land
+    on the commanded foot and hold it."""
     cfg = _onefoot_base(play, max_current)
     cfg.rewards["jump_height_air"].params["close_s"] = JUMP_CLOSE_S
+    cfg.rewards["jump_height_air"].params["cap"] = height_cap
     assert cfg.rewards["jump_clawback"].params == {
         "air_weight": AIR_W, "ground_weight": GROUND_W, "height_scale": HEIGHT_SCALE
     }  # fmt: skip

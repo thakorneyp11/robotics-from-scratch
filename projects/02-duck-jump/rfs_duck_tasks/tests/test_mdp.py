@@ -106,6 +106,21 @@ def test_frontier_pays_a_record_once(env):
     assert sum(out[first:]) == 0.0
 
 
+def test_frontier_cap_stops_pay_and_clawback_at_cap(env):
+    # stage B v2: a 5 cm hop under a 3 cm cap pays 3 cm; a fall then claws back those 3 cm
+    import functools
+
+    capped = functools.partial(mdp.jump_height_air, cap=0.03)
+    capped.__name__ = "capped"
+    traj = settle() + hop(STAND_Z + 0.05) + settle(3)
+    out = run(env, traj, [capped])["capped"]
+    assert sum(out) * DT == pytest.approx(0.03 / 0.05, rel=0.05)
+    s = mdp.jump_state(env)
+    assert float(s["paid_air"][0] - s["z0"][0]) == pytest.approx(0.03, rel=0.05)
+    # the apex latch still records the true height (the landing pay scales with it)
+    assert float(s["apex_h"][0]) > 0.04
+
+
 def test_frontier_needs_flight(env):
     # trunk rises 3 cm but the robot never leaves the ground: no air frontier, a capped
     # ground frontier
