@@ -261,11 +261,35 @@ def _full_collision(spec: mujoco.MjSpec) -> None:
             g.contype, g.conaffinity = 0, 0
 
 
+def _mjlab_collision(spec: mujoco.MjSpec) -> None:
+    """FULL_COLLISION as mjlab 1.3.0's CollisionCfg.edit_spec really applies it to the walk
+    robot (spec_config.py:263-300): the *_collision geoms get the settings, but of the others
+    only NAMED geoms are disabled (edit_spec looks each one up by name), so the unnamed
+    class="collision" meshes keep colliding. For robot_walk_backlash.xml that is the two
+    soles plus the trunk's power_support and both "leg" meshes, checked against mjlab's own
+    Entity build (5 robot geoms; _full_collision would leave only the soles)."""
+    world = {g.name for g in spec.worldbody.geoms}
+    for g in spec.geoms:
+        if g.name in world:
+            continue
+        if g.name.endswith("_collision"):
+            foot = g.name in FOOT_GEOMS
+            g.contype, g.conaffinity = 1, 1
+            g.condim = 3 if foot else 1
+            g.priority = 1 if foot else 0
+            if foot:
+                g.friction[0] = 1.0
+        elif g.name:
+            g.contype, g.conaffinity = 0, 0
+
+
 def scene_spec(
     collisions: str = "groundcontact", backlash: bool = False, scene: str = "default"
 ) -> mujoco.MjSpec:
-    """The vendor scene: scene.xml / scene_backlash.xml (what infer_policy.py loads), or the
-    training robot robot_allcollisions[_backlash].xml with scene.xml's floor added.
+    """The vendor scene: scene.xml / scene_backlash.xml (what infer_policy.py loads), or a
+    training robot with scene.xml's floor added: "allcollisions" = robot_allcollisions
+    [_backlash].xml (VelStand), "walk" = robot_walk[_backlash].xml (the Velocity walk task;
+    collision geoms as mjlab sets them, see _mjlab_collision).
     scene "ball" / "rollers" loads scene_ball.xml / scene_rollers.xml (no variants)."""
     fetch(duck="micro", verbose=False)
     if scene != "default":
@@ -275,11 +299,11 @@ def scene_spec(
     if collisions == "groundcontact":
         return mujoco.MjSpec.from_file(str(XML_DIR / ("scene_backlash.xml" if backlash else
                                                       "scene.xml")))  # fmt: skip
-    if collisions != "allcollisions":
+    if collisions not in ("allcollisions", "walk"):
         raise ValueError(collisions)
-    name = "robot_allcollisions_backlash.xml" if backlash else "robot_allcollisions.xml"
+    name = f"robot_{collisions}_backlash.xml" if backlash else f"robot_{collisions}.xml"
     spec = mujoco.MjSpec.from_file(str(XML_DIR / name))
-    _full_collision(spec)
+    (_mjlab_collision if collisions == "walk" else _full_collision)(spec)
     _add_floor(spec)
     return spec
 
@@ -968,8 +992,6 @@ STACK = StackMap(
 
 # script stem -> phase of the plan that implements it for the Microduck
 TODO = {
-    "training_eval": 3,
-    "training_video": 3,
     "demo": 4,
 }
 

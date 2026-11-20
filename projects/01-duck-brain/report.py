@@ -1,6 +1,7 @@
 """Print every number the README quotes, straight from data/<duck>/*.parquet.
 
 uv run python report.py [--duck open|micro]   (after trace.py and experiments.py, or make demo)
+  --duck micro also prints the retrain (--run walk) and training_eval.py's tables
 """
 
 import argparse
@@ -94,10 +95,62 @@ def main_micro() -> None:
           f"{sorted(fell[~fell.upright_end].tilt_end.round(0).tolist())}")  # fmt: skip
 
 
-def main(duck: str = "open") -> None:
+def main_micro_training(run: str = "walk") -> None:
+    """The Microduck retrain (train_progress.py --duck micro, training_eval.py --duck micro)."""
+    import json
+    import re
+
+    import training_eval as te
+    from train_progress import MICRO_TASKS, SAVE_INTERVAL
+
+    task = MICRO_TASKS[run]
+    log = te.train_dir("micro") / f"{task['run_name']}.log"
+    print(f"\n== training run {run!r}: {task['task_id']}, {task['num_envs']} envs, "
+          f"{task['iterations']} iterations, checkpoint every {SAVE_INTERVAL}")  # fmt: skip
+    text = log.read_text()
+    elapsed = re.findall(r"Time elapsed: (\S+)", text)[-1]
+    total = int(re.findall(r"Total steps: (\d+)", text)[-1])
+    per = total / task["iterations"]
+    print(f"rsl_rl log: total steps {total:,} (= {per:,.0f} per iteration = "
+          f"{task['num_envs']} envs x {per / task['num_envs']:.0f} steps), "
+          f"time elapsed {elapsed}")  # fmt: skip
+    ex = [json.loads(line) for line in (te.run_dir("micro", run) / "exports.jsonl").open()]
+    print(f"exports: {len(ex)} ONNX checkpoints, torch-vs-ONNX probe max |diff| "
+          f"{max(e['probe_max_abs_diff'] for e in ex):.1e}")  # fmt: skip
+    tm = te.training_metrics("micro", run)
+    cols = {"Train/mean_reward": "reward", "Train/mean_episode_length": "episode_len",
+            "Metrics/twist/error_vel_xy": "err_vel_xy", "Metrics/twist/error_vel_yaw": "err_yaw",
+            "Episode_Termination/fell_over": "fell_over"}  # fmt: skip
+    pts = [e["iteration"] for e in ex]
+    print("training metrics at the checkpoints (rsl_rl's per-iteration values):")
+    print(tm.loc[pts, list(cols)].rename(columns=cols).round(3).to_string())
+    r = tm["Train/mean_reward"]
+    print(f"reward max {r.max():.1f} at iteration {r.idxmax()}; 50-iteration mean at the end "
+          f"{r.iloc[-50:].mean():.1f}; episode length max "
+          f"{tm['Train/mean_episode_length'].max():.0f} of 1000")  # fmt: skip
+    terms = [k for k in tm.columns if k.startswith("Episode_Reward/")]
+    tot = tm[terms].sum(axis=1) * 20.0
+    print(f"Episode_Reward/* x 20 s (episode length) summed, vs Train/mean_reward at "
+          f"{tm.index[-1]}: {tot.iloc[-1]:.1f} vs {r.iloc[-1]:.1f}")  # fmt: skip
+    print("largest per-episode reward terms (Episode_Reward/* x 20 s):")
+    for it in te.MICRO_RUNS[run]["show"]:
+        if it in tm.index:
+            row = (tm.loc[it, terms] * 20.0).sort_values(key=abs, ascending=False)
+            top = ", ".join(f"{k.split('/')[-1]} {v:+.1f}" for k, v in row.iloc[:4].items())
+            print(f"  {it:5d}: {top}")
+    path = te.out_path("micro", run)
+    if not path.exists():
+        print(f"(no {path.name}: run training_eval.py --duck micro --run {run})")
+        return
+    print(f"\n== {path.name} / {te.push_path('micro', run).name}")
+    te.print_micro(pd.read_parquet(path), pd.read_parquet(te.push_path("micro", run)))
+
+
+def main(duck: str = "open", run: str = "walk") -> None:
     get_duck(duck).require("report")
     if duck == "micro":
-        return main_micro()
+        main_micro()
+        return main_micro_training(run)
     df = pd.read_parquet(trace.trace_path(duck))
     exp = pd.read_parquet(experiments.out_path(duck))
 
@@ -143,4 +196,7 @@ def main(duck: str = "open") -> None:
 
 
 if __name__ == "__main__":
-    main(add_duck_arg(argparse.ArgumentParser()).parse_args().duck)
+    ap = add_duck_arg(argparse.ArgumentParser())
+    ap.add_argument("--run", default="walk", help="Microduck training run to report (walk)")
+    a = ap.parse_args()
+    main(a.duck, a.run)
