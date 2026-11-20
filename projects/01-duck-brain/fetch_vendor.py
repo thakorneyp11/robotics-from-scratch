@@ -57,10 +57,17 @@ MICRO_HW = VENDOR / "microduck"
 # Published policies (Hugging Face model repo, not git-cloned: files fetched one by one).
 # The revision is the full commit SHA of 236d183. manifest.json gives velstand.onnx the
 # "walk" slot (trained from microduck_rl 53fb7d1, not the 0daab16 pinned above);
-# alpha_walking.onnx is the earlier walking policy.
+# alpha_walking.onnx is the earlier walking policy. alpha_sitstand.onnx (posture flag) and
+# alpha_ground_pick.onnx (phase-encoded) are the two scripted skills check_parity.py replays.
 MICRO_HF_REPO = "pollen-robotics/microduck-policies"
 MICRO_HF_REV = "236d1835b03ac7b45d962efbf2fe3a6940206112"
-MICRO_HF_FILES = ("manifest.json", "velstand.onnx", "alpha_walking.onnx")
+MICRO_HF_FILES = (
+    "manifest.json",
+    "velstand.onnx",
+    "alpha_walking.onnx",
+    "alpha_sitstand.onnx",
+    "alpha_ground_pick.onnx",
+)
 MICRO_POLICIES = VENDOR / "microduck-policies"
 MICRO_WALK_ONNX = MICRO_POLICIES / "velstand.onnx"
 

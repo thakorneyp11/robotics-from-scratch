@@ -1,16 +1,26 @@
-"""Gate: duck.DuckSim reproduces the vendor's MjInfer.run() exactly, and the themed scene
+"""Gate: each duck's port reproduces its vendor's own sim loop exactly, and the themed scene
 has the same physics as the vendor scene.
 
-uv run python check_parity.py [--duck open]
+uv run python check_parity.py [--duck open|micro]
 
-The vendor class is imported for real. Only what the headless box can't provide is
-stubbed: the viewer window (a fake whose sync() records qpos and stops after N steps),
-real-time sleeps, and two jax-only imports (`base.get_assets`, `utils.LowPassActionFilter`,
-which mujoco_infer.py constructs but never uses). Commands are set on the instance.
+open   duck.DuckSim vs Open_Duck_Playground's MjInfer.run(). The vendor class is imported for
+       real. Only what the headless box can't provide is stubbed: the viewer window (a fake
+       whose sync() records qpos and stops after N steps), real-time sleeps, and two jax-only
+       imports (`base.get_assets`, `utils.LowPassActionFilter`, which mujoco_infer.py
+       constructs but never uses). Commands are set on the instance.
+micro  ducks.microduck.MicroduckSim(mode="reference") vs microduck_rl's scripts/infer_policy.py,
+       whose main() runs for real with: the viewer stubbed (a fake that stops after N control
+       steps and records the state at each sync), a fake wall clock (time.time() returns t,
+       time.sleep(d) adds d; the script's skill timers run on it), and key presses scripted
+       through TerminalInput.get_keys. Four cases: walking at 0.15 m/s, zero command, a
+       sit-stand flip, a ground pick. Before them, the BAM checks of microduck_rl's
+       tests/test_infer_policy_bam.py, on our MuJoCo.
 """
 
 import argparse
 import contextlib
+import importlib.util
+import io
 import os
 import sys
 import tempfile
@@ -103,8 +113,217 @@ def run_port(themed: bool) -> tuple[np.ndarray, np.ndarray]:
     return np.array([r["obs"] for r in recs]), np.array(qpos)
 
 
+# --- Microduck ---------------------------------------------------------------------------------
+MICRO_CASES = {
+    # name: (extra argv, {control step: [keys]}, control steps, port Config kwargs)
+    # From standing, velstand does not step at 0.15 m/s; at 0.3 m/s it walks.
+    "walk 0.15 m/s": (["--lin-vel-x", "0.15"], {}, 300, {"vx": 0.15}),
+    "walk 0.3 m/s": (["--lin-vel-x", "0.3"], {}, 400, {"vx": 0.3}),
+    "zero command": ([], {}, 300, {}),
+    "sit-stand flip": (["--sitstand", "alpha_sitstand.onnx"], {50: ["y"], 250: ["y"]}, 400,
+                       {"skill": "sitstand", "events": ((1.0, "sit"), (5.0, "sit"))}),
+    "ground pick": (["--lin-vel-x", "0.1", "--ground-pick", "alpha_ground_pick.onnx"],
+                    {50: ["g"]}, 250,
+                    {"vx": 0.1, "skill": "ground_pick", "events": ((1.0, "ground_pick"),)}),
+}  # fmt: skip
+
+
+def _load_infer_policy():
+    from fetch_vendor import MICRO_RL
+
+    sys.dont_write_bytecode = True  # leave vendor/microduck_rl untouched
+    spec = importlib.util.spec_from_file_location(
+        "infer_policy_vendor", MICRO_RL / "scripts" / "infer_policy.py"
+    )
+    ip = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ip)
+    return ip
+
+
+def run_micro_vendor(argv: list[str], keys: dict[int, list[str]], ticks: int) -> dict:
+    """infer_policy.main() for `ticks` control steps, recording every step."""
+    from fetch_vendor import MICRO_POLICIES, MICRO_RL, MICRO_WALK_ONNX
+
+    ip = _load_infer_policy()
+    rec = {k: [] for k in ("obs", "action", "q_target", "qpos", "qvel", "after_qpos",
+                           "after_qvel", "torque", "policy")}  # fmt: skip
+
+    orig_infer, orig_apply = ip.PolicyInference.infer, ip.PolicyInference.apply_action
+
+    def infer(self):
+        rec["obs"].append(self.get_observations())
+        rec["qpos"].append(self.data.qpos.copy())
+        rec["qvel"].append(self.data.qvel.copy())
+        action = orig_infer(self)
+        rec["action"].append(action.copy())
+        rec["policy"].append(self.current_policy)
+        return action
+
+    def apply_action(self, action):
+        orig_apply(self, action)
+        rec["q_target"].append(self.bam_ctrl.q_target.copy())
+
+    class FakeViewer:
+        def __init__(self, data):
+            self.data = data
+            self.user_scn = types.SimpleNamespace(ngeom=0, maxgeom=0, geoms=[])
+
+        def is_running(self):
+            return len(rec["action"]) < ticks
+
+        def sync(self):
+            if rec["action"]:  # not the sync before the loop
+                rec["after_qpos"].append(self.data.qpos.copy())
+                rec["after_qvel"].append(self.data.qvel.copy())
+                rec["torque"].append(self.data.ctrl.copy())
+
+    @contextlib.contextmanager
+    def launch_passive(model, data, **kw):
+        yield FakeViewer(data)
+
+    n_get_keys = [0]
+
+    def get_keys(self):
+        n_get_keys[0] += 1
+        return keys.get(n_get_keys[0] - 1, [])
+
+    clock = [0.0]
+    saved = (mujoco.viewer.launch_passive, time.time, time.sleep, sys.argv, os.getcwd())
+    ip.PolicyInference.infer, ip.PolicyInference.apply_action = infer, apply_action
+    ip.TerminalInput.__enter__ = lambda self: self
+    ip.TerminalInput.__exit__ = lambda self, *exc: None
+    ip.TerminalInput.get_keys = get_keys
+    mujoco.viewer.launch_passive = launch_passive
+    time.time = lambda: clock[0]
+    time.sleep = lambda d: clock.__setitem__(0, clock[0] + d)
+    policies = {f: str(MICRO_POLICIES / f) for f in ("alpha_sitstand.onnx",
+                                                    "alpha_ground_pick.onnx")}  # fmt: skip
+    sys.argv = ["infer_policy.py", "--walking", str(MICRO_WALK_ONNX), "--new-cmd-obs",
+                *[policies.get(a, a) for a in argv]]  # fmt: skip
+    try:
+        os.chdir(MICRO_RL)  # the script's scene paths are relative to the repo root
+        with contextlib.redirect_stdout(io.StringIO()):
+            ip.main()
+    finally:
+        mujoco.viewer.launch_passive, time.time, time.sleep, sys.argv = saved[:4]
+        os.chdir(saved[4])
+    return {k: np.array(v) for k, v in rec.items()}
+
+
+def run_micro_port(kw: dict, ticks: int, themed: bool = False, model=None) -> dict:
+    from ducks import microduck as md
+    from fetch_vendor import MICRO_POLICIES
+
+    skill = kw.get("skill")
+    cfg = md.Config(
+        command=md.const_command(kw.get("vx", 0.0)),
+        events=kw.get("events", ()),
+        skill_onnx={skill: str(MICRO_POLICIES / f"alpha_{skill}.onnx")} if skill else {},
+    )
+    sim = md.MicroduckSim(cfg, model=model if model is not None else md.load_model(themed))
+    after = []
+
+    def grab(s):
+        if s.counter % s.decimation == 0:
+            after.append((s.data.qpos.copy(), s.data.qvel.copy()))
+
+    recs = sim.run(ticks * sim.control_dt, on_physics=grab, stop_on_fall=False)
+    return {
+        "obs": np.array([r["obs"] for r in recs]),
+        "action": np.array([r["action"] for r in recs]),
+        "q_target": np.array([r["ctrl"] for r in recs]),
+        "qpos": np.array([r["qpos"] for r in recs]),
+        "qvel": np.array([r["qvel"] for r in recs]),
+        "after_qpos": np.array([a[0] for a in after]),
+        "after_qvel": np.array([a[1] for a in after]),
+        "torque": np.array([r["torque"] for r in recs]),
+        "policy": np.array([r["policy"] for r in recs]),
+    }
+
+
+def micro_bam_gate() -> None:
+    """microduck_rl tests/test_infer_policy_bam.py, on the port's model and MuJoCo."""
+    from bam.model import load_model as bam_load
+    from ducks import microduck as md
+
+    sim = md.MicroduckSim(md.Config())
+    m, ctrl = sim.model, sim.bam_ctrl
+    bm = bam_load(motor_name=md.BAM_MOTOR, model=md.BAM_MODEL)
+    kt, R = bm.kt.value, bm.R.value
+    assert m.nu == 14 and len(ctrl.actuator) == 14
+    assert (m.actuator_gaintype == mujoco.mjtGain.mjGAIN_FIXED).all()
+    assert (m.actuator_biastype == mujoco.mjtBias.mjBIAS_NONE).all()
+    assert np.allclose(m.actuator_gainprm[:, 0], 1.0)
+    assert (m.actuator_forcelimited == 1).all()
+    assert np.allclose(m.actuator_forcerange[:, 1], 7.4 * kt / R)
+    dofs = m.jnt_dofadr[m.actuator_trnid[:, 0]]
+    assert np.allclose(m.dof_armature[dofs], bm.actuator.get_extra_inertia())
+    assert np.allclose(m.dof_solref[dofs], md.STIFF_SOLREF_FRICTION)
+    assert np.allclose(m.dof_solimp[dofs], md.STIFF_SOLIMP_FRICTION)
+    assert ctrl.model.actuator.kp == md.BAM_KP_FW and ctrl.model.actuator.max_current is None
+    for _ in range(100):
+        sim._physics_step(None)
+    assert not np.isnan(sim.data.qpos).any()
+    assert (np.abs(sim.data.ctrl) <= m.actuator_forcerange[0, 1] + 1e-9).all()
+    assert (m.dof_frictionloss[dofs] > 0).all()
+    assert np.allclose(m.dof_damping[dofs], bm.friction_viscous.value)
+    print(
+        f"BAM gate OK on mujoco {mujoco.__version__}: 14 XL330 torque motors, "
+        f"|tau| <= {m.actuator_forcerange[0, 1]:.3f} N m, friction rewritten every step"
+    )
+
+
+def main_micro() -> None:
+    from ducks import microduck as md
+
+    fetch(duck="micro", verbose=True)
+    micro_bam_gate()
+    ok = True
+    for name, (argv, keys, ticks, kw) in MICRO_CASES.items():
+        v = run_micro_vendor(argv, keys, ticks)
+        p = run_micro_port(kw, ticks)
+        assert v["obs"].shape == p["obs"].shape, (name, v["obs"].shape, p["obs"].shape)
+        diffs = {k: float(np.abs(v[k] - p[k]).max()) for k in
+                 ("obs", "action", "q_target", "qpos", "qvel", "after_qpos", "after_qvel",
+                  "torque")}  # fmt: skip
+        same_policy = bool((v["policy"] == p["policy"]).all())
+        switches = [f"{i}:{p['policy'][i]}" for i in range(1, ticks)
+                    if p["policy"][i] != p["policy"][i - 1]]  # fmt: skip
+        print(
+            f"[{name}] {ticks} control steps; policy switches {switches or 'none'}; "
+            f"same policy every step: {same_policy}"
+        )
+        print("   max |vendor - port|: " + ", ".join(f"{k} {d:.3g}" for k, d in diffs.items()))
+        print(
+            f"   base x after {ticks * 0.02:.0f} s: vendor {v['after_qpos'][-1, 0]:.4f} m, "
+            f"port {p['after_qpos'][-1, 0]:.4f} m"
+        )
+        exact = all(diffs[k] == 0 for k in ("obs", "action", "q_target"))
+        ok &= exact and same_policy and max(diffs.values()) <= 1e-12
+    # the themed scene, and two sims from one template model, must not change physics
+    walk = MICRO_CASES["walk 0.15 m/s"][3]
+    base = run_micro_port(walk, 300)
+    themed = run_micro_port(walk, 300, themed=True)
+    template = md.load_model()
+    first = run_micro_port(walk, 300, model=template)
+    second = run_micro_port(walk, 300, model=template)
+    d_theme = float(np.abs(themed["after_qpos"] - base["after_qpos"]).max())
+    d_reuse = float(np.abs(first["after_qpos"] - second["after_qpos"]).max())
+    print(f"max |qpos_themed - qpos_port| = {d_theme:.3g}")
+    print(f"max |qpos run 2 - run 1| (one template model) = {d_reuse:.3g}")
+    assert ok, "port diverges from infer_policy.py"
+    assert d_theme == 0, "themed scene changes physics"
+    assert d_reuse == 0, "a reused template model changes physics"
+    print(
+        "PARITY OK: port == infer_policy.py bit for bit in all cases; themed scene == vendor "
+        "physics"
+    )
+
+
 def main(duck: str = "open") -> None:
     get_duck(duck).require("check_parity")
+    if duck == "micro":
+        return main_micro()
     fetch(verbose=True)  # vendor/ is gitignored: clone it on a fresh checkout
     v_obs, v_q = run_vendor()
     p_obs, p_q = run_port(themed=False)

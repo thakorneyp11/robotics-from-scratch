@@ -1,7 +1,7 @@
 """The ducks this project can trace, behind one interface (`ducks.base.Duck`).
 
   open    Open Duck Mini v2 (apirrone), ducks/open_duck.py
-  micro   Pollen Robotics Microduck, ducks/microduck.py (adapter stub: phase 2)
+  micro   Pollen Robotics Microduck, ducks/microduck.py (port of microduck_rl infer_policy.py)
 
 Every script takes `--duck {open,micro}` (default open) and reads/writes data/<duck>/ and
 media/<duck>/. Adapters are imported lazily, so this module stays stdlib-only and
