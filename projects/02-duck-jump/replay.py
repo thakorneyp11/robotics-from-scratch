@@ -77,7 +77,7 @@ class ReplaySpec:
     backlash: bool = True
     foot: float = 1.0  # onefoot: +1 left, -1 right
     width: float = 0.10  # gap
-    d: float = 0.06  # gap: toe -> take-off edge at spawn (m)
+    d: float = 0.025  # gap: toe -> take-off edge at spawn (m), inside D_RANGE
     pre_s: float = 0.5
     post_s: float = 0.0
     as_trained: bool = False  # implicitfast 30/50, BAM command delay 3-6, joint_vel lag 1
@@ -358,7 +358,7 @@ def main() -> None:
     ap.add_argument("--as-trained", action="store_true")
     ap.add_argument("--foot", type=float, default=1.0)
     ap.add_argument("--width", type=float, default=0.10)
-    ap.add_argument("--d", type=float, default=0.06)
+    ap.add_argument("--d", type=float, default=0.025)
     ap.add_argument("--pre-s", type=float, default=0.5)
     a = ap.parse_args()
     for seed in a.seeds:

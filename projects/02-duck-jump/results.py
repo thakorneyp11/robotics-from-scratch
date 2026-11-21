@@ -67,10 +67,10 @@ JUMPED_MS = 40.0
 MIN_SURVIVAL = 0.5  # a checkpoint qualifies as "best" only if >= half its episodes survive
 GAP_MIN_SUCCESS = 0.8  # PlannerConfig.min_success
 CPU_GAP_WIDTHS = (0.05, 0.10, 0.15, 0.20)
-CPU_GAP_D = 0.06
+CPU_GAP_D = 0.025  # toe -> edge at spawn, inside gap_geometry.D_RANGE (0.5-4 cm)
 TRIAL_WIDTHS = (0.05, 0.10, 0.15, 0.20, 0.30)
 TRIAL_SEEDS = (0, 1)
-TRIAL_D = 0.06
+TRIAL_D = 0.025  # planner stop target = PlannerConfig.d_target, inside D_RANGE
 
 TASK_IDS = {
     ("jump_high", 1.0): "Rfs-JumpHigh-Flat-Backlash-MicroDuck",
@@ -293,6 +293,7 @@ def cpu_episodes(run: Run, iters: list[int], workers: int) -> pd.DataFrame:
 
     have = set()
     if len(old):
+        # no spawn distance in the key: after changing CPU_GAP_D, delete the gap runs' caches
         have = {(Path(o).name, s, sd, w, f) for o, s, sd, w, f in
                 zip(old.onnx, old.sim, old.seed, old.width, old.foot, strict=True)}  # fmt: skip
     todo = [j for j in jobs if key(*j) not in have]
@@ -442,7 +443,7 @@ def gap_trials(run: Run, best: dict, table: Path, workers: int) -> dict:
         tag = f"results_{mode}_{run.name}"
         cache = gt.OUT / tag / "summary.parquet"
         meta = gt.OUT / tag / "results_meta.json"
-        want = dict(onnx=onnx, table=str(table), amps=run.amps)
+        want = dict(onnx=onnx, table=str(table), amps=run.amps, d_target=TRIAL_D)
         if cache.exists() and meta.exists() and json.loads(meta.read_text()) == want:
             df = pd.read_parquet(cache)
         else:

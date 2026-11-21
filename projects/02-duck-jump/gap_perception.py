@@ -647,6 +647,10 @@ class PlannerConfig:
     d_lo: float | None = None  # accept d_hat in [d_lo, d_hi] (default: gap_geometry D_RANGE)
     d_hi: float | None = None
     d_tol: float = 0.01  # how far outside D_RANGE a d_hat may be (clipped into it)
+    # after a jump decision: head level (command 0), standing still, this long before the gap
+    # skill is triggered. Tried at 1.0 s (5 cm, 6 seeds x v0/v1, gap v2 1.0 A iteration 1200):
+    # it did not help (0/12 crossed with a confirmed hold vs 2/12 without), so 0 by default
+    ready_s: float = 0.0
 
 
 @dataclass
@@ -700,7 +704,8 @@ def gap_command(w: float, d: float) -> np.ndarray:
 
 @dataclass
 class Planner:
-    """The approach state machine: start -> approach -> settle -> scan -> decided.
+    """The approach state machine: start -> approach -> settle -> scan -> decided (-> ready
+    after cfg.ready_s with the head level, on a jump decision; `ready(t)`).
 
     `step(t, est)` returns the 13-D joystick command for this control step. The head pitch
     comes from LookDown; the twist is vx while approaching, 0 otherwise."""
@@ -717,6 +722,13 @@ class Planner:
 
     def _go(self, state: str, t: float) -> None:
         self.state, self.t_state = state, t
+
+    def ready(self, t: float) -> bool:
+        """A jump was decided and the ready hold (head level, standing) is over."""
+        return (
+            self.state == "decided" and self.decision is not None and self.decision.jump
+            and t - self.t_state >= self.cfg.ready_s
+        )  # fmt: skip
 
     def step(self, t: float, pose: PoseEstimate, est: EdgeEstimate) -> np.ndarray:
         c = np.zeros(13)
@@ -750,7 +762,10 @@ class Planner:
             u = (t - self.t_state) / cfg.scan_s
             a = min(u / 0.6, 1.0) if u < 0.6 else max(0.0, 1.0 - (u - 0.6) / 0.4)
             want = (1 - a) * self._scan_from + a * cfg.scan_deg
-        if self.state != "start" and (
+        jumping = self.state == "decided" and self.decision is not None and self.decision.jump
+        if jumping:
+            c[HEAD_PITCH_SLOT] = 0.0  # head level for the gap skill (see PlannerConfig.ready_s)
+        elif self.state != "start" and (
             self.state != "approach" or t - self.t_state >= cfg.head_delay_s
         ):
             c[HEAD_PITCH_SLOT] = self.look.update(pose, est, want_deg=want)

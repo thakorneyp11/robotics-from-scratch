@@ -11,10 +11,10 @@
 - **Transfer check** (`replay.py`): every exported checkpoint replayed in 01's CPU BAM sim at the same current limit, triggered the way 01's scheduler triggers Roulade, and measured the same way as the GPU eval.
 - The duck, its BAM servo model and the vendor clones come from [01 · duck-brain](../01-duck-brain), installed as the `rfs-01-duck-brain` workspace package (`from ducks import get_duck`), not copied.
 
-**Result:** one trick of three works.
+**Result:** the high jump works, the gap jump works at 5 cm, the one-foot landing does not.
 - **High jump: yes.** At the real robot's 1.0 A the best checkpoint (iteration 1800) rises 1.73 cm above its take-off COM (median of surviving jumpers, GPU eval, 50 Hz) with 120 ms of flight, and 63/64 episodes survive. Replayed in 01's CPU sim it survives 3/3 and rises 1.19 cm at 200 Hz, above the 0.8 cm best open-loop jump of Step 0, which could not land upright at all. At 1.75 A: 3.21 cm on the GPU, 64/64 survive.
 - **Landing on one foot: no.** The duck jumps and lands, but holds the commanded foot alone for a median 0.4 s (longest GPU episode 0.70 s); no episode reaches the 1 s that confirms a one-foot landing, at either current, with either reward. Standing on one foot without a jump works: 3.9 s of a 4 s episode on the GPU, 2.1–3.6 s in the CPU sim.
-- **Gap: 5 cm, two times in three.** The 1.0 A gap policy's best checkpoint (iteration 400) crosses no gap 100 % 9/9, 5 cm 6/9, 10 cm 2/9 and nothing from 15 cm up. That is below the planner's 80 % bar, so the full sense → estimate → plan loop measures the gap well (median width error 0.39 cm, distance error 0.09 cm, ToF only) and then correctly refuses every jump. Training was unstable: after ~1000 iterations the policy falls over in place at every gap.
+- **Gap: 5 cm.** The 1.0 A gap policy (v2, iteration 1200) crosses 5 cm 9/9 and 10 cm 7/9 on the GPU, and 5 cm 3/3 in both CPU sims from a standing start. In the full sense → estimate → plan → jump loop, from the ToF sensor only (median width error 0.33 cm, distance error 0.23 cm), the planner jumps the 5 cm gap in all 4 trials and refuses every gap from 10 cm up (16/16). Three of the four jumps land on the far platform but end crouched, below the 8 cm "standing" trunk height, so the 0.5 s success hold is not confirmed; one falls. The first gap reward collapsed in training; why, and the fix, below.
 
 See `media/chart.png`.
 
@@ -42,7 +42,7 @@ uv run --no-sync python report.py --rl     # every RL number in this README
 make demo P=02-duck-jump                   # media/hero.gif, long.mp4, chart.png
 ```
 
-`make demo` also writes `media/progress_<run>.mp4` (each run's checkpoints side by side, then its best take-off and landing in true slow motion). Every frame is a CPU BAM sim replay with a fixed camera; the gap chapter draws the ToF rays from `gap_perception`'s ray origins and directions, the true edges (white), the estimated edge brackets (orange), the planned arc (orange dots: a ballistic arc from the decision's w and d with the best measured take-off rise, a drawing of the plan, not a simulation) and the COM path, and includes a jump into the pit with the planner overridden.
+`make demo` also writes `media/progress_<run>.mp4` (each run's checkpoints side by side, then its best take-off and landing in true slow motion). Every frame is a CPU BAM sim replay with a fixed camera; the gap chapter draws the ToF rays from `gap_perception`'s ray origins and directions, the true edges (white), the estimated edge brackets (orange), the planned arc (orange dots: a ballistic arc from the decision's w and d with the best measured take-off rise, a drawing of the plan, not a simulation) and the COM path. It shows the planner jumping a 5 cm gap, refusing a 15 cm one, and, with the planner overridden, a jump into the pit at 20 cm.
 
 ## The three tricks, measured
 
@@ -63,15 +63,21 @@ Every number here is printed by `report.py --rl`, from `results.py` (GPU eval: 6
 | COM rise above take-off, surviving jumpers (GPU) | 0.96 cm | 3.09 cm |
 | **Stand on one foot** (stage A), best checkpoint | iteration 700 | iteration 600 |
 | commanded-foot hold, survivors (GPU / CPU ref / CPU as trained) | 3.88 / 2.14 / 3.52 s | 3.90 / 3.56 / 3.48 s |
-| **Gap jump**, best checkpoint | iteration 400 | iteration 500 |
-| success by gap width 0 / 5 / 10 / ≥ 15 cm (GPU, 9 each) | 9 / 6 / 2 / 0 of 9 | 5 / 2 / 2 / 0 of 9 |
-| into the pit, all widths | 0.67 | 0.68 |
-| planner trials, true gap (v0) and estimated (v1): jumped / refused | 0 / 10, 0 / 10 | 0 / 10, 0 / 10 |
-| perception: median width / distance error (v1) | 0.39 / 0.09 cm | 0.37 / 0.09 cm |
+| **Gap jump** (v2), best checkpoint | iteration 1200 | iteration 900 |
+| success by gap width 0 / 5 / 10 / 15 / ≥ 20 cm (GPU, 9 each) | 8 / 9 / 7 / 2 / 0 of 9 | 8 / 8 / 2 / 0 / 0 of 9 |
+| into the pit, all widths (GPU) | 0.43 | 0.65 |
+| CPU replay from standing, success at 5 / 10 / ≥ 15 cm (ref; as trained; 3 each) | 3 / 0 / 0; 3 / 1 / 0 | 3 / 0 / 0; 2 / 0 / 0 |
+| planner trials, true gap (v0): jumped / refused | 2 / 8 (both 5 cm: across, unconfirmed) | 0 / 10 |
+| planner trials, estimated gap (v1): jumped / refused | 2 / 8 (5 cm: 1 across unconfirmed, 1 fell) | 0 / 10 |
+| perception: median width / distance error (v1) | 0.33 / 0.23 cm | 0.42 / 0.11 cm |
+
+The planner jumps when the table rate at w_hat + 2 cm is at least 80 %. At 1.75 A the 10 cm rate (2/9) pulls 5 cm + 2 cm below the bar, so it refuses everything.
 
 What didn't work, and what was tried:
 - **One foot.** Stage B v1 (JumpHigh's reward plus one-foot hold, landing bonus and wrong-foot terms; 1500 iterations at each current) never paid its landing bonus: the height frontier paid ~2.6 per episode against ~0.8 for the hold, and the jump kept rising. v2 capped the height pay at 3 cm and continued from v1's last checkpoint: the jump came down (COM rise above standing 5.6 → 3.9 cm by iteration 600) but the hold did not get longer. A machine reboot stopped v2 at iteration 649; it was not repeated at 1.75 A. The hold counts only the commanded foot alone on the ground, upright: counting either foot credited VelStand's side-step gait with ~1 s.
-- **Gap.** The first two gap runs learned nothing: the duck crossed, then crouched below the success height and kept its progress reward, and the success hold needed both feet down on every step, which sampled actions never managed. Fixed (progress paid only while standing and clawed back if lost; the hold counts grounded steps). The 1.0 A run then learned and collapsed: success over gaps > 0 peaks at iteration 400 (0.15) and is 0 at most checkpoints from 1000 on, where the duck falls in place at every gap ≥ 5 cm. Its raw action outputs on the export probe grew from |a| ≈ 3 (iteration 200) to ≈ 1600 (iteration 1000) (`data/training/jump_gap_1a0/iter_*_probe.npz`). The 1.75 A run was stopped at 600 iterations for that reason; it is noisier still. Fixing the instability (bounded action means, lower exploration noise) is the next step, not done here.
+  Is it possible at all? `ceiling.py --hop` searched 69,120 open-loop one-legged hops (21 left-leg parameters) from a one-foot stance taken from the stage A policy: at 1.0 A the longest hold after a hop is 0.30 s and no hop flies 60 ms; at 1.75 A one program hops 35 ms (COM +0.32 cm) and stays on its foot, 1 of 10,718 candidates that flew at least 20 ms. At the real robot's current limit the trick looks out of reach; at 1.75 A it exists only on a knife-edge. (`uv run --no-sync python ceiling.py --hop-report`)
+- **Gap.** The first two gap runs learned nothing: the duck crossed, then crouched below the success height and kept its progress reward, and the success hold needed both feet down on every step, which sampled actions never managed. Fixed (progress paid only while standing and clawed back if lost; the hold counts grounded steps). That run (v1) then learned and collapsed: success over gaps > 0 peaked at iteration 400 (0.15: 5 cm 6/9, 10 cm 2/9) and was 0 at most checkpoints from 1000 on, where any commanded gap > ~3 cm made the duck drop its trunk within 9 steps. `diag_gap_rewards.py` sums every reward term per episode, noise-free and with the checkpoint's own exploration noise. Noise-free, crossing 5 cm earns +20 and the collapse -5.1, so the collapse is not what the reward wants. With the noise (std 1.3–2.0 per joint), `action_rate_l2` costs 13–31 per surviving episode even at its first weight (0.36 noise-free), against 5 for a fall: ending the episode beats any attempt the noise makes uncertain. JumpHigh's schedule doubles that weight at iterations 600 and 1200, where v1 dipped and then collapsed. (The export probe's |a| ≈ 1600 at iteration 1000 came from its synthetic inputs; real rollouts stay at 5–10.) v2 keeps the weight at −0.05 and lowers PPO's entropy coefficient from 0.01 to 0.002: the noise falls from 0.63 to 0.43, an episode under it returns +14 to +20 at 0–5 cm, and nothing collapses through 1500 iterations.
+  The planner's jump hand-off was checked too: holding still 1 s with the head level before triggering (`PlannerConfig.ready_s`) did not help at 5 cm (0/12 confirmed vs 2/12 without), so it is off by default.
 - **Refusing.** The gap command lets the policy stay put on an infeasible gap; it never learned to (refusal ≤ 0.08 at every checkpoint). The planner does the refusing instead.
 
 The real robot's firmware cannot pass a per-jump gap width to a skill (`robotctl` triggers a constant command), so the gap loop is sim-only.

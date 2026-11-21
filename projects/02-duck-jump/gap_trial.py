@@ -91,6 +91,7 @@ class TrialSpec:
     gyro_bias: float = 0.0  # rad/s, constant yaw-rate bias (0 = ideal gyro)
     backlash: bool = False  # +/-1 deg servo backlash (the gap task's robot); default reference
     jump_s: float = 2.5
+    ready_s: float = gp.PlannerConfig.ready_s  # head-level hold before the trigger
     post_s: float = 0.5  # after a refusal, keep simulating this long (walked off?)
     max_s: float = 30.0
     tag: str = "v1"
@@ -141,7 +142,9 @@ def run_trial(spec: TrialSpec) -> dict:
                             gyro_bias=spec.gyro_bias, seed=spec.seed)  # fmt: skip
     emap = gp.EdgeMap()
     table = gp.FeasibilityTable.load(spec.table or default_table())
-    planner = gp.Planner(gp.PlannerConfig(d_target=spec.d_target), table, D_RANGE)
+    planner = gp.Planner(
+        gp.PlannerConfig(d_target=spec.d_target, ready_s=spec.ready_s), table, D_RANGE
+    )
     gyro = sim.gyro_adr
 
     def on_physics(s):
@@ -202,19 +205,20 @@ def run_trial(spec: TrialSpec) -> dict:
                     t_since_edge_view=t - last_edge_view[0],
                     blind_travel=est.odo.travel - last_edge_view[1],
                 )
-                if dec.jump:
-                    # the task's d is trunk-nominal (spawn: trunk at x_near - d - TOE_X, HOME
-                    # pose), not the walked feet's front: convert with the estimated base
-                    if spec.mode == "v1":
-                        x_edge = 0.5 * (e.near_lo + e.near_hi)
-                        d_pol = x_edge - pose.p[0] - TOE_X
-                    else:
-                        d_pol = scene.edge_x - d.qpos[sim.base_q] - TOE_X
-                    at_decision["d_cmd_policy"] = float(np.clip(d_pol, *D_RANGE))
-                    at_decision["d_policy_true"] = float(
-                        scene.edge_x - d.qpos[sim.base_q] - TOE_X
-                    )  # EVAL ONLY
-                if dec.jump and "gap" in sim.sessions:
+            if decided_t is not None and planner.ready(t) and "d_cmd_policy" not in at_decision:
+                # after the ready hold (head level, standing): the task's d is trunk-nominal
+                # (spawn: trunk at x_near - d - TOE_X, HOME pose), not the walked feet's
+                # front: convert with the estimated base, as it is now
+                if spec.mode == "v1":
+                    x_edge = 0.5 * (e.near_lo + e.near_hi)
+                    d_pol = x_edge - pose.p[0] - TOE_X
+                else:
+                    d_pol = scene.edge_x - d.qpos[sim.base_q] - TOE_X
+                at_decision["d_cmd_policy"] = float(np.clip(d_pol, *D_RANGE))
+                at_decision["d_policy_true"] = float(
+                    scene.edge_x - d.qpos[sim.base_q] - TOE_X
+                )  # EVAL ONLY
+                if "gap" in sim.sessions:
                     jump_t = t
                     gap_cmd = gp.gap_command(dec.w_cmd, at_decision["d_cmd_policy"])
                     sk = sim.skills
@@ -260,7 +264,13 @@ def run_trial(spec: TrialSpec) -> dict:
             break
         if jump_t is not None and (t - jump_t >= spec.jump_s or crossed):
             break
-        if decided_t is not None and jump_t is None and t - decided_t >= spec.post_s:
+        # a jump decision first holds still for ready_s (head level) before the trigger
+        wait = (
+            spec.post_s + (planner.cfg.ready_s if planner.decision.jump else 0.0)
+            if decided_t is not None
+            else 0.0
+        )
+        if decided_t is not None and jump_t is None and t - decided_t >= wait:
             break
 
     # --- outcome -----------------------------------------------------------------------------
@@ -275,6 +285,10 @@ def run_trial(spec: TrialSpec) -> dict:
         outcome = "crossed"
     elif fell_t is not None:
         outcome = "fell"
+    elif d.qpos[sim.base_q] > scene.far_x:
+        # on the landing side at the end, but the success hold (standing: tilt < 30 deg, trunk
+        # above SUCCESS_MIN_TRUNK_Z, soles past the far edge, 0.5 s) was not met in jump_s
+        outcome = "across_unconfirmed"
     else:
         outcome = "short"
     a = at_decision if decided_t is not None else None

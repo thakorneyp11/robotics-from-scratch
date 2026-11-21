@@ -601,15 +601,24 @@ def gap_chapter(res: dict, size=WIDE, quick: bool = False) -> tuple[list, dict]:
         raise SystemExit("gap chapter: results.json has no evaluated gap run / table")
     g_onnx = onnx(run, run["best_iter"])
     tag = stand_in_tag(run)
-    # 1) perception + planner, the measured table (v1: estimates only)
-    s1 = gt.TrialSpec(0.10, 0.06, 0, mode="v1",
+    # the planner's stop target (inside the gap policy's trained D_RANGE)
+    d_stop = gt.gp.PlannerConfig().d_target
+    # 1) perception + planner, the measured table (v1: estimates only): a gap it should jump
+    s1 = gt.TrialSpec(0.05, d_stop, 0, mode="v1",
                       max_current=run["amps"], gap_onnx=g_onnx, table=str(HERE / tab),
                       backlash=True, tag="media_perception", start_d=0.30)  # fmt: skip
-    c1, f1 = gap_clip(s1, size, f"gap 10 cm · ToF -> edge -> plan{tag}", rise)
+    c1, f1 = gap_clip(s1, size, f"gap 5 cm · ToF -> edge -> plan -> jump{tag}", rise)
     out.append(("perception", c1))
     facts["perception"] = f1["row"]
+    # 1b) the same loop at a gap the table rates below the bar: a refusal
+    s1b = gt.TrialSpec(0.15, d_stop, 0, mode="v1",
+                       max_current=run["amps"], gap_onnx=g_onnx, table=str(HERE / tab),
+                       backlash=True, tag="media_refusal", start_d=0.30)  # fmt: skip
+    c1b, f1b = gap_clip(s1b, size, f"gap 15 cm · ToF -> edge -> plan -> refuse{tag}", rise)
+    out.append(("refusal", c1b))
+    facts["refusal"] = f1b["row"]
     # 2) the planner overridden: jump at a wide gap anyway; expect the pit
-    s2 = gt.TrialSpec(0.20, 0.06, 0, mode="v1", max_current=run["amps"], gap_onnx=g_onnx,
+    s2 = gt.TrialSpec(0.20, d_stop, 0, mode="v1", max_current=run["amps"], gap_onnx=g_onnx,
                       table=str(_forced_table()), backlash=True, tag="media_forced",
                       start_d=0.30)  # fmt: skip
     c2, f2 = gap_clip(s2, size, f"gap 20 cm · planner overridden: jump anyway{tag}", rise)
