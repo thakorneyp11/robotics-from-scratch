@@ -1,8 +1,16 @@
-"""One visual style for every demo, chart and card in the series.
+"""One visual style for every demo, chart and card in the series: an instrument panel.
 
-Dark background, one light primary element (FG), one accent colour (ACCENT).
-MUTED is for grids, baselines and secondary labels. ACCENT_2 and BAD exist for the
-rare second highlighted series or an explicit failure state; prefer ACCENT alone.
+Neutral black, hairlines instead of boxes, square corners, one orange accent.
+- BG      every canvas, figure and sky
+- PANEL   lifted surfaces, the zero of a sequential heatmap
+- LINE    hairlines, dividers, grid, axes (1 px)
+- DIM     third-rank series and marks
+- FG      primary text and the primary series
+- MUTED   secondary text, ticks, baselines, file paths (mono)
+- ACCENT  the one thing to look at in a frame
+- BAD     explicit failure only (a fall, a crash)
+Live numbers and small labels are mono (labels uppercase); sentences and titles are sans.
+This file is the only place in the repo that holds a colour literal (tests/test_style.py).
 """
 
 from functools import cache
@@ -12,22 +20,31 @@ import matplotlib as mpl
 from matplotlib import font_manager
 from PIL import ImageFont
 
-BG = "#0E1116"
-FG = "#E8EAED"
-MUTED = "#5F6B7A"
+BG = "#08090A"
+PANEL = "#111214"
+LINE = "#24262A"
+DIM = "#4A4D52"
+FG = "#EDEDEA"
+MUTED = "#7D8085"
 ACCENT = "#FF6B35"
-ACCENT_2 = "#7DD3FC"
-BAD = "#F43F5E"
-PANEL = "#161B22"  # slightly lifted background for chart panels and label pills
+BAD = "#E5484D"
+FLOOR_LINE = "#1D1F22"  # the scene floor's grid lines (common/scene.py)
+# Retired: one accent per frame. Kept as an alias only until 01-duck-brain's ~55 uses are
+# migrated one by one (design requirements 4.1); new code must not use it.
+ACCENT_2 = FG
 
 FONT_DIR = Path(__file__).parent / "assets" / "fonts"
 FONT_FILES = {
-    ("sans", "regular"): "Inter-Regular.ttf",
-    ("sans", "semibold"): "Inter-SemiBold.ttf",
-    ("sans", "bold"): "Inter-Bold.ttf",
-    ("mono", "regular"): "JetBrainsMono-Regular.ttf",
-    ("mono", "bold"): "JetBrainsMono-Bold.ttf",
+    ("sans", "regular"): "IBMPlexSans-Regular.ttf",
+    ("sans", "semibold"): "IBMPlexSans-SemiBold.ttf",
+    ("sans", "bold"): "IBMPlexSans-Bold.ttf",
+    ("mono", "regular"): "IBMPlexMono-Regular.ttf",
+    ("mono", "medium"): "IBMPlexMono-Medium.ttf",
+    ("mono", "semibold"): "IBMPlexMono-SemiBold.ttf",
+    ("mono", "bold"): "IBMPlexMono-Bold.ttf",
 }
+SANS_FAMILY, MONO_FAMILY = "IBM Plex Sans", "IBM Plex Mono"
+TRACKING = 0.08  # letter-spacing of uppercase mono labels, in em
 
 
 def rgb(hex_color: str) -> tuple[int, int, int]:
@@ -47,6 +64,12 @@ def mjcf_rgba(hex_color: str, alpha: float = 1.0) -> str:
     return " ".join(f"{c:.3f}" for c in rgba01(hex_color, alpha))
 
 
+def mix(a: str, b: str, t: float) -> str:
+    """Blend two theme colours: t = 0 gives a, t = 1 gives b (as '#RRGGBB')."""
+    ca, cb = rgb(a), rgb(b)
+    return "#" + "".join(f"{round(x + (y - x) * t):02X}" for x, y in zip(ca, cb, strict=True))
+
+
 def font_path(mono: bool = False, weight: str = "regular") -> Path:
     family = "mono" if mono else "sans"
     key = (family, weight)
@@ -57,15 +80,39 @@ def font_path(mono: bool = False, weight: str = "regular") -> Path:
 
 @cache
 def font(size: int, mono: bool = False, weight: str = "regular") -> ImageFont.FreeTypeFont:
-    """Pillow font from the bundled TTFs. weight: regular | semibold | bold."""
+    """Pillow font from the bundled TTFs. weight: regular | semibold | bold (mono: + medium)."""
     return ImageFont.truetype(str(font_path(mono, weight)), size)
+
+
+def min_text(frame_h: int) -> int:
+    """Smallest text size allowed in an asset posted on its own: 1/40 of the frame height."""
+    return max(10, -(-frame_h // 40))
+
+
+def ramp(n: int = 256) -> mpl.colors.Colormap:
+    """Sequential colormap PANEL -> ACCENT (heatmaps)."""
+    return mpl.colors.LinearSegmentedColormap.from_list("rfs_seq", [PANEL, ACCENT], N=n)
+
+
+def diverging(n: int = 256) -> mpl.colors.Colormap:
+    """Diverging colormap FG -> PANEL -> ACCENT."""
+    return mpl.colors.LinearSegmentedColormap.from_list("rfs_div", [FG, PANEL, ACCENT], N=n)
+
+
+def failure_ramp(n: int = 256) -> mpl.colors.Colormap:
+    """Failure-count heatmaps only: BG -> BAD."""
+    return mpl.colors.LinearSegmentedColormap.from_list("rfs_bad", [BG, BAD], N=n)
 
 
 _MPL_APPLIED = False
 
 
 def apply_mpl() -> None:
-    """Register bundled fonts with matplotlib and set the dark rcParams (idempotent)."""
+    """Register bundled fonts with matplotlib and set the rcParams (idempotent).
+
+    Horizontal grid only, axes and grid in LINE, ticks and axis labels in mono MUTED, colour
+    cycle ACCENT, FG, MUTED, DIM. Label lines at their end (``end_label``) instead of a legend.
+    """
     global _MPL_APPLIED
     if _MPL_APPLIED:
         return
@@ -76,36 +123,64 @@ def apply_mpl() -> None:
             "figure.facecolor": BG,
             "axes.facecolor": BG,
             "savefig.facecolor": BG,
-            "axes.edgecolor": MUTED,
-            "axes.labelcolor": FG,
+            "axes.edgecolor": LINE,
+            "axes.linewidth": 1.0,
+            "axes.labelcolor": MUTED,
             "axes.titlecolor": FG,
             "axes.titleweight": "semibold",
             "axes.titlesize": 13,
-            "axes.labelsize": 11,
+            "axes.titlelocation": "left",
+            "axes.labelsize": 10,
             "axes.grid": True,
+            "axes.grid.axis": "y",
             "axes.spines.top": False,
             "axes.spines.right": False,
-            "axes.prop_cycle": mpl.cycler(color=[ACCENT, FG, MUTED, ACCENT_2]),
-            "grid.color": MUTED,
-            "grid.alpha": 0.25,
-            "grid.linewidth": 0.6,
-            "xtick.color": MUTED,
-            "ytick.color": MUTED,
-            "xtick.labelcolor": FG,
-            "ytick.labelcolor": FG,
+            "axes.spines.left": False,
+            "axes.prop_cycle": mpl.cycler(color=[ACCENT, FG, MUTED, DIM]),
+            "grid.color": LINE,
+            "grid.alpha": 1.0,
+            "grid.linewidth": 1.0,
+            "xtick.color": LINE,
+            "ytick.color": LINE,
+            "xtick.labelcolor": MUTED,
+            "ytick.labelcolor": MUTED,
+            "ytick.left": False,
+            "xtick.labelsize": 9,
+            "ytick.labelsize": 9,
             "text.color": FG,
             "legend.frameon": False,
             "legend.labelcolor": FG,
             "lines.linewidth": 2.0,
+            "patch.edgecolor": LINE,
             "font.family": "sans-serif",
-            "font.sans-serif": ["Inter", "DejaVu Sans"],
-            "font.monospace": ["JetBrains Mono", "DejaVu Sans Mono"],
+            "font.sans-serif": [SANS_FAMILY, "DejaVu Sans"],
+            "font.monospace": [MONO_FAMILY, "DejaVu Sans Mono"],
             "font.size": 11,
+            "image.cmap": "rfs_seq",
             "savefig.dpi": 200,
             "savefig.bbox": "tight",
         }
     )
+    for cmap in (ramp(), diverging(), failure_ramp()):
+        if cmap.name not in mpl.colormaps:
+            mpl.colormaps.register(cmap)
     _MPL_APPLIED = True
+
+
+def style_axes(ax) -> None:
+    """Mono tick labels and axis labels (rcParams can't set the tick font family)."""
+    for t in (*ax.get_xticklabels(), *ax.get_yticklabels()):
+        t.set_fontfamily(MONO_FAMILY)
+    ax.xaxis.label.set_fontfamily(MONO_FAMILY)
+    ax.yaxis.label.set_fontfamily(MONO_FAMILY)
+
+
+def end_label(ax, x, y, text: str, color: str, dx: float = 6, **kw) -> None:
+    """Label a line at its last point (offset ``dx`` points right) instead of a legend."""
+    size = kw.pop("fontsize", mpl.rcParams["xtick.labelsize"])
+    ax.annotate(text, (x, y), xytext=(dx, 0), textcoords="offset points", va="center",
+                color=color, fontsize=size, fontfamily=MONO_FAMILY,
+                annotation_clip=False, **kw)  # fmt: skip
 
 
 apply_mpl()

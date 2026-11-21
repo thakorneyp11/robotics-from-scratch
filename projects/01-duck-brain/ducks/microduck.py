@@ -397,22 +397,13 @@ def bam_convert(spec: mujoco.MjSpec, vin: float) -> list[str]:
 
 def _theme(spec: mujoco.MjSpec) -> None:
     """Colour-only edits (the floor and sky in the series palette, one shadow light)."""
-    to01 = lambda h: np.array(theme.rgb(h)) / 255  # noqa: E731
-    for tex in spec.textures:
-        if tex.type == mujoco.mjtTexture.mjTEXTURE_SKYBOX:
-            tex.rgb1, tex.rgb2 = to01("#1B2230"), to01(theme.BG)
-        elif tex.name == "groundplane":
-            tex.rgb1, tex.rgb2, tex.mark = to01("#1A2029"), to01("#141920"), 1
-            tex.markrgb = to01("#2A3340")
-    for mat in spec.materials:
-        if mat.name == "groundplane":
-            mat.reflectance = 0.06
+    kit_scene.theme_spec(spec)  # flat BG sky, hairline-grid floor (common/scene.py)
     for g in spec.geoms:
         if g.name == "ball_geom":
             g.rgba = theme.rgba01(theme.ACCENT)
     spec.visual.headlight.ambient = [0.35] * 3
     spec.visual.headlight.diffuse = [0.45] * 3
-    spec.visual.rgba.haze = [*to01(theme.BG), 1]
+    spec.visual.rgba.haze = list(theme.rgba01(theme.BG))
     spec.visual.quality.shadowsize = 4096
     spec.worldbody.add_light(
         pos=[0.3, -0.4, 0.8], dir=[-0.35, 0.45, -0.82], castshadow=True,

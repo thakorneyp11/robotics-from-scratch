@@ -3,6 +3,12 @@
 Most demos in the series are comparisons, so ``side_by_side`` and ``grid`` are the
 workhorses. ``chart_strip`` renders a matplotlib chart per frame and stacks it under
 the video so the curve grows in sync with the motion.
+
+Shape rules (common/theme.py): square corners, 1 px LINE hairlines between things, no
+pills. Labels over footage have no background; ``backing=True`` puts a square BG panel at
+partial alpha behind one that would not read. Small labels are mono uppercase with
+letter-spacing (``caps=True``). A highlighted ("lit") tile or panel gets a solid ACCENT bar
+on its left edge (``accent_bar``).
 """
 
 from collections.abc import Callable, Sequence
@@ -15,7 +21,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 
-from .theme import BG, FG, PANEL, font, rgb  # noqa: E402
+from .theme import ACCENT, BG, FG, LINE, TRACKING, font, rgb  # noqa: E402
 from .video import Clip  # noqa: E402
 
 Anchor = Literal["tl", "tc", "tr", "bl", "bc", "br", "c"]
@@ -43,6 +49,34 @@ def _anchor_xy(
     return x[anchor[1]], y[anchor[0]]
 
 
+def tracked_length(text: str, fnt, tracking: float = TRACKING) -> float:
+    """Width of ``text`` drawn with ``tracking`` em of extra space between characters."""
+    if not text:
+        return 0.0
+    gap = tracking * fnt.size
+    return sum(fnt.getlength(c) for c in text) + gap * (len(text) - 1)
+
+
+def draw_tracked(draw: ImageDraw.ImageDraw, xy: tuple[float, float], text: str, fnt,
+                 fill, tracking: float = TRACKING, anchor: str = "la") -> None:  # fmt: skip
+    """Draw one line with letter-spacing (Pillow has none). ``anchor``: la / ra / ma, or
+    the same with ``m`` / ``s`` as the vertical part (the horizontal part sets the start)."""
+    x, y = xy
+    width = tracked_length(text, fnt, tracking)
+    if anchor[0] == "r":
+        x -= width
+    elif anchor[0] == "m":
+        x -= width / 2
+    # one shared baseline for every character (a per-glyph top or middle anchor wobbles)
+    ascent, descent = fnt.getmetrics()
+    base = {"t": y + ascent, "a": y + ascent, "m": y + (ascent - descent) / 2,
+            "s": y, "b": y - descent, "d": y - descent}[anchor[1]]  # fmt: skip
+    gap = tracking * fnt.size
+    for c in text:
+        draw.text((x, base), c, font=fnt, fill=fill, anchor="ls")
+        x += fnt.getlength(c) + gap
+
+
 def label(
     frame: np.ndarray,
     text: str,
@@ -51,37 +85,71 @@ def label(
     color: str = FG,
     mono: bool = False,
     weight: str = "semibold",
-    pill: bool = True,
-    pill_color: str = PANEL,
-    pill_alpha: float = 0.85,
+    backing: bool = False,
+    backing_alpha: float = 0.75,
+    caps: bool = False,
     margin: int | None = None,
+    pill: bool | None = None,
+    **_retired,
 ) -> np.ndarray:
     """Draw ``text`` on a copy of ``frame``. ``pos`` is an anchor or pixel (x, y).
 
-    ``size`` defaults to ~1/28 of the frame height. ``pill`` puts a rounded,
-    semi-transparent panel behind the text so it reads on any background.
+    ``size`` defaults to ~1/28 of the frame height (never under 1/40). No background unless
+    ``backing``: a square BG panel at ``backing_alpha``. ``caps`` = a small label: mono,
+    uppercase, letter-spaced. ``pill`` is the retired name of ``backing``.
     """
+    if pill is not None:
+        backing = pill
     h, w = frame.shape[:2]
-    size = size or max(14, h // 28)
+    size = max(size or max(14, h // 28), max(10, -(-h // 40)))
     margin = size // 2 if margin is None else margin
+    if caps:
+        mono, text = True, text.upper()
+        weight = "medium" if weight == "semibold" else weight
     fnt = font(size, mono=mono, weight=weight)
     img = Image.fromarray(frame).convert("RGBA")
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    x0, y0, x1, y1 = draw.multiline_textbbox((0, 0), text, font=fnt, spacing=size // 4)
-    pad_x, pad_y = (size // 2, size // 3) if pill else (0, 0)
-    box = (x1 - x0 + 2 * pad_x, y1 - y0 + 2 * pad_y)
+    lines = text.split("\n")
+    line_h = size + size // 4
+    if caps:
+        tw = max(tracked_length(ln, fnt) for ln in lines)
+        x0, y0, th = 0, 0, line_h * len(lines) - size // 4
+    else:
+        x0, y0, x1, y1 = draw.multiline_textbbox((0, 0), text, font=fnt, spacing=size // 4)
+        tw, th = x1 - x0, y1 - y0
+    pad_x, pad_y = (size // 2, size // 3) if backing else (0, 0)
+    box = (int(tw) + 2 * pad_x, int(th) + 2 * pad_y)
     x, y = _anchor_xy(pos, box, (h, w), margin)
-    if pill:
-        draw.rounded_rectangle(
-            (x, y, x + box[0], y + box[1]),
-            radius=min(box[1] // 2, size // 2),
-            fill=(*rgb(pill_color), int(255 * pill_alpha)),
-        )
-    draw.multiline_text(
-        (x + pad_x - x0, y + pad_y - y0), text, font=fnt, fill=(*rgb(color), 255), spacing=size // 4
-    )
+    if backing:
+        draw.rectangle((x, y, x + box[0], y + box[1]), fill=(*rgb(BG), int(255 * backing_alpha)))
+    fill = (*rgb(color), 255)
+    if caps:
+        for i, ln in enumerate(lines):
+            draw_tracked(draw, (x + pad_x, y + pad_y + i * line_h), ln, fnt, fill, anchor="lt")
+    else:
+        draw.multiline_text((x + pad_x - x0, y + pad_y - y0), text, font=fnt, fill=fill,
+                            spacing=size // 4)  # fmt: skip
     return np.asarray(Image.alpha_composite(img, layer).convert("RGB"))
+
+
+def accent_bar(frame: np.ndarray, x: int = 0, y0: int = 0, y1: int | None = None,
+               width: int | None = None) -> np.ndarray:  # fmt: skip
+    """The lit state: a solid ACCENT bar on a tile's or panel's left edge (in place)."""
+    h = frame.shape[0]
+    width = width or max(3, h // 180)
+    frame[y0 : (h if y1 is None else y1), x : x + width] = rgb(ACCENT)
+    return frame
+
+
+def hairline(frame: np.ndarray, *, x: int | None = None, y: int | None = None,
+             color: str = LINE) -> np.ndarray:  # fmt: skip
+    """A 1 px LINE separator across the frame at column ``x`` or row ``y`` (in place)."""
+    if x is not None:
+        frame[:, x] = rgb(color)
+    if y is not None:
+        frame[y, :] = rgb(color)
+    return frame
 
 
 def label_clip(clip: Clip, text: str | Callable[[int], str], **kw) -> list[np.ndarray]:
@@ -117,27 +185,31 @@ def resize(frame: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 def side_by_side(
     clips: Sequence[Clip],
     labels: Sequence[str] | None = None,
-    gap: int = 8,
+    gap: int = 1,
     label_pos: Anchor = "tl",
     label_size: int | None = None,
     bg: str = BG,
+    highlight: int | None = None,
 ) -> list[np.ndarray]:
-    """Clips placed left-to-right. Shorter clips hold their last frame; shorter
-    frames are letterboxed to the tallest height."""
+    """Clips placed left-to-right, split by 1 px hairlines. Shorter clips hold their last
+    frame; shorter frames are letterboxed to the tallest height. ``highlight``: see grid."""
     return grid(clips, cols=len(clips), labels=labels, gap=gap, label_pos=label_pos,
-                label_size=label_size, bg=bg)  # fmt: skip
+                label_size=label_size, bg=bg, highlight=highlight)  # fmt: skip
 
 
 def grid(
     clips: Sequence[Clip],
     cols: int,
     labels: Sequence[str] | None = None,
-    gap: int = 8,
+    gap: int = 1,
     label_pos: Anchor = "tl",
     label_size: int | None = None,
     bg: str = BG,
+    highlight: int | None = None,
 ) -> list[np.ndarray]:
-    """Clips in a ``cols``-wide grid, row-major. Cells are sized to the largest clip."""
+    """Clips in a ``cols``-wide grid, row-major, split by ``gap`` px LINE hairlines. Cells
+    are sized to the largest clip. Labels are tile titles: mono uppercase FG, no backing.
+    ``highlight`` = the one tile carrying the accent (ACCENT title + left accent bar)."""
     if labels is not None and len(labels) != len(clips):
         raise ValueError("need one label per clip")
     padded = _pad_length(clips)
@@ -148,13 +220,17 @@ def grid(
     W = cols * cw + (cols - 1) * gap
     out = []
     for i in range(len(padded[0])):
-        canvas = solid((H, W), bg)
+        canvas = solid((H, W), LINE if gap else bg)
         for k, clip in enumerate(padded):
             cell = clip[i]
             if cell.shape[:2] != (ch, cw):
                 cell = letterbox(cell, (ch, cw), bg)
+            lit = highlight == k
             if labels is not None and labels[k]:
-                cell = label(cell, labels[k], pos=label_pos, size=label_size)
+                cell = label(cell, labels[k], pos=label_pos, size=label_size, caps=True,
+                             color=ACCENT if lit else FG)  # fmt: skip
+            if lit:
+                cell = accent_bar(cell.copy())
             r, c = divmod(k, cols)
             y, x = r * (ch + gap), c * (cw + gap)
             canvas[y : y + ch, x : x + cw] = cell
@@ -174,14 +250,25 @@ def chart_frames(
     size: tuple[int, int],
     dpi: int = 100,
     setup_fn: Callable[[plt.Figure, plt.Axes], None] | None = None,
+    min_text_px: int | None = None,
 ) -> list[np.ndarray]:
     """``n`` chart images of ``size`` (h, w): ``draw_fn(ax, i)`` draws frame ``i``.
 
     One figure is reused and the axes are cleared between frames, so a few hundred
-    frames take seconds, not minutes.
+    frames take seconds, not minutes. ``min_text_px``: the smallest text in the chart
+    (ticks, axis labels, end labels) in pixels; default 1/40 of ``h``.
     """
     h, w = size
-    fig, ax = plt.subplots(figsize=(w / dpi, h / dpi), dpi=dpi)
+    pt = (min_text_px or max(10, -(-h // 40))) * 72 / dpi
+    with plt.rc_context({"xtick.labelsize": pt, "ytick.labelsize": pt,
+                         "axes.labelsize": pt, "font.size": pt}):  # fmt: skip
+        return _chart_frames(n, draw_fn, (h, w), dpi, setup_fn)
+
+
+def _chart_frames(n, draw_fn, size, dpi, setup_fn) -> list[np.ndarray]:
+    h, w = size
+    # constrained layout keeps the (1/40-of-frame) tick labels inside a short strip
+    fig, ax = plt.subplots(figsize=(w / dpi, h / dpi), dpi=dpi, layout="constrained")
     if setup_fn is not None:
         setup_fn(fig, ax)
     out = []
@@ -214,7 +301,9 @@ def chart_strip(
     frames = list(frames)
     fh, fw = frames[0].shape[:2]
     height = height or int(round(fh * 0.35))
-    charts = chart_frames(len(frames), draw_fn, (height, fw), dpi=dpi, setup_fn=setup_fn)
+    # text is sized against the whole stacked frame (1/40 of its height), not the strip
+    charts = chart_frames(len(frames), draw_fn, (height, fw), dpi=dpi, setup_fn=setup_fn,
+                          min_text_px=max(10, -(-(fh + height) // 40)))  # fmt: skip
     return [np.concatenate([f, c], axis=0) for f, c in zip(frames, charts, strict=True)]
 
 

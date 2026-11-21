@@ -71,7 +71,7 @@ LEGS = [j for j in range(len(JOINTS)) if j not in HEAD]
 T_FREEZE = 6.0  # s: the control step that chapters 6 and 7 freeze on
 WPS = 3.3  # reading speed for holds, words per second (slow)
 CMAP = LinearSegmentedColormap.from_list("rfs", [theme.ACCENT_2, theme.PANEL, theme.ACCENT])
-LINE = "#2A3340"  # panel rule colour, as in explainer.py
+LINE = theme.LINE  # panel rule colour (common/theme.py)
 CHAPTERS = ("anatomy", "imu", "joints", "feet", "command", "observation", "policy",
             "actuators", "recap")  # fmt: skip
 TOTAL = len(CHAPTERS)

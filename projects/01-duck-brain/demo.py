@@ -134,7 +134,7 @@ def stack_frames(
             on = j == on_layer
             ax.add_patch(FancyBboxPatch((16, y), W - 32, box_h,
                          boxstyle="round,pad=0,rounding_size=10",
-                         fc=theme.PANEL, ec=theme.ACCENT if on else "#2A3340",
+                         fc=theme.PANEL, ec=theme.ACCENT if on else theme.LINE,
                          lw=2.4 if on else 1.2))  # fmt: skip
             ax.text(32, y + 20, name, color=theme.ACCENT if on else theme.FG, fontsize=14,
                     weight="semibold", va="center")  # fmt: skip

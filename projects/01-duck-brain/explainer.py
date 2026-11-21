@@ -103,13 +103,13 @@ def _txt(ax, x, y, s, size=12, color=theme.FG, mono=False, **kw):
 
 
 def _box(ax, x, y, w, h, lit=False, fc=theme.PANEL):
-    ec, lw = (theme.ACCENT, 2.2) if lit else ("#2A3340", 1.0)
+    ec, lw = (theme.ACCENT, 2.2) if lit else (theme.LINE, 1.0)
     ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=8", fc=fc,
                                 ec=ec, lw=lw))  # fmt: skip
 
 
 def _spark(ax, x, y, w, h, series, colors, lo, hi):
-    ax.add_patch(plt.Rectangle((x, y), w, h, fc=theme.PANEL, ec="#2A3340", lw=1))
+    ax.add_patch(plt.Rectangle((x, y), w, h, fc=theme.PANEL, ec=theme.LINE, lw=1))
     for s, c in zip(series, colors, strict=True):
         if len(s) < 2:
             continue
@@ -181,7 +181,7 @@ def body_feet_clock(ax, c: Ctx):
     nb = _nb_steps_in_period()
     phase = c.a["obs"][c.k, -2:]
     cx, cy, r = 130, BODY_TOP + 130, 95
-    ax.add_patch(Circle((cx, cy), r, fc="none", ec="#2A3340", lw=2))
+    ax.add_patch(Circle((cx, cy), r, fc="none", ec=theme.LINE, lw=2))
     for s in range(nb):
         ang = s / nb * 2 * np.pi
         ax.plot(cx + r * np.cos(ang), cy - r * np.sin(ang), "o", ms=2.5, color=theme.MUTED)
@@ -199,7 +199,7 @@ def body_feet_clock(ax, c: Ctx):
             if on:
                 ax.add_patch(plt.Rectangle((x0 + m * w / 50, y - 10), w / 50 + 0.5, 22,
                                            color=theme.ACCENT_2, lw=0))  # fmt: skip
-        ax.add_patch(plt.Rectangle((x0, y - 10), w, 22, fc="none", ec="#2A3340", lw=1))
+        ax.add_patch(plt.Rectangle((x0, y - 10), w, 22, fc="none", ec=theme.LINE, lw=1))
         _txt(ax, x0 + w * n / 50 + 6, y + 1, "●" if cts[-1, row] else "○", 13,
              theme.ACCENT_2)  # fmt: skip
     _txt(ax, x0, BODY_TOP + 185, "last 1 s · filled = touching", 10, theme.MUTED)

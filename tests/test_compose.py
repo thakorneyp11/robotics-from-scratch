@@ -12,8 +12,8 @@ def test_side_by_side_pads_length_and_height():
     out = compose.side_by_side([a, b], labels=["a", "b"], gap=4)
     assert len(out) == 10
     assert out[0].shape == (100, 80 * 2 + 4, 3)
-    # gap column is the background colour
-    assert tuple(out[0][50, 81]) == theme.rgb(theme.BG)
+    # the gap between tiles is a LINE hairline (design guideline: separation is a hairline)
+    assert tuple(out[0][50, 81]) == theme.rgb(theme.LINE)
 
 
 def test_grid_shape():

@@ -10,7 +10,7 @@
 |---|---|
 | `render` | MuJoCo → frames. `SQUARE` / `WIDE` presets, free and tracking cameras, `rollout(...)` that films a simulation, with `on_frame` for logging metrics in step with the frames and `speed` for true slow motion |
 | `video` | MP4 (H.264) and palette-optimised GIF through a bundled ffmpeg; `slowmo`, `loop_crossfade`, `fade`, `hold`, `concat` |
-| `theme` | One dark palette (`BG #0E1116`, `FG #E8EAED`, `MUTED #5F6B7A`, `ACCENT #FF6B35`), Inter + JetBrains Mono, matplotlib rcParams |
+| `theme` | The instrument-panel palette (`BG #08090A`, `PANEL #111214`, `LINE #24262A`, `DIM #4A4D52`, `FG #EDEDEA`, `MUTED #7D8085`, one `ACCENT #FF6B35`, `BAD #E5484D`), IBM Plex Sans + IBM Plex Mono, matplotlib rcParams (horizontal grid, end labels, `rfs_seq` heatmaps); see `common/assets/styleguide.png` |
 | `scene` | `themed(worldbody)` wraps any MJCF snippet in the series skybox, floor, lights and a 1920 px offscreen buffer |
 | `compose` | `label`, `side_by_side`, `grid`, `chart_strip` (a chart that grows under the video), `overlay`, `letterbox` |
 | `cards` | Title and end cards with the `#RoboticsFromScratch NN` tag |
