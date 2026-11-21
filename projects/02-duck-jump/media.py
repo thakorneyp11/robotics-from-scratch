@@ -639,26 +639,30 @@ def text_card(size, title: str, lines: list[str], seconds: float = 3.0) -> list[
 
 
 def numbers_lines(res: dict) -> list[str]:
-    """GPU eval vs CPU replay at each run's best checkpoint (results.json)."""
+    """GPU eval vs CPU replays at each final run's best checkpoint (results.json), one line
+    per run, in the metric the task is judged on: take-off rise (50 Hz samples, surviving
+    jumpers, median) for the high jump, commanded-foot hold (survivors, median) otherwise."""
+
+    def fmt(x, unit):
+        return "-" if x is None or not np.isfinite(x) else f"{x:.1f} {unit}"
+
     out = []
     for run in res["runs"]:
-        if run["best_iter"] is None or run["task"] == "gap":
+        if run["best_iter"] is None or run["task"] == "gap" or run["role"] == "history":
             continue
-        g = best_row(res, run)
-        tag = {"final": "", "stand_in": " [stand-in]", "history": f" [{run['note']}]"}[run["role"]]
-        out.append(f"{rs.TITLES[run['task']]} {run['amps']:.2f} A iter {run['best_iter']}{tag}")
-        for src, sim in (("gpu", ""), ("cpu", "reference"), ("cpu", "as_trained")):
+        key, unit = (
+            ("rise_to_surv_med_cm", "cm") if run["task"] == "jump_high" else
+            ("onefoot_surv_med_s", "s")
+        )  # fmt: skip
+        vals = []
+        for src, sim, name in (("gpu", "", "GPU"), ("cpu", "reference", "CPU ref"),
+                               ("cpu", "as_trained", "CPU as-trained")):  # fmt: skip
             rr = rows(res, run=run["name"], iter=run["best_iter"], source=src, sim=sim)
-            if not rr:
-                continue
-            r = rr[0]
-            name = "GPU mjlab eval" if src == "gpu" else f"CPU {sim}"
-            out.append(
-                f"  {name:16s} survived {r['survived']:4.0%}  take-off rise med "
-                f"{r['rise_to_med_cm']:4.1f} cm  flight med {r['flight_med_ms']:3.0f} ms"
-            )
-        del g
-    return out[:14]
+            if rr:
+                vals.append(f"{name} {fmt(rr[0].get(key), unit)}")
+        title = rs.TITLES[run["task"]].replace(" (stage A)", "")
+        out.append(f"{title} {run['amps']:.2f} A: " + " · ".join(vals))
+    return out
 
 
 def chart_frame(size) -> np.ndarray:
@@ -736,7 +740,7 @@ def long_cut(res: dict, quick: bool = False) -> Path:
             yield from slowmo_clip(of, of["best_iter"], size, res, speed=0.5)
         yield from text_card(
             size,
-            "Same policy, two simulators (take-off rise from 50 Hz samples)",
+            "GPU vs CPU sims (rise: 50 Hz; hold: commanded foot)",
             numbers_lines(res),
             5.0,
         )
