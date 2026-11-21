@@ -11,13 +11,18 @@
 - **Transfer check** (`replay.py`): every exported checkpoint replayed in 01's CPU BAM sim at the same current limit, triggered the way 01's scheduler triggers Roulade, and measured the same way as the GPU eval.
 - The duck, its BAM servo model and the vendor clones come from [01 · duck-brain](../01-duck-brain), installed as the `rfs-01-duck-brain` workspace package (`from ducks import get_duck`), not copied.
 
-**Result:** high jump at 1.0 A: TBD (pending final run). At 1.75 A: TBD (pending final run). One foot: TBD (pending final run). Widest gap cleared: TBD (pending final run). Open-loop ceiling for comparison: 0.8 cm COM rise at 1.0 A, 2.1 cm at 1.75 A (Step 0). See `media/chart.png`.
+**Result:** one trick of three works.
+- **High jump: yes.** At the real robot's 1.0 A the best checkpoint (iteration 1800) rises 1.73 cm above its take-off COM (median of surviving jumpers, GPU eval, 50 Hz) with 120 ms of flight, and 63/64 episodes survive. Replayed in 01's CPU sim it survives 3/3 and rises 1.19 cm at 200 Hz, above the 0.8 cm best open-loop jump of Step 0, which could not land upright at all. At 1.75 A: 3.21 cm on the GPU, 64/64 survive.
+- **Landing on one foot: no.** The duck jumps and lands, but holds the commanded foot alone for a median 0.4 s (longest GPU episode 0.70 s); no episode reaches the 1 s that confirms a one-foot landing, at either current, with either reward. Standing on one foot without a jump works: 3.9 s of a 4 s episode on the GPU, 2.1–3.6 s in the CPU sim.
+- **Gap: 5 cm, two times in three.** The 1.0 A gap policy's best checkpoint (iteration 400) crosses no gap 100 % 9/9, 5 cm 6/9, 10 cm 2/9 and nothing from 15 cm up. That is below the planner's 80 % bar, so the full sense → estimate → plan loop measures the gap well (median width error 0.39 cm, distance error 0.09 cm, ToF only) and then correctly refuses every jump. Training was unstable: after ~1000 iterations the policy falls over in place at every gap.
+
+See `media/chart.png`.
 
 ![chart](media/chart.png)
 
-**Surprise:** the first reward was hackable, and the standard height metric hid it. With reward v1 (a trunk-height frontier, no clawback), iteration 200 jumps and lands: 63/64 GPU episodes survive, COM +3.15 cm above standing (median), 100 ms of flight. By iteration 1999 the median "jump" is +4.28 cm and 0/64 survive: it learned to dive. Most of either number is leg extension, not flight: measured above the take-off height (GPU eval, 50 Hz samples, which read high because the reference sample can be up to 20 ms before lift-off), iteration 200's surviving jumpers rise 0.49 cm (median), iteration 1999's jumpers 1.87 cm. The chart's RL bars therefore use the CPU replay's 200 Hz take-off rise, the definition step 0 uses. Reward v2 pays only for COM height a fall cannot keep. Its numbers: TBD (pending final run).
+**Surprise:** the first reward was hackable, and the standard height metric hid it. With reward v1 (a trunk-height frontier, no clawback), iteration 200 jumps and lands: 63/64 GPU episodes survive, COM +3.15 cm above standing (median), 100 ms of flight. By iteration 1999 the median "jump" is +4.28 cm and 0/64 survive: it learned to dive. Most of either number is leg extension, not flight: measured above the take-off height (GPU eval, 50 Hz samples, which read high because the reference sample can be up to 20 ms before lift-off), iteration 200's surviving jumpers rise 0.49 cm (median), iteration 1999's jumpers 1.87 cm. The chart's RL bars therefore use the CPU replay's 200 Hz take-off rise, the definition step 0 uses. Reward v2 pays only for COM height a fall cannot keep: from iteration 400 on, 59–64/64 episodes survive at 1.0 A and 64/64 at 1.75 A (above).
 
-**Transfer to the CPU sim:** GPU eval vs CPU replay at the best checkpoint of each final run: TBD (pending final run). (Reward v1's iteration 200 survives 63/64 on the GPU but 0/3 CPU replays.)
+**Transfer to the CPU sim:** every v2 high-jump checkpoint from iteration 400 on survives 3/3 CPU replays (reward v1's iteration 200 survives 63/64 on the GPU but 0/3 CPU replays). Height transfers less well than survival, and depends on the sim settings: at 1.75 A the GPU's best (iteration 1999) rises 0.34 cm at 200 Hz in the reference CPU sim but 2.61 cm in the "as trained" one (implicitfast, 3–6 step command delay, lagged joint velocity), while iterations 400 and 600 rise 1.59 cm in the reference sim and land at 1–4° tilt. Picking a checkpoint on GPU numbers alone would ship the wrong one.
 
 **Expert check:** at a 1.0 A current limit the XL330s leave a 0.74 kg duck 0.8 cm of COM rise in the best open-loop jump found (2.1 cm at 1.75 A); a policy can only shape the push and the landing within what the current allows. Measure jump height above the take-off COM, not above standing, or leg extension and diving look like progress.
 
@@ -36,6 +41,38 @@ make demo P=02-duck-jump                   # media/hero.gif, long.mp4, chart.png
 ```
 
 `make demo` also writes `media/progress_<run>.mp4` (each run's checkpoints side by side, then its best take-off and landing in true slow motion). Every frame is a CPU BAM sim replay with a fixed camera; the gap chapter draws the ToF rays from `gap_perception`'s ray origins and directions, the true edges (white), the estimated edge brackets (orange), the planned arc (orange dots: a ballistic arc from the decision's w and d with the best measured take-off rise, a drawing of the plan, not a simulation) and the COM path, and includes a jump into the pit with the planner overridden.
+
+## The three tricks, measured
+
+Every number here is printed by `report.py --rl`, from `results.py` (GPU eval: 64 episodes per checkpoint, 63 for the gap grid; CPU replay: 3 seeds per sim setting). "Best" is results.py's rule per task: highest take-off rise of surviving jumpers, longest one-foot hold, highest success over gaps > 0.
+
+| | 1.0 A (real robot) | 1.75 A (mjlab) |
+|---|---|---|
+| **High jump**, best checkpoint | iteration 1800 | iteration 1999 |
+| survived (GPU) | 63/64 | 64/64 |
+| COM rise above take-off, surviving jumpers (GPU, 50 Hz) | 1.73 cm median, 2.69 cm max | 3.21 cm, 4.78 cm |
+| flight (GPU, median) | 120 ms | 160 ms |
+| CPU reference sim: survived, rise at 200 Hz | 3/3, 1.19 cm | 3/3, 0.34 cm |
+| CPU "as trained" sim: survived, rise at 200 Hz | 3/3, 1.27 cm | 3/3, 2.61 cm |
+| peak servo current (CPU) | 1.00 A | 1.75 A |
+| Step 0 best open-loop jump (any landing) | 0.8 cm | 2.1 cm |
+| **Jump onto one foot**, best checkpoint | v2 iteration 100 | v1 iteration 750 |
+| commanded-foot hold after the jump, survivors (GPU) | 0.42 s median, 0.54 s max | 0.38 s, 0.54 s |
+| COM rise above take-off, surviving jumpers (GPU) | 0.96 cm | 3.09 cm |
+| **Stand on one foot** (stage A), best checkpoint | iteration 700 | iteration 600 |
+| commanded-foot hold, survivors (GPU / CPU ref / CPU as trained) | 3.88 / 2.14 / 3.52 s | 3.90 / 3.56 / 3.48 s |
+| **Gap jump**, best checkpoint | iteration 400 | iteration 500 |
+| success by gap width 0 / 5 / 10 / ≥ 15 cm (GPU, 9 each) | 9 / 6 / 2 / 0 of 9 | 5 / 2 / 2 / 0 of 9 |
+| into the pit, all widths | 0.67 | 0.68 |
+| planner trials, true gap (v0) and estimated (v1): jumped / refused | 0 / 10, 0 / 10 | 0 / 10, 0 / 10 |
+| perception: median width / distance error (v1) | 0.39 / 0.09 cm | 0.37 / 0.09 cm |
+
+What didn't work, and what was tried:
+- **One foot.** Stage B v1 (JumpHigh's reward plus one-foot hold, landing bonus and wrong-foot terms; 1500 iterations at each current) never paid its landing bonus: the height frontier paid ~2.6 per episode against ~0.8 for the hold, and the jump kept rising. v2 capped the height pay at 3 cm and continued from v1's last checkpoint: the jump came down (COM rise above standing 5.6 → 3.9 cm by iteration 600) but the hold did not get longer. A machine reboot stopped v2 at iteration 649; it was not repeated at 1.75 A. The hold counts only the commanded foot alone on the ground, upright: counting either foot credited VelStand's side-step gait with ~1 s.
+- **Gap.** The first two gap runs learned nothing: the duck crossed, then crouched below the success height and kept its progress reward, and the success hold needed both feet down on every step, which sampled actions never managed. Fixed (progress paid only while standing and clawed back if lost; the hold counts grounded steps). The 1.0 A run then learned and collapsed: success over gaps > 0 peaks at iteration 400 (0.15) and is 0 at most checkpoints from 1000 on, where the duck falls in place at every gap ≥ 5 cm. Its raw action outputs on the export probe grew from |a| ≈ 3 (iteration 200) to ≈ 1600 (iteration 1000) (`data/training/jump_gap_1a0/iter_*_probe.npz`). The 1.75 A run was stopped at 600 iterations for that reason; it is noisier still. Fixing the instability (bounded action means, lower exploration noise) is the next step, not done here.
+- **Refusing.** The gap command lets the policy stay put on an infeasible gap; it never learned to (refusal ≤ 0.08 at every checkpoint). The planner does the refusing instead.
+
+The real robot's firmware cannot pass a per-jump gap width to a skill (`robotctl` triggers a constant command), so the gap loop is sim-only.
 
 ## Step 0: what the hardware can do
 

@@ -32,6 +32,9 @@ exclude = ["projects/_template"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "projects/*/tests"]
+# 02's scripts (replay.py, gap_geometry.py, ...) are top-level modules in its folder, not a
+# package; its tests import them by name
+pythonpath = ["projects/02-duck-jump"]
 
 [tool.ruff]
 line-length = 100
