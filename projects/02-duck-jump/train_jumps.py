@@ -174,6 +174,8 @@ TASKS = {
         run_name="jump_gap_1a0_s42",
         init_checkpoint=JUMP_GAP_INIT_1A0,
     ),
+    # run 2026-11-21 with --iterations 600 --every 100: the 1.0 A run peaked at iteration 400
+    # and collapsed after ~1000 (falls in place at every gap >= 5 cm; raw actions |a| ~ 1600)
     "jump_gap_1a75": dict(
         _JUMP_GAP,
         task_id="Rfs-JumpGap-Backlash-1A75-MicroDuck",

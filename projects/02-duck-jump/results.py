@@ -98,19 +98,21 @@ class Slot:
 SLOTS = (
     Slot("jump_high", 1.0, "jump_high_1a0", 1999, ("jump_high_v2_1a0_pilot",)),
     Slot("jump_high", 1.75, "jump_high_1a75", 1999),
-    # stage B v2 (height pay capped at 3 cm); v1 is reported as history
-    Slot("onefoot", 1.0, "jump_onefoot_v2_1a0", 999),
-    Slot("onefoot", 1.75, "jump_onefoot_v2_1a75", 999),
+    # 1.0 A: stage B v2 (height pay capped at 3 cm), stopped at iteration 649 by a machine
+    # reboot (checkpoints 0-600); v1 is history. 1.75 A: v1 only (v2 1.0 A held no better, so
+    # it was not repeated at 1.75 A).
+    Slot("onefoot", 1.0, "jump_onefoot_v2_1a0", 600),
+    Slot("onefoot", 1.75, "jump_onefoot_1a75", 1499),
     Slot("onefoot_stand", 1.0, "onefoot_stand_1a0", 999),
     Slot("onefoot_stand", 1.75, "onefoot_stand_1a75", 999),
     Slot("gap", 1.0, "jump_gap_1a0", 1999, ("gap_smoke_s42",)),
-    Slot("gap", 1.75, "jump_gap_1a75", 1999),
+    # 600 iterations: the 1.0 A run peaked at iteration 400 and collapsed after ~1000
+    Slot("gap", 1.75, "jump_gap_1a75", 599),
 )
 # always reported: the v1 reward's run (it learned to dive), data/training/jump_high/
 HISTORY = (
     ("jump_high", 1.0, "jump_high", "v1 reward"),
     ("onefoot", 1.0, "jump_onefoot_1a0", "stage B v1 (uncapped height pay)"),
-    ("onefoot", 1.75, "jump_onefoot_1a75", "stage B v1 (uncapped height pay)"),
 )
 EVAL_TAG = {"jump_high": "jump_high_v1"}  # export dir -> data/eval/<tag> (older names)
 
