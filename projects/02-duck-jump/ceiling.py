@@ -231,6 +231,105 @@ class StaticOneFoot(Program):
         return x + (self.lift - x) * b
 
 
+# --- the one-leg hop (probe d) ------------------------------------------------------------------
+# A one-foot equilibrium on the LEFT foot, taken from a closed-loop policy: 02's stage-A
+# Rfs-OneFoot-Stand 1.75 A export data/training/onefoot_stand_1a75/iter_0600.onnx, replayed by
+# replay.run (reference CPU sim, no backlash, foot = +1 = left, seed 0). HOP_SNAP = its qpos at
+# control step 120 after the trigger (free joint xyz + quat, then the 14 joints); HOP_HOLD = the
+# mean of its servo targets over steps 60-199 (std <= 0.014 rad: a static pose; targets past the
+# joint ranges are clipped by Program.pose-style clipping in OneLegHop). Held open-loop from
+# HOP_SNAP these targets keep the duck on its left foot at ~27 deg tilt at 1.0 A and 1.75 A
+# (hop_stand_check); no open-loop ramp from STANCE to them was found (all fall), so the hop
+# starts from this state, settled HOP_SETTLE_S under HOP_HOLD. The start state is the policy's.
+HOP_SNAP = np.array([
+    0.037015, 0.009001, 0.121226, 0.963673, -0.199344, -0.123718, 0.127634,
+    -0.44385, 0.389137, -0.355452, -0.576969, -0.231608,
+    0.690537, 0.026399, 1.804178, -0.216706,
+    0.33335, -0.161024, -0.324357, -0.783348, -0.573974,
+])  # fmt: skip
+HOP_HOLD = np.array([
+    -1.931258, 1.179454, -0.83059, -0.499581, -0.179832,
+    0.35352, 0.107099, 1.779158, -0.22439,
+    0.767092, -0.273457, -0.571766, -0.794859, -0.559984,
+])  # fmt: skip
+HOP_SETTLE_S = 0.6
+HOP_TILT = 30.0  # the RL one-foot task's upright gate (TILT_MAX stays 20 for the jumps)
+HOP_WIN = 2.5  # s of hold measured after touchdown
+HOP_REACH = 0.5  # s after the push: flight must start by then
+HOP_FLIGHTS = (0.02, 0.04, 0.06)  # minimum flight per objective (hop_f20, hop_f40, hop_f60)
+HOP_RUNS = DATA / "ceiling_hop_runs"  # apart from RUNS: load_runs() / report.py never see them
+HOP_OUT = DATA / "ceiling_hop.parquet"
+# deltas on the LEFT (support) leg from HOP_HOLD; the right leg and head stay at HOP_HOLD
+HOP_PARAMS = [
+    ("c_roll", -0.4, 0.0, 0.0),
+    ("c_hip", -0.6, 1.0, 0.1), ("c_knee", -0.6, 1.2, 0.2), ("c_ankle", -0.6, 1.0, 0.1),
+    ("t_crouch", 0.06, 0.5, 0.2), ("t_hold", 0.0, 0.3, 0.05),
+    ("e_roll", -0.4, 0.0, 0.0),
+    ("e_hip", -1.2, 0.6, -0.1), ("e_knee", -1.4, 0.6, -0.2), ("e_ankle", -1.2, 0.6, -0.1),
+    ("d_knee", -0.08, 0.08, 0.0), ("d_ankle", -0.08, 0.08, 0.0),
+    ("t_land", 0.02, 0.4, 0.1),
+    ("k_hip", -0.6, 1.0, 0.0), ("k_knee", -0.6, 1.2, 0.0), ("k_ankle", -0.6, 1.0, 0.0),
+    ("t_tuck", 0.0, 0.2, 0.04),
+    ("l_roll", -0.3, 0.0, 0.0), ("l_hip", -0.4, 0.4, 0.0), ("l_knee", -0.4, 0.6, 0.0),
+    ("l_ankle", -0.4, 0.4, 0.0),
+]  # fmt: skip
+
+
+def hop_leg(roll=0.0, hip=0.0, knee=0.0, ankle=0.0) -> np.ndarray:
+    d = np.zeros(14)
+    d[[L_ROLL, L_HIP, L_KNEE, L_ANKLE]] = roll, hip, knee, ankle
+    return d
+
+
+class OneLegHop(Jump):
+    """From the one-foot equilibrium (HOP_HOLD): crouch, push, tuck (t_land after the push)
+    and land (t_tuck later) with the left leg only, on Jump's crouch / push / land timing; the
+    right leg and the head stay as in HOP_HOLD."""
+
+    def __init__(self, p: dict):
+        self.p = p
+        pose = lambda d: np.clip(HOP_HOLD + d, self.lo, self.hi)  # noqa: E731
+        self.S = pose(np.zeros(14))
+        self.C = pose(hop_leg(p["c_roll"], p["c_hip"], p["c_knee"], p["c_ankle"]))
+        self.E = pose(hop_leg(p["e_roll"], p["e_hip"], p["e_knee"], p["e_ankle"]))
+        self.L = pose(hop_leg(0.0, p["k_hip"], p["k_knee"], p["k_ankle"]))  # Jump's "land" = tuck
+        self.L2 = pose(hop_leg(p["l_roll"], p["l_hip"], p["l_knee"], p["l_ankle"]))
+        lift = min(0.0, p["d_knee"], p["d_ankle"])
+        tp = p["t_crouch"] + p["t_hold"] - lift
+        s = np.full(14, np.inf)
+        s[L_ROLL], s[L_HIP], s[L_KNEE], s[L_ANKLE] = tp, tp, tp + p["d_knee"], tp + p["d_ankle"]
+        self.s_push, self.t_push = s, tp
+        self.s_land = tp + p["t_land"]
+        self.s_land2 = self.s_land + p["t_tuck"]
+        self.end = tp + HOP_REACH
+
+    def targets(self, t: float) -> np.ndarray:
+        if t < 0:
+            return self.S
+        x = super().targets(t)
+        return x + (self.L2 - x) * _u(t, self.s_land2)
+
+
+def hop_zero() -> dict:
+    """The zero-push program: every delta 0 (it only holds HOP_HOLD)."""
+    p = {n: 0.0 for n, *_ in HOP_PARAMS}
+    p.update(t_crouch=0.2, t_hold=0.05, t_land=0.1)
+    assert all(lo <= p[n] <= hi for n, lo, hi, _ in HOP_PARAMS)
+    return p
+
+
+def hop_start(b: "Bench") -> None:
+    """reset() then put the duck in HOP_SNAP at rest, the servos at HOP_HOLD (clipped)."""
+    sim = b.sim
+    m, d = sim.model, sim.data
+    reset(b)
+    d.qpos[:] = HOP_SNAP
+    d.qvel[:] = 0.0
+    sim.bam_ctrl.reset(d.qpos)
+    sim.bam_ctrl.q_target = np.clip(HOP_HOLD, Program.lo, Program.hi)
+    mujoco.mj_forward(m, d)
+
+
 # --- the sim -----------------------------------------------------------------------------------
 @dataclass
 class Bench:
@@ -320,11 +419,14 @@ def simulate(b: Bench, prog: Program, *, mode: str = "jump", record: bool = Fals
     trunk pose, COM, foot contacts, current, torque, joint speed."""
     sim = b.sim
     d = sim.data
-    reset(b)
+    if mode == "hop":
+        hop_start(b)
+    else:
+        reset(b)
     steps = []
     rec = {"t": [], "qpos": [], "qvel": [], "torque": [], "ctrl": []} if record else None
-    n_settle = round(SETTLE_S / CTRL_DT)
-    t_cap = prog.end + (3.0 if mode == "jump" else 2.5)
+    n_settle = round((HOP_SETTLE_S if mode == "hop" else SETTLE_S) / CTRL_DT)
+    t_cap = prog.end + {"jump": 3.0, "hop": HOP_WIN}.get(mode, 2.5)
     k = -n_settle
     com_prev = d.subtree_com[sim.trunk_id].copy()
     stand = None
@@ -382,7 +484,8 @@ def simulate(b: Bench, prog: Program, *, mode: str = "jump", record: bool = Fals
             if t >= t_cap:
                 break
         k += 1
-    out = _metrics(steps, stand, flight, mode)
+    out = _hop_metrics(steps, stand, prog) if mode == "hop" else _metrics(steps, stand, flight,
+                                                                              mode)  # fmt: skip
     if record:
         out["record"] = {key: np.array(v) for key, v in rec.items()}
         out["stand"] = stand
@@ -464,6 +567,95 @@ def _metrics(steps, stand, flight, mode) -> dict:
     return out
 
 
+def _hop_metrics(steps, stand, prog: OneLegHop) -> dict:
+    """The one-leg hop. Flight = the longest whole-robot airborne run (>= MIN_FLIGHT_S) that
+    starts between one control step before the push and prog.end (blips while the program
+    shifts or crouches do not count). Hold = from touchdown, the longest run of only the left
+    foot on the floor with tilt < HOP_TILT, cut at the first right-foot or non-foot contact
+    after touchdown; hold_contact_s is the same without the tilt gate. stays = the hold lasts
+    to the end of the HOP_WIN window."""
+    cols = list(zip(*steps, strict=True))
+    (ts, x, z, tilt, comz, vx, vz, lf, rf, rest, lfx, rfx, lfz, rfz) = (np.array(c) for c in
+                                                                         cols[:14])  # fmt: skip
+    cur, tau, dq = (np.array(c) for c in cols[14:])
+    nan = float("nan")
+    out = {
+        "z_stand": stand["z"], "com_stand": stand["com_z"],
+        "peak_current": cur.max(0)[LEGS].max(), "peak_current_joint": cur.max(0),
+        "peak_torque": tau.max(0)[LEGS].max(), "max_dq": dq.max(0).max(),
+        "max_tilt_all": float(tilt.max()), "sim_s": float(ts[-1]), "flight": False,
+        "flight_time": 0.0, "t_takeoff": nan, "t_touchdown": nan, "com_rise": nan,
+        "com_vz_takeoff": nan, "ballistic_takeoff": nan, "foot_clearance": nan,
+        "rf_pre": 0, "hold_s": 0.0,
+        "hold_contact_s": 0.0, "hold_start_s": nan, "stays": False, "win_s": 0.0,
+        "max_tilt_after": nan, "end_tilt": nan, "rf_after": nan, "nonfoot_after": nan,
+    }  # fmt: skip
+    out["dq_flag"] = bool(out["max_dq"] > DQ_FLAG)
+    # from the program start: time until anything but the left foot alone, upright, holds
+    bad = ~((lf == 1) & (rf == 0) & (rest == 0) & (tilt < HOP_TILT)) & ((lf + rf + rest) > 0)
+    out["surv_s"] = float(ts[np.argmax(bad)] if bad.any() else ts[-1])
+    air = (lf + rf + rest) == 0
+    t0, t1 = prog.t_push - CTRL_DT, prog.end
+    runs, i = [], 0
+    while i < len(ts):
+        if air[i]:
+            j = i
+            while j < len(ts) and air[j]:
+                j += 1
+            # a hop: the COM moves up at take-off and rises in flight (a topple also lifts
+            # the foot off the floor, with the COM going down: 100 % of a pilot's "flights")
+            rise = comz[i:j].max() - comz[max(i - 1, 0)]
+            long = (j - i) * md.SIM_DT >= MIN_FLIGHT_S - 1e-9
+            if t0 <= ts[i] <= t1 and long and j < len(ts) and vz[max(i - 1, 0)] > 0 < rise:
+                runs.append((j - i, i, j))
+            i = j
+        else:
+            i += 1
+    out["n_airborne_runs"] = len(runs)
+    n, a, td = max(runs) if runs else (0, len(ts), len(ts))
+    # from the push to the take-off: right-foot steps, and the COM's ballistic gain while the
+    # left foot alone touches (no tilt gate), up to the first other contact
+    idx = np.arange(len(ts))
+    push = (ts >= t0) & (idx < a)
+    out["rf_pre"] = int(rf[push].sum())
+    other = push & ((rf == 1) | (rest > 0))
+    i_other = int(np.argmax(other)) if other.any() else a
+    up = np.maximum(vz[push & (idx < i_other) & (lf == 1)], 0)
+    out["ballistic_gain_max"] = float((up**2 / (2 * G)).max()) if len(up) else 0.0
+    out["vz_push_max"] = float(np.sqrt(2 * G * out["ballistic_gain_max"]))
+    if not runs:
+        return out
+    i_win = min(td + round(HOP_WIN / md.SIM_DT), len(ts))
+    w = slice(td, i_win)
+    other = (rf[w] == 1) | (rest[w] > 0)
+    cut = int(np.argmax(other)) if other.any() else i_win - td
+    only_left = (lf[w] == 1) & ~other
+    upright = only_left & (tilt[w] < HOP_TILT)
+    hold = _longest(upright[:cut])
+    k0 = 0
+    if hold:
+        run = 0
+        for k, v in enumerate(upright[:cut]):
+            run = run + 1 if v else 0
+            if run == hold:
+                k0 = k - hold + 1
+                break
+    vz_to = float(vz[max(a - 1, 0)])
+    fz = np.minimum(lfz, rfz)
+    out.update(
+        flight=True, flight_time=n * md.SIM_DT, t_takeoff=float(ts[a]), t_touchdown=float(ts[td]),
+        com_rise=float(comz[a:td].max() - comz[max(a - 1, 0)]), com_vz_takeoff=vz_to,
+        ballistic_takeoff=max(vz_to, 0) ** 2 / (2 * G),
+        foot_clearance=float(np.nanmax(fz[a:td]) - stand["sole_z"]),
+        hold_s=hold * md.SIM_DT, hold_contact_s=_longest(only_left[:cut]) * md.SIM_DT,
+        hold_start_s=k0 * md.SIM_DT, win_s=(i_win - td) * md.SIM_DT,
+        stays=bool(hold and k0 + hold == i_win - td and i_win - td == round(HOP_WIN / md.SIM_DT)),
+        max_tilt_after=float(tilt[w].max()), end_tilt=float(tilt[i_win - 1]),
+        rf_after=int(rf[w].sum()), nonfoot_after=int((rest[w] > 0).sum()),
+    )  # fmt: skip
+    return out
+
+
 def _longest(mask: np.ndarray) -> int:
     best = run = 0
     for v in mask:
@@ -497,11 +689,29 @@ def fitness(objective: str, r: dict) -> float:
         return r["one_foot_s"] + 0.2 * r["one_foot_frac"]
     elif objective == "static":
         return r["one_foot_s"] + 0.1 * r["one_foot_frac"]
+    elif objective.startswith("hop_f"):
+        return hop_fitness(r, int(objective[5:]) / 1000)
+    elif objective == "hop_rise":  # stage 1: take-off only, the rise objective's shaping
+        return float(r["com_rise"] if r["flight"] else -0.05 + r["ballistic_gain_max"])
     else:
         raise ValueError(objective)
     if objective.endswith("_upright"):
         base -= landing_penalty(r)
     return float(base)
+
+
+def hop_fitness(r: dict, min_flight: float) -> float:
+    """Stage 2 (hop_f20/40/60, seeded from hop_rise). Tiers, each strictly worse than the
+    next: no hop (graded by the push's ballistic gain) < a hop under min_flight (graded by
+    flight time) < enough flight (the hold, s, + a little for foot-only contact at any tilt).
+    A take-off with the right foot down (between push and take-off) costs 0.5."""
+    if not r["flight"]:
+        return float(-2.0 + 0.9 * min(r["ballistic_gain_max"] / 0.005, 1.0))
+    if r["flight_time"] < min_flight - 1e-9:
+        f = -1.0 + 0.8 * r["flight_time"] / min_flight + 0.05 * min(r["hold_s"], 2.0)
+    else:
+        f = min(r["hold_s"], HOP_WIN) + 0.1 * r["stays"] + 0.1 * r["hold_contact_s"] / HOP_WIN
+    return float(f - 0.5 * (r["rf_pre"] > 0))
 
 
 def upright_fitness(row: pd.Series, objective: str) -> float:
@@ -522,6 +732,8 @@ def evaluate(b: Bench, objective: str, params: dict, limit, landing=None, record
     set_current(b, limit)
     if objective == "static":
         r = simulate(b, StaticOneFoot(params), mode="static", record=record)
+    elif objective.startswith("hop"):
+        r = simulate(b, OneLegHop(params), mode="hop", record=record)
     else:
         r = simulate(b, Jump(params, landing), record=record)
     r["fitness"] = fitness(objective, r)
@@ -537,11 +749,14 @@ def cma_run(task: dict) -> str:
     import cma
 
     name = task["name"]
-    path = RUNS / f"{name}.parquet"
+    runs_dir = HOP_RUNS if task["objective"].startswith("hop") else RUNS
+    path = runs_dir / f"{name}.parquet"
     if path.exists():
         return name
     b = _BENCH
     spec = {"static": STATIC_PARAMS, "one_foot": LANDING_PARAMS}.get(task["objective"], JUMP_PARAMS)
+    if task["objective"].startswith("hop"):
+        spec = HOP_PARAMS
     x0 = np.array(task.get("x0") if task.get("x0") is not None else x0_of(spec))
     es = cma.CMAEvolutionStrategy(
         x0, task.get("sigma0", SIGMA0),
@@ -572,7 +787,7 @@ def cma_run(task: dict) -> str:
         gen += 1
     df = pd.DataFrame(rows)
     df["wall_s"] = time.perf_counter() - t0
-    RUNS.mkdir(parents=True, exist_ok=True)
+    runs_dir.mkdir(parents=True, exist_ok=True)
     df.to_parquet(path)
     gc.collect()
     return name
@@ -620,6 +835,151 @@ def search(workers: int, gens: int, seeds: tuple[int, ...], popsize: int) -> Non
                    for s in seeds[:2]]  # fmt: skip
         for n in pool.imap_unordered(cma_run, t3):
             print("done", n, flush=True)
+
+
+HOP_LIMITS = (1.0, 1.75)
+HOP_RISE_LIMITS = (1.0, 1.75, None)  # stage 1 also without a limit: is it the current?
+
+
+def hop_objectives(flights=HOP_FLIGHTS) -> list[str]:
+    return [f"hop_f{round(1000 * f)}" for f in flights]
+
+
+def hop_search(workers: int, gens: int, seeds: tuple[int, ...], popsize: int) -> None:
+    """Probe d, the one-leg hop (shards in HOP_RUNS). Stage 1: hop_rise (take-off only) at
+    HOP_RISE_LIMITS. Stage 2: hop_f20/40/60 at HOP_LIMITS, each started from its stage-1 run's
+    (same limit, same seed) candidate with the best stage-2 fitness, at SIGMA_SEEDED."""
+    base = dict(popsize=popsize, gens=gens)
+    with get_context("spawn").Pool(workers, initializer=_init_worker, maxtasksperchild=4) as pool:
+        t1 = [dict(base, objective="hop_rise", limit=c, seed=s, name=run_name("hop_rise", c, s))
+              for c in HOP_RISE_LIMITS for s in seeds]  # fmt: skip
+        for n in pool.imap_unordered(cma_run, t1):
+            print("done", n, flush=True)
+        t2 = []
+        for o in hop_objectives():
+            for c in HOP_LIMITS:
+                for s in seeds:
+                    df = pd.read_parquet(HOP_RUNS / f"{run_name('hop_rise', c, s)}.parquet")
+                    f = df.apply(lambda row, o=o: fitness(o, row.to_dict()), axis=1)
+                    t2.append(dict(base, objective=o, limit=c, seed=s, sigma0=SIGMA_SEEDED,
+                                   x0=list(df.loc[f.idxmax(), "u"]),
+                                   name=run_name(o, c, s)))  # fmt: skip
+        for n in pool.imap_unordered(cma_run, t2):
+            print("done", n, flush=True)
+
+
+def hop_stand_check(b: Bench, limit, seconds: float = 10.0) -> dict:
+    """HOP_HOLD held open-loop from HOP_SNAP (no program): longest left-foot-only run with
+    tilt < HOP_TILT, and the tilt range."""
+    set_current(b, limit)
+    hop_start(b)
+    sim = b.sim
+    tgt = np.clip(HOP_HOLD, Program.lo, Program.hi)
+    run = best = 0
+    tilts, peak = [], 0.0
+    for _ in range(round(seconds / CTRL_DT)):
+        sim.bam_ctrl.q_target[:] = tgt
+        for _ in range(md.DECIMATION):
+            sim._physics_step(None)
+            lf, rf, rest = floor_contacts(b)
+            ok = lf == 1 and rf == 0 and rest == 0 and sim.tilt() < HOP_TILT
+            run = run + 1 if ok else 0
+            best = max(best, run)
+            tilts.append(sim.tilt())
+            peak = max(peak, float(np.abs(sim.current)[LEGS].max()))
+    return {"limit": limit, "seconds": seconds, "one_foot_s": best * md.SIM_DT,
+            "min_tilt": float(min(tilts)), "max_tilt": float(max(tilts)),
+            "end_tilt": float(tilts[-1]), "peak_current": peak}  # fmt: skip
+
+
+def hop_trace(b: Bench, p: dict, limit) -> tuple[pd.DataFrame, dict]:
+    """Re-run a hop with record=True and replay its qpos/qvel through mj_forward: per physics
+    step, contacts, both soles' lowest z, COM z and tilt (the lifted foot really stayed up?)."""
+    r = evaluate(b, "hop_f20", p, limit, record=True)
+    sim = b.sim
+    m, d = sim.model, sim.data
+    rows = []
+    for t, q, v in zip(r["record"]["t"], r["record"]["qpos"], r["record"]["qvel"], strict=True):
+        d.qpos[:], d.qvel[:] = q, v
+        mujoco.mj_forward(m, d)
+        lz, rz = sole_z(b)
+        rows.append(dict(t=t - HOP_SETTLE_S, lf=floor_contacts(b)[0], rf=floor_contacts(b)[1],
+                         rest=floor_contacts(b)[2], left_sole_z=lz, right_sole_z=rz,
+                         com_z=float(d.subtree_com[sim.trunk_id][2]), tilt=sim.tilt()))  # fmt: skip
+    return pd.DataFrame(rows), r
+
+
+def hop_report() -> None:
+    """Sanity checks, stage 1 (take-off) and, per flight threshold x limit, the longest hold
+    among ALL hop candidates at that limit (whichever run found them), into HOP_OUT."""
+    df = pd.concat([pd.read_parquet(p) for p in sorted(HOP_RUNS.glob("*.parquet"))],
+                   ignore_index=True)  # fmt: skip
+    df["limit_key"] = df.limit.map(lambda v: "none" if pd.isna(v) else f"{v:.2f}A")
+    lim_of = {"none": None, "1.00A": 1.0, "1.75A": 1.75}
+    b = make_bench()
+    rows = []
+    for c in HOP_LIMITS:
+        st = hop_stand_check(b, c)
+        z = evaluate(b, "hop_f20", hop_zero(), c)
+        rows += [{"kind": "hop_stand", **st}, {"kind": "hop_zero", "limit": c, **_scalars(z)}]
+        print(f"zero push {c} A: HOP_HOLD held {st['one_foot_s']:.2f} s of 10 on the left foot "
+              f"(tilt {st['min_tilt']:.1f}-{st['max_tilt']:.1f}, I max {st['peak_current']:.2f} "
+              f"A); zero program: hop {z['flight']}, max tilt {z['max_tilt_all']:.1f}")  # fmt: skip
+    walls = df.groupby("run").wall_s.first()
+    print(f"\n{len(df)} hop rollouts in {len(walls)} runs, {walls.sum() / 60:.1f} core-min "
+          f"({1000 * walls.sum() / len(df):.1f} ms per rollout)")  # fmt: skip
+    print(
+        "\nstage 1, hop_rise (take-off only): genuine hops = airborne >= 10 ms with the COM rising"
+    )
+    for key, sub in df[df.objective == "hop_rise"].groupby("limit_key"):
+        fl = sub[sub.flight]
+        best = sub.loc[sub.ballistic_gain_max.idxmax()]
+        pj = np.asarray(best.peak_current_joint)
+        ft = 1000 * fl.flight_time.max() if len(fl) else 0.0
+        rise = 100 * fl.com_rise.max() if len(fl) else float("nan")
+        print(f"  {key:6s} {len(sub)} rollouts, {len(fl)} hops, longest {ft:.0f} ms, "
+              f"best rise {rise:.2f} cm; best push: "
+              f"v_z {best.vz_push_max:.3f} m/s (v^2/2g {100 * best.ballistic_gain_max:.2f} cm), "
+              f"I max {best.peak_current:.2f} A, joints at >= 98 % of it: "
+              f"{[md.JOINTS[i] for i in LEGS if pj[i] >= 0.98 * best.peak_current]}")  # fmt: skip
+        rows.append({"kind": "hop_rise_best", "limit_key": key, "n": len(sub), "n_hops": len(fl),
+                     **{k: best[k] for k in ("vz_push_max", "ballistic_gain_max",
+                                              "peak_current", "params")}})  # fmt: skip
+    print(f"\n{'flight':>6s} {'limit':6s} {'hold':>6s} {'contact':>7s} {'stays':>5s} "
+          f"{'fly ms':>6s} {'rise cm':>7s} {'v2/2g':>6s} {'I max':>5s} {'tilt max':>8s} "
+          f"{'end':>5s} {'n ok':>6s} {'n>=1s':>6s}  found by")  # fmt: skip
+    for o in hop_objectives():
+        fmin = int(o[5:]) / 1000
+        for key in sorted(set(df.limit_key)):
+            sub = df[df.limit_key == key]
+            ok = sub[sub.flight & (sub.flight_time >= fmin - 1e-9) & (sub.rf_pre == 0)]
+            n1 = int((ok.hold_s >= 1.0).sum())
+            if not len(ok):
+                print(f"{1000 * fmin:4.0f}ms {key:6s}  no candidate hopped >= {1000 * fmin:.0f} ms "
+                      f"({len(sub)} candidates)")  # fmt: skip
+                rows.append({"kind": "hop_best", "objective": o, "limit_key": key, "n_ok": 0})
+                continue
+            row = ok.loc[ok.hold_s.idxmax()]
+            p = json.loads(row.params)
+            r = evaluate(b, o, p, lim_of[key])  # re-check in this process
+            assert r["hold_s"] == row.hold_s, (r["hold_s"], row.hold_s)
+            print(f"{1000 * fmin:4.0f}ms {key:6s} {r['hold_s']:6.3f} {r['hold_contact_s']:7.3f} "
+                  f"{r['stays']!s:>5s} {1000 * r['flight_time']:6.0f} {100 * r['com_rise']:7.2f} "
+                  f"{100 * r['ballistic_takeoff']:6.2f} {r['peak_current']:5.2f} "
+                  f"{r['max_tilt_after']:8.1f} {r['end_tilt']:5.1f} {len(ok):6d} {n1:6d}  "
+                  f"{row.run} gen {row.gen:.0f}")  # fmt: skip
+            rows.append({"kind": "hop_best", "objective": o, "limit_key": key, "run": row.run,
+                         "gen": row.gen, "params": row.params, "n_ok": len(ok), "n_hold_1s": n1,
+                         **_scalars(r)})  # fmt: skip
+    cand = df.assign(kind="candidate")
+    fin = pd.DataFrame(rows)
+    for frame in (cand, fin):
+        for col in ("u", "peak_current_joint"):
+            if col in frame:
+                frame[col] = frame[col].map(lambda v: None if v is None or isinstance(v, float)
+                                            else [float(x) for x in v])  # fmt: skip
+    pd.concat([cand, fin], ignore_index=True).to_parquet(HOP_OUT)
+    print("wrote", HOP_OUT)
 
 
 def one_foot_base(df: pd.DataFrame) -> dict | None:
@@ -749,13 +1109,15 @@ TITLES = {"height": "highest jump", "height_upright": "highest jump that lands u
           "rise": "highest COM rise in flight",
     "rise_upright": "highest COM rise that lands upright",
     "distance": "longest jump", "distance_upright": "longest jump that lands upright",
-          "one_foot": "one-foot landing probe", "static": "one-foot stance, no jump"}  # fmt: skip
+          "one_foot": "one-foot landing probe", "static": "one-foot stance, no jump",
+          "hop_f20": "one-leg hop, >= 20 ms flight", "hop_f40": "one-leg hop, >= 40 ms flight",
+          "hop_f60": "one-leg hop, >= 60 ms flight"}  # fmt: skip
 EVERY = 2  # physics steps per frame: 10 ms of sim per 1/30 s = 0.3x speed
 FPS = 30
 
 
 def render_best(b: Bench, model_themed, objective: str, p: dict, limit, landing=None,
-                size=(480, 720)) -> Path:  # fmt: skip
+                size=(480, 720), azimuth: float = 90.0) -> Path:  # fmt: skip
     import viz
 
     r = evaluate(b, objective, p, limit, landing=landing, record=True)
@@ -765,7 +1127,8 @@ def render_best(b: Bench, model_themed, objective: str, p: dict, limit, landing=
     i0 = max(0, int(np.searchsorted(t_prog, -0.1)))
     i1 = n
     if r.get("flight"):
-        i1 = min(n, int(np.searchsorted(t_prog, r["t_touchdown"] + UPRIGHT_S)))
+        hold = HOP_WIN if objective.startswith("hop") else UPRIGHT_S
+        i1 = min(n, int(np.searchsorted(t_prog, r["t_touchdown"] + hold)))
     run = viz.FineRun(model_themed, None, rec["t"], rec["qpos"], rec["qvel"], rec["ctrl"],
                       np.zeros(n, int), np.arange(n), duck="micro", dt=md.SIM_DT,
                       torque=rec["torque"])  # fmt: skip
@@ -773,7 +1136,7 @@ def render_best(b: Bench, model_themed, objective: str, p: dict, limit, landing=
     cam = dict(
         lookat=(float((xs.min() + xs.max()) / 2), 0.0, 0.11),
         distance=0.55 + 1.2 * float(xs.max() - xs.min()),
-        azimuth=90.0,
+        azimuth=azimuth,
         elevation=-6.0,
     )
     dr = viz.DuckRenderer(run, size, cam)
@@ -908,9 +1271,16 @@ def main() -> None:
     ap.add_argument("--popsize", type=int, default=POPSIZE)
     ap.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS))
     ap.add_argument("--no-render", action="store_true")
+    ap.add_argument("--hop", action="store_true", help="probe d only: one-leg hop search + report")
+    ap.add_argument("--hop-report", action="store_true", help="probe d: report the shards only")
     args = ap.parse_args()
     if args.selftest:
         selftest()
+        return
+    if args.hop or args.hop_report:
+        if args.hop:
+            hop_search(args.workers, args.gens, tuple(args.seeds), args.popsize)
+        hop_report()
         return
     search(args.workers, args.gens, tuple(args.seeds), args.popsize)
     df = load_runs()
