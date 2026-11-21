@@ -28,17 +28,23 @@ import results as rs
 import story as st
 import training_video as tv
 from ducks import microduck as md
+from matplotlib.patches import Rectangle
+from matplotlib.ticker import MaxNLocator
 
 OUT = st.MEDIA / "how_it_works.mp4"
 SEC = 24.0  # seconds per chapter
 DATA = st.HERE / "data"
 
 
-def kv(ax, x, y, rows, kw=230, size=12):
+PITCH = 27  # px between key/value rows (the text itself is st.MIN_PT, 1/40 of the frame)
+
+
+def kv(ax, x, y, rows, kw=230):
+    """Name (MUTED) / value (mono FG) rows; returns the y below them."""
     for name, v in rows:
-        st.txt(ax, x, y, name, 11, theme.MUTED)
-        st.txt(ax, x + kw, y, v, size, theme.FG, mono=True)
-        y += 24
+        st.txt(ax, x, y, name, color=theme.MUTED)
+        st.txt(ax, x + kw, y, v, color=theme.FG, mono=True)
+        y += PITCH
     return y
 
 
@@ -89,33 +95,35 @@ def diag_table(name: str) -> pd.DataFrame:
 # --- chapters -----------------------------------------------------------------------------------
 def ch_ceiling() -> st.Chapter:
     ce = st.res()["ceiling"]
-    img = st.load_png(st.MEDIA / "ceiling_chart.png")
 
     def body(ax, c):
-        y = c.data["top"]
-        rows = []
-        for key, name in (("1.00A", "1.0 A (real robot)"), ("1.75A", "1.75 A (mjlab)")):
+        y = st.header(ax, 24, c.data["top"], st.PW - 48, "best open-loop jump found (cm)")
+        st.txt(ax, 24, y, f"{'limit':<16}{'rise':>7}{'upright':>9}{'long':>7}", color=theme.MUTED,
+               mono=True)  # fmt: skip
+        y += PITCH
+        for key, name in (("1.00A", "1.0 A (real)"), ("1.75A", "1.75 A (mjlab)")):
             r, ru = ce.get(f"rise@{key}", {}), ce.get(f"rise_upright@{key}", {})
             d = ce.get(f"distance@{key}", {})
-            rows.append(
-                (
-                    name,
-                    f"rise {r.get('com_rise_cm', np.nan):.1f} cm · upright "
-                    f"{ru.get('com_rise_cm', np.nan):.1f} cm · long "
-                    f"{d.get('dist_trunk_cm', np.nan):.1f} cm",
-                )
+            st.txt(
+                ax,
+                24,
+                y,
+                f"{name:<16}{r.get('com_rise_cm', np.nan):>7.1f}"
+                f"{ru.get('com_rise_cm', np.nan):>9.1f}{d.get('dist_trunk_cm', np.nan):>7.1f}",
+                mono=True,
             )
-        y = kv(ax, 24, y, rows, kw=150, size=11)
-        st.txt(
+            y += PITCH
+        y = st.lines(
             ax,
             24,
-            y + 4,
-            "best open-loop jumps found (CMA-ES): COM rise above take-off, "
-            "the same landing upright, longest jump",
-            9.5,
-            theme.MUTED,
+            y + 12,
+            "CMA-ES best: COM rise above take-off, the same landing upright, longest jump. "
+            "Left: the best rise at 1.0 A, then at 1.75 A.",
+            52,
+            color=theme.MUTED,
+            step=26,
         )
-        st.image(ax, img, 24, y + 22, st.PW - 48)
+        st.txt(ax, 24, y + 8, "chart: media/ceiling_chart.png", color=theme.MUTED, mono=True)
 
     return st.Chapter(
         "Step 0: what the servos allow",
@@ -155,20 +163,16 @@ def ch_reward() -> st.Chapter:
 
     def body(ax, c):
         y = c.data["top"]
-        a = c.panel.inset(60, y, st.PW - 84, 150)
-        for r, col, lab in (
-            (v1, theme.BAD, "v1: height frontier"),
-            (v2, theme.ACCENT, "v2: + clawback on a fall"),
-        ):
+        st.txt(ax, 24, y, "% surviving per checkpoint (GPU eval)", color=theme.MUTED)
+        a = c.panel.inset(84, y + 20, st.PW - 160, 96)
+        for r, col, lab in ((v1, theme.MUTED, "v1"), (v2, theme.ACCENT, "v2")):
             x, s = tv.series(r, "survived")
-            a.plot(x, 100 * s, "-o", color=col, ms=3, lw=2, label=lab)
-        a.set_ylabel("% survive (GPU)", fontsize=8, color=theme.MUTED)
-        a.legend(fontsize=8, frameon=False)
-        y += 182
+            a.plot(x, 100 * s, "-o", color=col, ms=3, lw=2)
+            theme.end_label(a, x[-1], 100 * s[-1], lab, col, fontsize=st.MIN_PT)
         y = kv(
             ax,
             24,
-            y,
+            y + 166,
             [
                 (
                     f"v1 iteration {v1['best_iter']}",
@@ -181,31 +185,23 @@ def ch_reward() -> st.Chapter:
                     f"survive, COM {glast['com_rise_med_cm']:+.2f} cm",
                 ),
                 (
-                    "above take-off instead",
-                    f"{g200['rise_to_surv_med_cm']:.2f} -> "
-                    f"{glast['rise_to_med_cm']:.2f} cm (survivors -> jumpers)",
+                    "above take-off",
+                    f"{g200['rise_to_surv_med_cm']:.2f} -> {glast['rise_to_med_cm']:.2f} cm",
                 ),
                 (f"v2 iteration {v2['iters'][-1]}", f"{surv(v2)} survive"),
             ],
-            kw=190,
-            size=11,
+            kw=180,
         )
-        st.txt(
+        st.lines(
             ax,
             24,
-            y + 4,
-            "COM above standing (eval) vs above take-off: GPU eval medians.",
-            9.5,
-            theme.MUTED,
-        )
-        st.txt(
-            ax,
-            24,
-            y + 26,
-            f"left: v1 iteration {last} (real time x0.5), then v2 iteration "
-            f"{v2['best_iter']}; CPU sim",
-            9.5,
-            theme.MUTED,
+            y + 6,
+            "GPU eval medians: COM above standing, and above take-off (survivors -> jumpers). "
+            f"Left: v1 iteration {last} (real time x0.5), then v2 iteration "
+            f"{v2['best_iter']}; CPU sim.",
+            52,
+            color=theme.MUTED,
+            step=26,
         )
 
     return st.Chapter(
@@ -250,57 +246,36 @@ def ch_onefoot() -> st.Chapter:
             24,
             y,
             [
-                ("stage A (stand)", f"hold {ga['onefoot_surv_med_s']:.2f} s median (GPU)"),
+                ("stage A, stand", f"hold {ga['onefoot_surv_med_s']:.2f} s median (GPU)"),
                 (
-                    "stage B (jump + land)",
-                    f"hold {gb['onefoot_surv_med_s']:.2f} s median, "
-                    f"{gb['onefoot_max_s']:.2f} s max",
+                    "stage B, jump + land",
+                    f"hold {gb['onefoot_surv_med_s']:.2f} s med, {gb['onefoot_max_s']:.2f} s max",
                 ),
-                ("a landing is confirmed at", f"{confirm:.0f} s (CONFIRM_S)"),
+                ("landing confirmed at", f"{confirm:.0f} s (CONFIRM_S)"),
             ],
             kw=200,
-            size=11,
         )
-        st.txt(
-            ax,
-            24,
-            y + 6,
-            f"one-legged hop search (ceiling.py --hop): {n_cand:,} open-loop "
-            "hops from a one-foot stance",
-            10,
-            theme.MUTED,
+        y = st.header(
+            ax, 24, y + 4, st.PW - 48, f"one-legged hop search: {n_cand:,} open-loop hops"
         )
-        y += 30
-        st.txt(
-            ax,
-            24,
-            y,
-            "flight >=   limit    candidates   longest hold after",
-            10,
-            theme.MUTED,
-            mono=True,
-        )
+        st.txt(ax, 24, y, f"{'flight >=':<11}{'limit':<7}{'flew':>7}  longest hold",
+               color=theme.MUTED, mono=True)  # fmt: skip
         for _, r in best.sort_values(["objective", "limit_key"]).iterrows():
             if r.limit_key == "none":
                 continue
-            y += 21
+            y += 24
             hold = "none flew" if not r.n_ok else f"{r.hold_s:.2f} s"
-            st.txt(
-                ax,
-                24,
-                y,
-                f"{r.objective[5:]:>5s} ms   {r.limit_key:6s} {int(r.n_ok):>10,d}   {hold}",
-                10.5,
-                theme.ACCENT if r.limit_key == "1.00A" else theme.FG,
-                mono=True,
-            )
-        st.txt(
+            st.txt(ax, 24, y, f"{r.objective[5:]:>5s} ms   {r.limit_key:<7}{int(r.n_ok):>7,d}  "
+                   f"{hold}", mono=True)  # fmt: skip
+        st.lines(
             ax,
             24,
-            y + 28,
-            "left: stage A, then stage B (best checkpoints, 1.0 A, CPU sim)",
-            9.5,
-            theme.MUTED,
+            y + 32,
+            "from a one-foot stance (ceiling.py --hop). Left: stage A, then B; best "
+            "checkpoints, 1.0 A, CPU sim",
+            52,
+            color=theme.MUTED,
+            step=26,
         )
 
     return st.Chapter(
@@ -337,41 +312,31 @@ def ch_gap_task() -> st.Chapter:
                 ("toe -> edge d", f"{100 * gg.D_RANGE[0]:.1f}-{100 * gg.D_RANGE[1]:.1f} cm"),
                 ("pit depth", f"{100 * gg.GAP_DEPTH:.0f} cm"),
                 ("command", f"[w, d] in actor obs {gg.CMD_WIDTH_SLOT}, {gg.CMD_DIST_SLOT}"),
-                (
-                    "success",
-                    f"past the far edge, standing (trunk > {100 * gg.SUCCESS_MIN_TRUNK_Z:.0f}"
-                    f" cm), {gg.HOLD_S} s",
-                ),
+                ("success", f"past the far edge, standing {gg.HOLD_S} s"),
+                ("standing", f"trunk > {100 * gg.SUCCESS_MIN_TRUNK_Z:.0f} cm"),
             ],
             kw=150,
-            size=11,
         )
         if m:
-            a = c.panel.inset(64, y + 10, st.PW - 90, 150)
+            st.txt(ax, 24, y + 4, f"curriculum gap level, mean ({run['name']})", color=theme.MUTED)
+            a = c.panel.inset(84, y + 24, st.PW - 108, 80)
             a.plot(
                 [x["iteration"] for x in m],
                 [x["Curriculum/gap_levels/mean"] for x in m],
                 color=theme.ACCENT,
                 lw=1.5,
             )
-            a.set_xlabel("PPO iteration", fontsize=8, color=theme.MUTED)
-            a.set_ylabel("gap level, mean", fontsize=8, color=theme.MUTED)
-            st.txt(
-                ax,
-                24,
-                y + 186,
-                f"curriculum level over training ({run['name']}, metrics.jsonl)",
-                9.5,
-                theme.MUTED,
-            )
-        st.txt(
+            a.set_xlabel("PPO iteration")
+            y += 172
+        st.lines(
             ax,
             24,
-            y + 208,
+            y + 6,
             f"left: iteration {run['best_iter']} at a 10 cm gap from "
             f"standing, CPU sim: {out['summary']['outcome']}",
-            9.5,
-            theme.MUTED,
+            52,
+            color=theme.MUTED,
+            step=26,
         )
 
     tt = out["t_trigger"]
@@ -391,6 +356,11 @@ def ch_gap_task() -> st.Chapter:
     )
 
 
+# the diag rows shown (the whole table no longer fits at the minimum text size): v1 at three
+# checkpoints, before / during / after the collapse, and v2 at its best checkpoint
+DIAG_V1_ITERS = (400, 600, 1000)
+
+
 def ch_collapse() -> st.Chapter:
     v1 = tv.gap_v1_runs()
     v1a = next(r for r in v1 if r["amps"] == 1.0)
@@ -402,78 +372,58 @@ def ch_collapse() -> st.Chapter:
     sc = out["scene"]
     cam = dict(media.GAP_CAM, lookat=(sc["edge_x"] + 0.03, 0.0, 0.0), distance=0.8)
 
-    def body(ax, c):
-        y = c.data["top"]
-        a = c.panel.inset(60, y, 220, 120)
-        x, s = tv.series(v1a, "success_w_gt0", v1a["rows"])
-        a.plot(x, s, "-o", color=theme.BAD, ms=3, lw=1.5, label="v1")
-        x, s = tv.series(v2, "success_w_gt0")
-        a.plot(x, s, "-o", color=theme.ACCENT, ms=3, lw=1.5, label="v2")
-        a.set_title("success, gaps > 0 (GPU)", fontsize=8, color=theme.MUTED, loc="left")
-        a.legend(fontsize=7, frameon=False)
-        b = c.panel.inset(330, y, 176, 120)
-        for mm, col in ((m1, theme.BAD), (m2, theme.ACCENT)):
-            b.plot([q["iteration"] for q in mm], [q["Policy/mean_std"] for q in mm], color=col)
+    def charts(ax, c, y):
+        st.txt(ax, 24, y, "success over gaps > 0 (GPU eval)", color=theme.MUTED)
+        a = c.panel.inset(84, y + 20, st.PW - 160, 90)
+        for r, rows, col, lab in (
+            (v1a, v1a["rows"], theme.MUTED, "v1"),
+            (v2, None, theme.ACCENT, "v2"),
+        ):
+            x, s = tv.series(r, "success_w_gt0", rows) if rows else tv.series(r, "success_w_gt0")
+            a.plot(x, s, "-o", color=col, ms=3, lw=1.5)
+            theme.end_label(a, x[-1], s[-1], lab, col, fontsize=st.MIN_PT)
+        y += 156
+        st.txt(ax, 24, y, "noise std (solid), action_rate weight (dashed)", color=theme.MUTED)
+        b = c.panel.inset(84, y + 20, st.PW - 168, 90)
         b2 = b.twinx()
-        for mm, col in ((m1, theme.BAD), (m2, theme.ACCENT)):
-            b2.plot(
-                [q["iteration"] for q in mm],
-                [q["Curriculum/action_rate_weight"] for q in mm],
-                color=col,
-                ls="--",
-            )
-        b2.tick_params(colors=theme.MUTED, labelsize=7)
-        b.set_title(
-            "noise std (solid), action_rate weight (dashed)",
-            fontsize=7,
-            color=theme.MUTED,
-            loc="left",
-        )
+        for mm, col in ((m1, theme.MUTED), (m2, theme.FG)):
+            it = [q["iteration"] for q in mm]
+            b.plot(it, [q["Policy/mean_std"] for q in mm], color=col)
+            b2.plot(it, [q["Curriculum/action_rate_weight"] for q in mm], color=col, ls="--")
+        b2.tick_params(labelsize=st.MIN_PT)
+        b2.yaxis.set_major_locator(MaxNLocator(3))
         c.panel.insets.append(b2)
-        y += 150
-        st.txt(
-            ax,
-            24,
-            y,
-            "per episode, surviving / ending early (diag_gap_rewards.py, GPU):",
-            10,
-            theme.MUTED,
-        )
-        y += 22
-        st.txt(
-            ax,
-            24,
-            y,
-            "run  iter  actions    action_rate  return    return",
-            9.5,
-            theme.MUTED,
-            mono=True,
-        )
-        st.txt(
-            ax,
-            24,
-            y + 15,
-            "                     (survivors)  surv.     ended",
-            9.5,
-            theme.MUTED,
-            mono=True,
-        )
-        y += 34
-        for tag, t, col in (("v1", t1, theme.BAD), ("v2", t2, theme.ACCENT)):
+        st.txt(ax, 24, y + 152, "grey: v1, white / orange: v2", color=theme.MUTED)
+
+    def table(ax, y):
+        y = st.header(ax, 24, y, st.PW - 48, "returns per episode (GPU)")
+        st.txt(ax, 24, y, f"{'run':<4}{'iter':>4} {'actions':<8}{'a_rate':>8}{'surv':>8}"
+               f"{'ended':>8}", color=theme.MUTED, mono=True)  # fmt: skip
+        for tag, t in (("v1", t1), ("v2", t2)):
             for (it, mode), r in t.iterrows():
-                if tag == "v1" and it not in (400, 600, 1000):
+                if (tag == "v1" and it not in DIAG_V1_ITERS) or (
+                    tag == "v2" and it != v2["best_iter"]
+                ):
                     continue
-                st.txt(
-                    ax,
-                    24,
-                    y,
-                    f"{tag}  {it:5d}  {mode:9s} {r.ar:+8.1f}   {r.ret_surv:+7.1f}"
-                    f"  {r.ret_end:+7.1f}",
-                    9.5,
-                    col if mode == "sampled" else theme.FG,
-                    mono=True,
-                )
-                y += 17
+                y += 24
+                st.txt(ax, 24, y, f"{tag:<4}{it:>4d} {mode:<8}{r.ar:>+8.1f}{r.ret_surv:>+8.1f}"
+                       f"{r.ret_end:>+8.1f}", mono=True)  # fmt: skip
+        st.lines(
+            ax,
+            24,
+            y + 32,
+            "a_rate: action_rate return of the episodes that survive; surv / ended: mean total "
+            "return of those that survive / end early (diag_gap_rewards.py)",
+            52,
+            color=theme.MUTED,
+            step=26,
+        )
+
+    def body(ax, c):
+        if c.u < 0.5:
+            charts(ax, c, c.data["top"])
+        else:
+            table(ax, c.data["top"])
 
     tt = out["t_trigger"]
     return st.Chapter(
@@ -493,7 +443,7 @@ def ch_collapse() -> st.Chapter:
         lambda: repeat(lambda: st.film_clip(film, tt - 0.2, tt + 3.2, cam, speed=0.5), SEC),
         body,
         seconds=SEC + 4,
-        key=lambda c: 0,
+        key=lambda c: c.u >= 0.5,
         text_width=56,
     )
 
@@ -503,11 +453,10 @@ def ch_perception() -> st.Chapter:
     ov = media.gap_overlay(arr, scene, None, arr["com"])
     cam = st.gap_cam(scene, distance=0.95)
     gt_ = st.res()["gap_trials"]
-    img = st.load_png(st.MEDIA / "sensor_map.png")
     t_dec = row["t_decision"]
 
     def body(ax, c):
-        y = c.data["top"]
+        y = st.header(ax, 24, c.data["top"], st.PW - 48, "median |error| at the decision")
         rows = []
         for key in ("gap@1.00A", "gap@1.75A"):
             v = gt_.get(key, {}).get("v1", {})
@@ -515,29 +464,21 @@ def ch_perception() -> st.Chapter:
                 rows.append(
                     (
                         f"{key[4:]} trials (n {v['n']})",
-                        f"|w err| {v['abs_err_w_med_cm']:.2f}"
-                        f" cm · |d err| {v['abs_err_d_med_cm']:.2f} cm",
+                        f"w {v['abs_err_w_med_cm']:.2f} cm · d {v['abs_err_d_med_cm']:.2f} cm",
                     )
                 )
-        y = kv(ax, 24, y, rows, kw=170, size=11)
-        st.txt(
+        y = kv(ax, 24, y, rows, kw=180)
+        y = st.lines(
             ax,
             24,
-            y,
-            "median errors at the decision, estimates only (v1), gap_trial.py",
-            9.5,
-            theme.MUTED,
+            y + 6,
+            "estimates only (v1), gap_trial.py. Left: the 5 cm trial up to its decision: ToF "
+            "rays, true edges (white), estimated edges (orange).",
+            52,
+            color=theme.MUTED,
+            step=26,
         )
-        st.image(ax, img[:600], 24, y + 18, st.PW - 48)
-        st.txt(
-            ax,
-            24,
-            y + 18 + (st.PW - 48) * 600 / img.shape[1] + 14,
-            "media/sensor_map.png",
-            9.5,
-            theme.MUTED,
-            mono=True,
-        )
+        st.txt(ax, 24, y + 8, "map: media/sensor_map.png", color=theme.MUTED, mono=True)
 
     return st.Chapter(
         "Perception",
@@ -565,54 +506,46 @@ def ch_planner() -> st.Chapter:
 
     def body(ax, c):
         y = c.data["top"]
-        a = c.panel.inset(64, y, st.PW - 90, 170)
-        for key, col in (("gap@1.00A", theme.ACCENT), ("gap@1.75A", theme.FG)):
+        st.txt(ax, 24, y, "feasibility table: success by gap width (cm)", color=theme.MUTED)
+        a = c.panel.inset(84, y + 20, st.PW - 168, 76)
+        for key, col in (("gap@1.00A", theme.FG), ("gap@1.75A", theme.MUTED)):
             t = res["gap_tables"][key]
-            a.plot(
-                100 * np.array(t["widths_m"]),
-                t["success_rate"],
-                "-o",
-                color=col,
-                ms=3,
-                label=key[4:],
-            )
+            w = 100 * np.array(t["widths_m"])
+            a.plot(w, t["success_rate"], "-o", color=col, ms=3)
+            # both end at 0: nudge the labels apart
+            dy = 0.18 if key == "gap@1.00A" else -0.12
+            theme.end_label(a, w[-1], t["success_rate"][-1] + dy, key[4:], col, fontsize=st.MIN_PT)
         a.axhline(pc.min_success, color=theme.MUTED, ls="--")
-        a.set_xlabel("gap width (cm)", fontsize=8, color=theme.MUTED)
-        a.legend(fontsize=8, frameon=False)
-        y += 228
-        st.txt(
+        y = st.lines(
             ax,
             24,
-            y,
+            y + 150,
             f"jump if table(w_hat + {100 * pc.margin:.0f} cm) >= "
             f"{pc.min_success:.2f}, width confidence >= {pc.min_conf_w}, d in D_RANGE",
-            10,
-            theme.FG,
+            52,
+            step=26,
         )
-        y += 30
+        y += 6
         for key in ("gap@1.00A", "gap@1.75A"):
             for mode, name in (("v0", "true w, d"), ("v1", "estimated")):
                 v = res["gap_trials"].get(key, {}).get(mode)
                 if not v:
                     continue
                 oc = ", ".join(f"{k} {n}" for k, n in v["outcomes"].items())
-                st.txt(
-                    ax,
-                    24,
-                    y,
-                    f"{key[4:]} {name:9s} jumped {v['jumped']}/{v['n']}: {oc}",
-                    9.5,
-                    theme.FG,
-                    mono=True,
-                )
-                y += 20
+                head = f"{key[4:]} {name:9s} jumped {v['jumped']}/{v['n']}"
+                if len(head) + len(oc) + 2 <= 46:
+                    st.txt(ax, 24, y, f"{head}: {oc}", mono=True)
+                else:
+                    st.txt(ax, 24, y, f"{head}:", mono=True)
+                    y += 24
+                    st.txt(ax, 24, y, f"  {oc}", mono=True)
+                y += 24
         st.txt(
             ax,
             24,
-            y + 10,
+            y + 6,
             f"left: 15 cm, rate {row['rate']:.2f} -> {row['decision']}",
-            9.5,
-            theme.MUTED,
+            color=theme.MUTED,
         )
 
     return st.Chapter(
@@ -625,6 +558,7 @@ def ch_planner() -> st.Chapter:
         body,
         seconds=SEC,
         key=lambda c: 0,
+        text_width=56,
     )
 
 
@@ -643,44 +577,52 @@ def ch_results() -> st.Chapter:
         g7 = st.row(jh75, jh75["best_iter"])
         c7 = st.row(jh75, jh75["best_iter"], "cpu", "reference")
         tr1, tr7 = res["gap_trials"]["gap@1.00A"]["v1"], res["gap_trials"]["gap@1.75A"]["v1"]
-        lines_ = [
+        page1 = [
             (
                 "High jump, 1.0 A",
                 f"{g1['rise_to_surv_med_cm']:.2f} cm GPU (50 Hz), "
                 f"{c1['rise200_surv_med_cm']:.2f} cm CPU ref (200 Hz)",
-                theme.ACCENT,
+                True,
             ),
             (
                 "High jump, 1.75 A",
                 f"{g7['rise_to_surv_med_cm']:.2f} cm GPU, "
                 f"{c7['rise200_surv_med_cm']:.2f} cm CPU ref: height transfers less than survival",
-                theme.FG,
+                False,
             ),
             (
                 "Gap loop, 1.0 A",
                 f"jumped {tr1['jumped']} of {tr1['n']}: "
                 f"{', '.join(f'{k} {n}' for k, n in tr1['outcomes'].items())}",
-                theme.ACCENT,
+                False,
             ),
-            ("Gap loop, 1.75 A", f"refused {tr7['refused']} of {tr7['n']}", theme.FG),
+            ("Gap loop, 1.75 A", f"refused {tr7['refused']} of {tr7['n']}", False),
+        ]
+        page2 = [
             (
                 "This landing",
                 f"{row['outcome']}: " + st.landing_text(st.landing_stats(arr, scene)),
-                theme.BAD,
-            ),
+                False,
+            )
         ]
-        for name, v, col in lines_:
-            st.txt(ax, 24, y, name, 12, col, weight="semibold")
-            y = st.lines(ax, 24, y + 22, v, 62, 11, theme.FG, step=19) + 10
-        st.txt(
-            ax,
-            24,
-            y + 4,
-            "'across_unconfirmed': on the landing side at the end, but the half-second",
-            9.5,
-            theme.MUTED,
-        )
-        st.txt(ax, 24, y + 22, "standing hold of the success test was not met.", 9.5, theme.MUTED)
+        for name, v, lit in page1 if c.u < 0.5 else page2:
+            y0 = y - 16
+            st.box(ax, 24, y0, st.PW - 48, 0)
+            st.txt(ax, 24, y, name, 14, theme.FG, weight="semibold")
+            y = st.lines(ax, 24, y + 26, v, 52, step=24) + 18
+            if lit:  # the headline result: the left accent bar, the text stays FG
+                ax.add_patch(Rectangle((12, y0), 4, y - 22 - y0, color=theme.ACCENT, lw=0))
+        if c.u >= 0.5:
+            st.lines(
+                ax,
+                24,
+                y,
+                "'across_unconfirmed': on the landing side at the end, but the half-second "
+                "standing hold of the success test was not met.",
+                52,
+                color=theme.MUTED,
+                step=26,
+            )
 
     return st.Chapter(
         "Results and caveats",
@@ -693,31 +635,25 @@ def ch_results() -> st.Chapter:
         ),
         body,
         seconds=SEC,
-        key=lambda c: 0,
+        key=lambda c: c.u >= 0.5,
     )
 
 
 def ch_recap() -> st.Chapter:
-    img = st.load_png(st.MEDIA / "chart.png")
+    charts = [st.load_png(st.MEDIA / "charts" / f"chart_{k}.png") for k in ("rise", "gap")]
     best = st.res()["best"]
 
     def body(ax, c):
-        y = c.data["top"]
+        y = st.header(ax, 24, c.data["top"], st.PW - 48, "best checkpoints")
         for key, b in best.items():
-            st.txt(ax, 24, y, f"{key:20s} {b['run']} it {b['iter']}", 10, theme.FG, mono=True)
-            y += 20
+            st.txt(ax, 24, y, f"{key:<20s}{b['run']} it {b['iter']}", mono=True)
+            y += 24
         st.txt(
-            ax, 24, y + 12, "left: media/chart.png (RL vs the open-loop limit)", 9.5, theme.MUTED
+            ax, 24, y + 12, "left: media/charts/chart_rise.png, chart_gap.png", color=theme.MUTED
         )
-        st.txt(
-            ax,
-            24,
-            y + 34,
-            "every number: uv run --no-sync python report.py --rl",
-            10,
-            theme.ACCENT_2,
-            mono=True,
-        )
+        st.txt(ax, 24, y + 44, "every number:", color=theme.MUTED)
+        st.txt(ax, 24, y + 70, "uv run --no-sync python report.py --rl", color=theme.MUTED,
+               mono=True)  # fmt: skip
 
     return st.Chapter(
         "Recap",
@@ -725,7 +661,7 @@ def ch_recap() -> st.Chapter:
         "policy's own noise. Let a measured table, not the policy, decide what to attempt. "
         "Best checkpoints by results.py's rule per task:",
         [st.fn_ref("media.py", "chart")],
-        lambda: st.still_clip(img, SEC),
+        lambda: st.chain(*(st.still_clip(img, SEC / 2) for img in charts)),
         body,
         seconds=SEC,
         key=lambda c: 0,

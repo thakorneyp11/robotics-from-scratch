@@ -178,7 +178,9 @@ def style_axes(ax) -> None:
 def end_label(ax, x, y, text: str, color: str, dx: float = 6, **kw) -> None:
     """Label a line at its last point (offset ``dx`` points right) instead of a legend."""
     size = kw.pop("fontsize", mpl.rcParams["xtick.labelsize"])
-    ax.annotate(text, (x, y), xytext=(dx, 0), textcoords="offset points", va="center",
+    dy = kw.pop("dy", 0)  # points; nudge labels apart where two lines end close together
+    va = kw.pop("va", "center")
+    ax.annotate(text, (x, y), xytext=(dx, dy), textcoords="offset points", va=va,
                 color=color, fontsize=size, fontfamily=MONO_FAMILY,
                 annotation_clip=False, **kw)  # fmt: skip
 

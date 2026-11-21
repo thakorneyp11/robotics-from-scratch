@@ -130,7 +130,8 @@ def label(
     else:
         draw.multiline_text((x + pad_x - x0, y + pad_y - y0), text, font=fnt, fill=fill,
                             spacing=size // 4)  # fmt: skip
-    return np.asarray(Image.alpha_composite(img, layer).convert("RGB"))
+    # a writable array: callers draw hairlines / accent bars on it in place
+    return np.array(Image.alpha_composite(img, layer).convert("RGB"))
 
 
 def accent_bar(frame: np.ndarray, x: int = 0, y0: int = 0, y1: int | None = None,
