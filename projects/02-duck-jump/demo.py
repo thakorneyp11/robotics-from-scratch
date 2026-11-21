@@ -13,6 +13,8 @@ Every frame is a replay in 01's CPU BAM sim; every number comes from data/result
 exports, the GPU evals and results.py's collection first, and says which are missing.
 
 Run:  make demo P=02-duck-jump          (or: uv run --no-sync python demo.py [--quick])
+      --deliverables also renders deliverables.py's media (stack and sensor maps, skills,
+      training, explainer, how-it-works; several minutes, CPU sims + EGL)
 Before it:  uv run --no-sync python results.py --gpu
 """
 
@@ -30,6 +32,11 @@ REQUIRED = paths.REQUIRED_MEDIA
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true", help="short clips, for iterating")
+    ap.add_argument(
+        "--deliverables",
+        action="store_true",
+        help="then render deliverables.py's explainer media (slow)",
+    )
     a = ap.parse_args()
     media.require_inputs()  # fails here, naming what is missing, before any rendering
     t0 = time.time()
@@ -38,6 +45,10 @@ def main() -> None:
     if missing:
         raise SystemExit(f"demo.py did not write: {', '.join(missing)}")
     print(f"demo: {', '.join(REQUIRED)} in {time.time() - t0:.0f} s", flush=True)
+    if a.deliverables:
+        import deliverables
+
+        deliverables.run(quick=a.quick)
 
 
 if __name__ == "__main__":
