@@ -105,9 +105,10 @@ SLOTS = (
     Slot("onefoot", 1.75, "jump_onefoot_1a75", 1499),
     Slot("onefoot_stand", 1.0, "onefoot_stand_1a0", 999),
     Slot("onefoot_stand", 1.75, "onefoot_stand_1a75", 999),
-    Slot("gap", 1.0, "jump_gap_1a0", 1999, ("gap_smoke_s42",)),
-    # 600 iterations: the 1.0 A run peaked at iteration 400 and collapsed after ~1000
-    Slot("gap", 1.75, "jump_gap_1a75", 599),
+    # gap v2 (constant action_rate weight, entropy 0.002; jump_gap_env_cfg.py). v1 runs
+    # (data/training/jump_gap_1a0, jump_gap_1a75) collapsed and stay on disk as the record.
+    Slot("gap", 1.0, "jump_gap_v2_1a0_s42", 1499),
+    Slot("gap", 1.75, "jump_gap_v2_1a75_s42", 1499),
 )
 # always reported: the v1 reward's run (it learned to dive), data/training/jump_high/
 HISTORY = (
