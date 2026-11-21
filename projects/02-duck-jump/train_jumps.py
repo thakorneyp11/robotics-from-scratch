@@ -292,7 +292,12 @@ def probe_check(ckpt: Path, onnx: Path, out: Path) -> dict:
     got = np.concatenate([sess.run(None, {inp.name: o[None]})[0] for o in obs])
     diff = float(np.abs(got - ref).max())
     np.savez(out, obs=obs, act=ref, onnx=got, max_abs_diff=diff)
-    assert diff < PROBE_TOL, f"{onnx.name}: export differs from the checkpoint by {diff:.2e}"
+    # float32 rounding grows with the action size: the gap run's raw actions reached |a| ~ 1600
+    # on the probe obs by iteration 1000 (diff 1.2e-4, i.e. 1.4e-7 relative), so the tolerance
+    # scales with max |a| above 1
+    tol = PROBE_TOL * max(1.0, float(np.abs(ref).max()))
+    msg = f"{onnx.name}: export differs from the checkpoint by {diff:.2e} (tol {tol:.1e})"
+    assert diff < tol, msg
     assert list(inp.shape) == [1, 61] and list(outp.shape) == [1, 14], (inp.shape, outp.shape)
     return {"probe_max_abs_diff": diff, "onnx_in": list(inp.shape), "onnx_out": list(outp.shape)}
 
