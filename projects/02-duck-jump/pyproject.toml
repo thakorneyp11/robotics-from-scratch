@@ -1,0 +1,16 @@
+[project]
+name = "rfs-02-duck-jump"
+version = "0.1.0"
+description = "02 · duck-jump"
+requires-python = ">=3.12,<3.13"
+# rfs-01-duck-brain: 01's duck code (`ducks`, `fetch_vendor`, `viz`), installed from the
+# workspace, so the Microduck sim, its BAM actuators and the vendor clones are shared, not copied.
+# cma: CMA-ES for ceiling.py (the open-loop jump search).
+dependencies = ["cma>=4.0", "rfs-common", "rfs-01-duck-brain"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+rfs-common = { workspace = true }
+rfs-01-duck-brain = { workspace = true }
