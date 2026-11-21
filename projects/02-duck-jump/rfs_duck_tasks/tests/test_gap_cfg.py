@@ -165,3 +165,17 @@ def test_rl_cfg_matches_jump_high_network():
         hi.critic.hidden_dims
     )
     assert rl.algorithm.symmetry_cfg is not None
+
+
+@pytest.mark.parametrize("task", [TASK_ID, TASK_ID_1A75])
+def test_v2_no_action_rate_ramp_and_low_entropy(task):
+    # v2: under the policy's own exploration noise the ramped action_rate_l2 made ending the
+    # episode cheaper than any uncertain attempt (diag_gap_rewards.py); keep it constant
+    from rfs_duck_tasks.tasks import jump_gap_env_cfg as gap
+
+    c = load_env_cfg(task)
+    assert c.rewards["action_rate_l2"].weight == gap.ACTION_RATE_W
+    stages = c.curriculum["action_rate_weight"].params["weight_stages"]
+    assert {s["weight"] for s in stages} == {gap.ACTION_RATE_W}
+    assert load_rl_cfg(task).algorithm.entropy_coef == gap.ENTROPY_COEF
+    assert load_rl_cfg(JUMP_HIGH).algorithm.entropy_coef == 0.01  # JumpHigh unchanged

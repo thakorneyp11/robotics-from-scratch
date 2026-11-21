@@ -33,6 +33,15 @@ below 0.05 m while not over the gap), fell_over (tilt 50 deg), nan_state, time_o
 
 Curriculum (gap_levels): up a level on a success, down on a fall; a share of every reset batch
 goes to a harder tile than its level and moves no level, so refusals stay trained.
+
+v2 (2026-11-21): action_rate_l2 stays at ACTION_RATE_W (JumpHigh ramps it -0.05 -> -0.1 at
+iteration 600 -> -0.2 at 1200) and PPO's entropy_coef is ENTROPY_COEF (Roulade: 0.01).
+diag_gap_rewards.py on v1 (data/diag/jump_gap_1a0): with the policy's own exploration noise
+(std 1.3-2.0 per joint) a 150-step episode paid -13 to -31 in action_rate_l2 even at the
+ramp's FIRST weight, against -5 for a fall, so ending the episode at once beat any attempt the
+noise made uncertain. v1 learned exactly that: from iteration ~1000, any commanded gap > ~3 cm
+dropped the trunk within 9 steps (trunk_low_on_platform), while its noise-free policy still
+earned +20 for crossing 5 cm at iteration 400.
 """
 
 from __future__ import annotations
@@ -69,6 +78,8 @@ PROGRESS_W = 1.0
 SUCCESS_W = 20.0
 ALIVE_W = 0.5
 FALL_W = -250.0  # x dt (0.02) = -5 units per fall
+ACTION_RATE_W = -0.05  # constant (v2): no ramp, see the module docstring
+ENTROPY_COEF = 0.002  # v2: Roulade's 0.01 kept the exploration noise (and its cost) growing
 STEPS = 24
 
 _JUMP_HIGH_ONLY_REWARDS = (
@@ -165,6 +176,10 @@ def make_jump_gap_env_cfg(
     # --- curricula ---------------------------------------------------------------------------
     for name in _JUMP_HIGH_ONLY_CURRICULA:
         cfg.curriculum.pop(name, None)
+    cfg.rewards["action_rate_l2"].weight = ACTION_RATE_W
+    cfg.curriculum["action_rate_weight"].params["weight_stages"] = [
+        {"step": 0, "weight": ACTION_RATE_W}
+    ]
     if not (play or fixed_widths):
         cfg.curriculum["gap_levels"] = CurriculumTermCfg(
             func=mdp_gap.gap_levels, params={"explore_prob": EXPLORE_PROB}
@@ -174,6 +189,7 @@ def make_jump_gap_env_cfg(
 
 JumpGapRlCfg = dataclasses.replace(
     JumpHighRlCfg,  # same network, PPO + mirror loss
+    algorithm=dataclasses.replace(JumpHighRlCfg.algorithm, entropy_coef=ENTROPY_COEF),
     experiment_name="rfs_jump_gap",
     run_name="rfs_jump_gap",
     max_iterations=2000,
