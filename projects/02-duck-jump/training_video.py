@@ -27,6 +27,7 @@ from common import cards, compose, theme, video
 
 import gap_scene as gs
 import imageio_ffmpeg
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 import media
 import numpy as np
@@ -88,172 +89,226 @@ def series(run: dict, key: str, rows: list[dict] | None = None) -> tuple[np.ndar
 
 
 # --- the chart ----------------------------------------------------------------------------------
-def chart(path=CHART) -> dict:
-    theme.apply_mpl()
-    fig, axes = plt.subplots(2, 3, figsize=(19.8, 10.4))
-    confirm = st.const(st.HERE / "rfs_duck_tasks/tasks/onefoot_env_cfg.py", "CONFIRM_S")
-    v1 = gap_v1_runs()
+def _line(ax, run, key, color, label, rows=None, ls="-", scale=1.0):
+    """One run's metric per checkpoint, labelled at its end; a star on the best checkpoint."""
+    x, y = series(run, key, rows)
+    ax.plot(x, y * scale, ls, color=color, lw=2, marker="o", ms=4)
+    if run.get("best_iter") is not None and run["best_iter"] in x:
+        i = int(np.flatnonzero(x == run["best_iter"])[0])
+        ax.plot(x[i], y[i] * scale, "*", color=color, ms=16, mec=theme.BG)
+    ok = np.flatnonzero(np.isfinite(y))
+    if label and ok.size:
+        theme.end_label(ax, x[ok[-1]], y[ok[-1]] * scale, label, color, fontsize=11)
+    return x, y * scale
 
-    def line(ax, run, key, color, label, rows=None, ls="-", scale=1.0):
-        x, y = series(run, key, rows)
-        ax.plot(x, y * scale, ls, color=color, lw=2, marker="o", ms=4, label=label)
-        if run.get("best_iter") is not None and run["best_iter"] in x:
-            i = int(np.flatnonzero(x == run["best_iter"])[0])
-            ax.plot(x[i], y[i] * scale, "*", color=color, ms=16, mec=theme.BG)
 
-    def lab(run):
-        return f"{run['amps']:.2f} A" + ("" if run["role"] == "final" else f" · {run['note']}")
+def _spread_labels(ax, min_px: float = 21) -> None:
+    """Nudge end labels apart vertically where two would overlap (same end, close values)."""
+    fig = ax.figure
+    fig.canvas.draw()  # final layout, so the data -> pixel transform is the saved one
+    k = fig.dpi / 100  # min_px and the 160 px "same end" window are given at 100 dpi
+    min_px, near = min_px * k, 160 * k
+    anns = [t for t in ax.texts if isinstance(t, mpl.text.Annotation)]
+    pts = sorted(((a, *ax.transData.transform(a.xy)) for a in anns), key=lambda p: p[2])
+    placed: list[tuple[float, float]] = []
+    for a, x, y in pts:
+        y_new = y
+        for px, py in placed:
+            if abs(px - x) < near and y_new - py < min_px:
+                y_new = py + min_px
+        placed.append((x, y_new))
+        a.xyann = (a.xyann[0], (y_new - y) * 72 / fig.dpi)
 
-    a = axes[0, 0]
-    for amps, c in ((1.0, theme.ACCENT), (1.75, theme.FG)):
-        line(
-            a, st.slot("jump_high", amps), "rise_to_surv_med_cm", c, lab(st.slot("jump_high", amps))
-        )
+
+def _lab(run):
+    return f"{run['amps']:.2f} A" + ("" if run["role"] == "final" else f" {run['note']}")
+
+
+def _p_rise(ax) -> str:
+    r1, r7 = st.slot("jump_high", 1.0), st.slot("jump_high", 1.75)
+    _line(ax, r1, "rise_to_surv_med_cm", theme.ACCENT, _lab(r1))
+    _line(ax, r7, "rise_to_surv_med_cm", theme.FG, _lab(r7))
     h = st.history("jump_high")
     if h:
-        line(a, h, "rise_to_med_cm", theme.MUTED, lab(h) + " (all jumpers)", ls="--")
-    a.set_title("High jump: COM rise above take-off (median, surviving jumpers)", loc="left")
-    a.set_ylabel("cm (GPU eval, 50 Hz)")
+        _line(ax, h, "rise_to_med_cm", theme.MUTED, "1.00 A v1 (all jumpers)", ls="--")
+    ax.set_ylabel("COM rise above take-off, cm")
+    b1, b7 = st.row(r1, r1["best_iter"]), st.row(r7, r7["best_iter"])
+    return (
+        f"High jump: take-off rise {b1['rise_to_surv_med_cm']:.2f} cm at 1.0 A, "
+        f"{b7['rise_to_surv_med_cm']:.2f} cm at 1.75 A (best, median of survivors)"
+    )
 
-    a = axes[0, 1]
-    for amps, c in ((1.0, theme.ACCENT), (1.75, theme.FG)):
-        r = st.slot("jump_high", amps)
-        line(a, r, "survived", c, lab(r), scale=100)
+
+def _p_survival(ax) -> str:
+    r1, r7 = st.slot("jump_high", 1.0), st.slot("jump_high", 1.75)
+    _line(ax, r1, "survived", theme.ACCENT, _lab(r1) + " v2", scale=100)
+    _line(ax, r7, "survived", theme.FG, _lab(r7) + " v2", scale=100)
+    h = st.history("jump_high")
+    t = "High jump: episodes that survive (%)"
     if h:
-        line(a, h, "survived", theme.BAD, lab(h), ls="--", scale=100)
-    a.set_title("High jump: episodes that survive (%)", loc="left")
-    a.set_ylim(-5, 105)
+        x, y = _line(ax, h, "survived", theme.MUTED, "1.00 A v1", ls="--", scale=100)
+        x2, y2 = series(r1, "survived")
+        late = y2[x2 >= 400] * 100
+        t = (
+            f"High jump: v1 learned to dive, {y[-1]:.0f}% survive at iteration {x[-1]}; "
+            f"v2 keeps >= {late.min():.0f}% from iteration 400"
+        )
+    ax.set_ylim(-5, 105)
+    ax.set_ylabel("episodes surviving, %")
+    return t
 
-    a = axes[0, 2]
-    for amps, c in ((1.0, theme.ACCENT), (1.75, theme.FG)):
-        r = st.slot("onefoot_stand", amps)
-        line(a, r, "onefoot_surv_med_s", c, lab(r))
-    a.set_title("Stand on one foot (stage A): commanded-foot hold", loc="left")
-    a.set_ylabel("s (median of survivors, of a 4 s episode)")
 
-    a = axes[1, 0]
+def _p_stand(ax) -> str:
+    r1, r7 = st.slot("onefoot_stand", 1.0), st.slot("onefoot_stand", 1.75)
+    _line(ax, r1, "onefoot_surv_med_s", theme.ACCENT, _lab(r1))
+    _line(ax, r7, "onefoot_surv_med_s", theme.FG, _lab(r7))
+    ax.set_ylabel("commanded-foot hold, s (median)")
+    b = st.row(r1, r1["best_iter"])
+    return (
+        f"Stand on one foot: {b['onefoot_surv_med_s']:.1f} s of a "
+        f"{rp.EPISODE_S['onefoot_stand']:.0f} s episode at 1.0 A (best, median of survivors)"
+    )
+
+
+def _p_onefoot(ax) -> str:
+    confirm = st.const(st.HERE / "rfs_duck_tasks/tasks/onefoot_env_cfg.py", "CONFIRM_S")
+    best_max = 0.0
     for amps, c in ((1.0, theme.ACCENT), (1.75, theme.FG)):
         r = st.slot("onefoot", amps)
-        line(a, r, "onefoot_surv_med_s", c, lab(r))
-        line(a, r, "onefoot_max_s", c, None, ls=":")
+        _line(ax, r, "onefoot_surv_med_s", c, _lab(r) + " median")
+        _, ym = _line(ax, r, "onefoot_max_s", c, None, ls=":")
+        best_max = max(best_max, float(np.nanmax(ym)))
     ho = st.history("onefoot")
     if ho:
-        line(a, ho, "onefoot_surv_med_s", theme.MUTED, lab(ho), ls="--")
-    a.axhline(confirm, color=theme.BAD, ls="--", lw=1.2)
-    a.text(
-        a.get_xlim()[0],
-        confirm,
-        f"  {confirm:.0f} s confirms a one-foot landing (CONFIRM_S)",
-        color=theme.BAD,
-        va="bottom",
-        ha="left",
-        fontsize=9,
+        _line(ax, ho, "onefoot_surv_med_s", theme.MUTED, "1.00 A v1", ls="--")
+    ax.axhline(confirm, color=theme.MUTED, ls="--", lw=1.2)
+    ax.text(ax.get_xlim()[0], confirm, f" {confirm:.0f} s confirms a one-foot landing",
+            color=theme.MUTED, va="bottom", ha="left", fontsize=11,
+            fontfamily=theme.MONO_FAMILY)  # fmt: skip
+    ax.set_ylim(0, confirm * 1.15)
+    ax.set_ylabel("hold after landing, s (dotted: max)")
+    return (
+        f"Jump onto one foot: no checkpoint reaches the {confirm:.0f} s hold "
+        f"(longest GPU episode {best_max:.2f} s)"
     )
-    a.set_title("Jump onto one foot: commanded-foot hold after landing", loc="left")
-    a.set_ylim(0, confirm * 1.12)
-    a.set_ylabel("s (solid: median of survivors; dotted: max)")
 
-    a = axes[1, 1]
-    for amps, c in ((1.0, theme.ACCENT), (1.75, theme.FG)):
-        r = st.slot("gap", amps)
-        line(a, r, "success_w_gt0", c, "v2 " + lab(r))
-    for r, c in zip(v1, (theme.BAD, theme.MUTED), strict=False):
-        line(
-            a,
-            r,
-            "success_w_gt0",
-            c,
-            f"v1 {r['amps']:.2f} A" + (" (collapsed)" if r["amps"] == 1.0 else ""),
-            rows=r["rows"],
-            ls="--",
+
+def _p_gap(ax, v1: list[dict]) -> str:
+    r1, r7 = st.slot("gap", 1.0), st.slot("gap", 1.75)
+    _, y1 = _line(ax, r1, "success_w_gt0", theme.ACCENT, "v2 " + _lab(r1))
+    _line(ax, r7, "success_w_gt0", theme.FG, "v2 " + _lab(r7))
+    peak = None
+    for r, c in zip(v1, (theme.MUTED, theme.DIM), strict=False):
+        x, y = _line(ax, r, "success_w_gt0", c, f"v1 {r['amps']:.2f} A", rows=r["rows"], ls="--")
+        if r["amps"] == 1.0:
+            peak = (float(np.nanmax(y)), int(x[np.nanargmax(y)]))
+    ax.set_ylim(-0.03, 1.0)
+    ax.set_ylabel("success over gaps > 0")
+    b = st.row(r1, r1["best_iter"])["success_w_gt0"]
+    if peak:
+        return (
+            f"Gap: v1 peaks at {peak[0]:.2f} (iteration {peak[1]}) and collapses; "
+            f"v2 reaches {b:.2f} at 1.0 A"
         )
-    a.set_title("Gap: success over gaps > 0 (GPU eval, 63 episodes)", loc="left")
-    a.set_ylim(-0.03, 1.0)
+    return f"Gap: v2 reaches {b:.2f} at 1.0 A"
 
-    a = axes[1, 2]
+
+def _p_heat(ax) -> str:
     r = st.slot("gap", 1.0)
     rr = sorted(media.rows(st.res(), run=r["name"], source="gpu", sim=""), key=lambda x: x["iter"])
     widths = sorted({float(k) for x in rr for k in json.loads(x["success_by_width"])})
-    m = np.array(
-        [[json.loads(x["success_by_width"]).get(f"{w:g}", np.nan) for x in rr] for w in widths]
-    )
-    from matplotlib.colors import LinearSegmentedColormap
-
-    cmap = LinearSegmentedColormap.from_list("acc", [theme.PANEL, theme.ACCENT])
-    a.imshow(m, aspect="auto", cmap=cmap, vmin=0, vmax=1, origin="lower")
+    m = np.array([[json.loads(x["success_by_width"]).get(f"{w:g}", np.nan) for x in rr]
+                  for w in widths])  # fmt: skip
+    ax.imshow(m, aspect="auto", cmap="rfs_seq", vmin=0, vmax=1, origin="lower")
     for i in range(m.shape[0]):
         for j in range(m.shape[1]):
-            a.text(
-                j,
-                i,
-                f"{m[i, j]:.1f}",
-                ha="center",
-                va="center",
-                fontsize=7,
-                color=theme.FG,
-                family="JetBrains Mono",
-            )
-    a.set_yticks(range(len(widths)), [f"{w:g}" for w in widths])
-    a.set_xticks(range(len(rr)), [str(x["iter"]) for x in rr], rotation=60)
-    a.set_ylabel("gap width (cm)")
-    a.set_title(f"Gap v2 1.00 A: success by width (best: iteration {r['best_iter']})", loc="left")
-    a.grid(False)
-    for ax in axes.flat:
-        if ax is not axes[1, 2]:
-            ax.set_xlabel("PPO iteration (checkpoint)")
-            ax.legend(fontsize=9, frameon=False, loc="center right" if ax is axes[1, 0] else "best")
-    axes[1, 2].set_xlabel("PPO iteration (checkpoint)")
-    fig.suptitle(
-        "duck-jump training: what each checkpoint does (GPU eval, results.py; "
-        "stars = results.py's best checkpoint)",
-        x=0.01,
-        ha="left",
-        fontsize=14,
-        color=theme.FG,
+            ax.text(j, i, f"{m[i, j]:.1f}", ha="center", va="center", fontsize=9,
+                    color=theme.BG if m[i, j] > 0.6 else theme.FG,
+                    fontfamily=theme.MONO_FAMILY)  # fmt: skip
+    ax.set_yticks(range(len(widths)), [f"{w:g}" for w in widths])
+    ax.set_xticks(range(len(rr)), [str(x["iter"]) for x in rr], rotation=60)
+    ax.set_ylabel("gap width, cm")
+    ax.grid(False)
+    bi = [x["iter"] for x in rr].index(r["best_iter"])
+    by = {w: m[k, bi] for k, w in enumerate(widths)}
+    return (
+        f"Gap v2 1.0 A, iteration {r['best_iter']}: success {by.get(5.0, np.nan):.2f} at "
+        f"5 cm, {by.get(10.0, np.nan):.2f} at 10 cm"
     )
-    fig.tight_layout(rect=(0, 0, 1, 0.96))
+
+
+def chart(path=CHART) -> dict:
+    """training_chart.png (all six panels) and each panel alone in media/charts/training_*.png."""
+    theme.apply_mpl()
+    v1 = gap_v1_runs()
+    panels = (
+        ("rise", _p_rise),
+        ("survival", _p_survival),
+        ("stand", _p_stand),
+        ("onefoot", _p_onefoot),
+        ("gap", lambda ax: _p_gap(ax, v1)),
+        ("gap_width", _p_heat),
+    )
+
+    def finish(ax, title, size, width):
+        # wrapped by hand: matplotlib's wrap=True ignores the neighbouring panel
+        ax.set_title(textwrap.fill(title, width), loc="left", fontsize=size)
+        ax.set_xlabel("PPO iteration (checkpoint)")
+        ax.tick_params(labelsize=11)
+        theme.style_axes(ax)
+
+    fig, axes = plt.subplots(2, 3, figsize=(22, 11), layout="constrained")
+    for ax, (_, fn) in zip(axes.flat, panels, strict=True):
+        finish(ax, fn(ax), 12, 64)
+    fig.suptitle("duck-jump training, per checkpoint (GPU eval, results.py; stars = best "
+                 "checkpoint)", x=0.01, ha="left", fontsize=13, color=theme.MUTED)  # fmt: skip
+    for ax in axes.flat:
+        _spread_labels(ax)
     fig.savefig(path, dpi=100)
     plt.close(fig)
+    (st.MEDIA / "charts").mkdir(parents=True, exist_ok=True)
+    for name, fn in panels:
+        fig, ax = plt.subplots(figsize=(10, 5.4), layout="constrained")
+        finish(ax, fn(ax), 13, 90)
+        _spread_labels(ax)
+        fig.savefig(st.MEDIA / "charts" / f"training_{name}.png", dpi=150)
+        plt.close(fig)
     return {r["name"]: [round(v, 3) for v in series(r, "success_w_gt0", r["rows"])[1]] for r in v1}
 
 
 # --- gap progress films -------------------------------------------------------------------------
 def gap_progress(run: dict, quick: bool = False):
-    """media.progress_clips for a gap run: each checkpoint from standing at GAP_W, outcome."""
+    """media.progress_clips for a gap run: each checkpoint from standing at GAP_W, outcome.
+    Hairline tiles (media.tile_frame); the best checkpoint's tile carries the accent."""
     size = st.SIZE
     its = media.progress_iters(run, 4 if quick else 6)
-    cols, rows_n = (3, 2) if len(its) > 4 else (2, 2)
-    gap, top = 6, 60
-    h, w = size
-    cw, ch = (w - gap * (cols - 1)) // cols, (h - top - gap * (rows_n - 1)) // rows_n
-    cw -= cw % 2
-    ch -= ch % 2
+    cols, ch, cw = media.tile_grid(len(its), size)
     edge = gs.build(GAP_W, rs.CPU_GAP_D).edge_x
     cam = dict(media.GAP_CAM, lookat=(edge + GAP_W / 2, 0.0, 0.02), distance=0.75)
+    # the tiles look a little higher, so the duck sits below the two-line tile title
+    tcam = dict(cam, lookat=(edge + GAP_W / 2, 0.0, 0.09))
     ep = rp.EPISODE_S["gap"]
-    gens = []
+    best = run.get("best_iter")
+    gens, titles = [], []
     for it in its:
         film, meta = media.replay_film(run, it, seed=0, width=GAP_W, d=rs.CPU_GAP_D)
         s = meta["summary"]
         t0 = meta["t_trigger"] - 0.2
-        lab = (
-            f"iter {it}\n{s['outcome']} · flight {s['flight_ms']:.0f} ms · "
-            f"travel {s['com_travel_cm']:.1f} cm"
+        titles.append(
+            f"iter {it}" + (" · best" if it == best else "") + f" · {s['outcome']}\n"
+            f"flight {s['flight_ms']:.0f} ms · travel {s['com_travel_cm']:.1f} cm"
         )
-        gens.append((film.frames(t0, t0 + (1.5 if quick else ep + 0.2), (ch, cw), cam), lab))
+        gens.append(
+            film.frames(t0, t0 + (1.5 if quick else ep + 0.2), (ch, cw), tcam, attrib=False)
+        )
+    lit = its.index(best) if best in its else None
     tag = "" if run["role"] == "final" else f" · {run['note']}"
-    head = (
-        f"gap jump · {run['amps']:.2f} A · {100 * GAP_W:.0f} cm gap from standing · "
-        f"checkpoints 0 -> {run['iters'][-1]} · CPU BAM sim replay{tag}"
+    # short enough to clear the attribution on the same bottom row
+    foot = (
+        f"gap {100 * GAP_W:.0f} cm · {run['amps']:.2f} A · iter 0-{run['iters'][-1]} · CPU sim{tag}"
     )
-    for cells in zip(*(g for g, _ in gens), strict=False):
-        canvas = compose.solid(size)
-        for i, (f, (_, lb)) in enumerate(zip(cells, gens, strict=True)):
-            r, c = divmod(i, cols)
-            y, x = top + r * (ch + gap), c * (cw + gap)
-            canvas[y : y + ch, x : x + cw] = compose.label(f, lb, pos="tl", size=14, mono=True)
-        yield compose.label(canvas, head, pos="tl", size=20, pill=False)
-    best = run.get("best_iter")
+    for cells in zip(*gens, strict=False):
+        yield media.tile_frame(size, list(cells), titles, lit, cols, foot)
     if best is not None:
         film, meta = media.replay_film(run, best, seed=0, width=GAP_W, d=rs.CPU_GAP_D)
         s = meta["summary"]
@@ -261,19 +316,19 @@ def gap_progress(run: dict, quick: bool = False):
         t0 = meta["t_trigger"] + to - 0.3
         bcam = dict(cam, distance=0.85)
         lb = (
-            f"gap jump · {run['amps']:.2f} A · iter {best} (best) · 0.25x speed · "
+            f"gap · {run['amps']:.2f} A · iter {best} (best) · 0.25x speed · "
             f"{100 * GAP_W:.0f} cm gap"
         )
         for f in film.frames(t0, t0 + 1.2, size, bcam, speed=0.25):
-            f = compose.label(f, lb, pos="tl", size=20)
+            f = compose.label(f, lb, pos="tl", size=22)
             yield compose.label(
                 f,
                 f"outcome: {s['outcome']} · flight {s['flight_ms']:.0f} ms",
                 pos="bl",
-                size=18,
+                size=20,
                 mono=True,
                 color=theme.ACCENT,
-                margin=40,
+                margin=44,
             )
 
 

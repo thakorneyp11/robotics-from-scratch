@@ -148,18 +148,19 @@ def make_showcase() -> tuple[list[np.ndarray], plt.Figure]:
         )
 
     row = compose.side_by_side(
-        [with_readout(f, e) for f, _, e in runs], labels=names, gap=8, label_size=20
+        [with_readout(f, e) for f, _, e in runs], labels=names, label_size=20, highlight=2
     )
 
     def draw(ax, i):
         for e, c, n in zip(energies, colors, names, strict=True):
-            ax.plot(t[: i + 1], e[: i + 1], color=c, label=n, lw=2.2 if c == theme.ACCENT else 1.6)
+            ax.plot(t[: i + 1], e[: i + 1], color=c, lw=2.2 if c == theme.ACCENT else 1.6)
             ax.plot(t[i], e[i], "o", color=c, ms=5)
-        ax.set_xlim(0, SECONDS)
+            theme.end_label(ax, t[i], e[i], n, c)  # the label rides the line's tip
+        ax.set_xlim(0, SECONDS * 1.18)  # room for the end labels
         ax.set_ylim(-0.05, 1.1)
         ax.set_xlabel("time (s)")
         ax.set_ylabel("energy / E₀")
-        ax.legend(loc="lower left", ncol=3, fontsize=10)
+        theme.style_axes(ax)
 
     body = compose.chart_strip(row, draw, height=232)
     body = [compose.letterbox(f, render.WIDE) for f in body]
@@ -168,10 +169,11 @@ def make_showcase() -> tuple[list[np.ndarray], plt.Figure]:
     # True slow motion: re-simulate the first 1.2 s rendered 4x denser in sim time.
     slow = [simulate_pendulum(b, seconds=1.2, speed=0.25) for b in DAMPINGS]
     replay = compose.side_by_side(
-        [with_readout(f, e) for f, _, e in slow], labels=names, gap=8, label_size=20
+        [with_readout(f, e) for f, _, e in slow], labels=names, label_size=20, highlight=2
     )
     replay = [compose.letterbox(f, render.WIDE) for f in replay]
-    replay = compose.label_clip(replay, "0.25× speed", pos="tr", size=22)
+    replay = compose.label_clip(replay, "0.25× speed", pos="tr", size=22, caps=True,
+                                color=theme.MUTED)  # fmt: skip
 
     long_cut = video.concat(
         cards.title_card(NN, "the kit, on a toy sim", "Same pendulum, three dampings: "
@@ -185,12 +187,13 @@ def make_showcase() -> tuple[list[np.ndarray], plt.Figure]:
     # Static chart for README / posts.
     fig, ax = plt.subplots(figsize=(8, 4.5))
     for e, c, n in zip(energies, colors, names, strict=True):
-        ax.plot(t, e, color=c, label=n, lw=2.4 if c == theme.ACCENT else 1.8)
+        ax.plot(t, e, color=c, lw=2.4 if c == theme.ACCENT else 1.8)
+        theme.end_label(ax, t[-1], e[-1], n, c)
     ax.set_xlabel("time (s)")
     ax.set_ylabel("energy / E₀")
     ax.set_title("Where the energy goes: one pendulum, three dampings", loc="left")
     ax.set_ylim(-0.05, 1.08)
-    ax.legend(loc="lower left")
+    theme.style_axes(ax)
     return long_cut, fig
 
 

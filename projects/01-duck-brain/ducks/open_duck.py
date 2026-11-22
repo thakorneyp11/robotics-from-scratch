@@ -108,19 +108,13 @@ def load_model(themed: bool = False) -> mujoco.MjModel:
     if not themed:
         return mujoco.MjModel.from_xml_path(str(SCENE_XML))
     spec = mujoco.MjSpec.from_file(str(SCENE_XML))
-    to01 = lambda h: np.array(theme.rgb(h)) / 255  # noqa: E731
-    for tex in spec.textures:
-        if tex.type == mujoco.mjtTexture.mjTEXTURE_SKYBOX:
-            tex.rgb1, tex.rgb2 = to01("#1B2230"), to01(theme.BG)
-        else:  # the checker floor
-            tex.rgb1, tex.rgb2, tex.mark = to01("#1A2029"), to01("#141920"), 1
-            tex.markrgb = to01("#2A3340")
-    for mat in spec.materials:
-        if mat.name == "groundplane":
-            mat.reflectance = 0.06
+    # flat BG sky, hairline-grid floor (common/scene.py); the vendor floor texture is unnamed
+    floor_tex = tuple(t.name for t in spec.textures
+                      if t.type != mujoco.mjtTexture.mjTEXTURE_SKYBOX)  # fmt: skip
+    scene.theme_spec(spec, floor_textures=floor_tex)
     spec.visual.headlight.ambient = [0.35] * 3
     spec.visual.headlight.diffuse = [0.45] * 3
-    spec.visual.rgba.haze = [*to01(theme.BG), 1]
+    spec.visual.rgba.haze = list(theme.rgba01(theme.BG))
     spec.visual.quality.shadowsize = 4096
     spec.worldbody.add_light(
         pos=[0.6, -0.8, 1.6], dir=[-0.35, 0.45, -0.82], castshadow=True,

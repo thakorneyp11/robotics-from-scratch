@@ -21,17 +21,19 @@ import media
 import numpy as np
 import story as st
 from ducks import microduck as md
-from gap_geometry import GAP_DEPTH
 
 OUT = st.MEDIA / "sensor_map.png"
 WIDTH = 0.15
 CLASSES = (
     ("near platform", theme.FG),
-    ("pit", theme.BAD),
-    ("far platform, top + face", theme.ACCENT_2),
-    ("no target", theme.MUTED),
-    ("dropout", theme.PANEL),
+    ("pit", theme.DIM),
+    ("far platform, top + face", theme.MUTED),
+    ("no target", theme.LINE),
+    ("dropout", theme.BG),
 )
+W, H = 1920, 1080
+U = H / 40  # the smallest text, px
+PT = 72 / 100
 
 
 def classify(arr: dict, j: int, scene) -> tuple[np.ndarray, np.ndarray]:
@@ -74,179 +76,128 @@ def draw(path=OUT) -> dict:
     t = k * st.CTRL_DT
 
     # --- the rendered duck at that control step, rays drawn from the same arrays ----------------
-    size = (600, 1280)
-    cam = dict(
-        lookat=(scene.edge_x + WIDTH / 2 - 0.06, 0.0, 0.02),
-        distance=0.62,
-        azimuth=128.0,
-        elevation=-24.0,
-    )
+    rsize = (540, 960)
+    cam = dict(lookat=(scene.edge_x + WIDTH / 2 - 0.06, 0.0, 0.02), distance=0.66, azimuth=128.0,
+               elevation=-24.0)  # fmt: skip
     ov = media.gap_overlay(arr, scene, None, np.zeros((0, 3)), rays=True)
     p0 = k * md.DECIMATION
-    img = next(film.frames(p0 * md.SIM_DT, (p0 + 1) * md.SIM_DT, size, cam, overlay=ov))
-    img = compose.label(
-        img,
-        f"gap {100 * WIDTH:.0f} cm · ToF frame {j} at t = {t:.2f} s "
-        f"({arr['state'][k]}) · rays grey, returns white, true edges white, "
-        "estimated edge brackets orange",
-        pos="tl",
-        size=16,
-    )
+    img = next(film.frames(p0 * md.SIM_DT, (p0 + 1) * md.SIM_DT, rsize, cam, overlay=ov,
+                           attrib=False))  # fmt: skip
 
-    # --- side view, top view, the 8x8 grid ------------------------------------------------------
     theme.apply_mpl()
-    fig = plt.figure(figsize=(12.8, 8.4), dpi=100)
+    fig = plt.figure(figsize=(W / 100, H / 100), dpi=100)
     fig.patch.set_facecolor(theme.BG)
-    fig.text(
-        0.03,
-        0.965,
-        "What the 8x8 ToF sees at a gap",
-        color=theme.ACCENT,
-        fontsize=24,
-        weight="semibold",
-        va="top",
-    )
-    counts = " · ".join(f"{name} {int((cls == i).sum())}" for i, (name, _) in enumerate(CLASSES))
-    fig.text(
-        0.03,
-        0.918,
-        f"One frame, {gp.ROWS}x{gp.COLS} zones over {gp.FOV_DEG:.0f} deg: "
-        f"{counts}.\nFrom gap_trial.py (v1: estimates only), trial {spec.id}, "
-        f"{spec.max_current:.1f} A, the measured feasibility table.",
-        color=theme.FG,
-        fontsize=12.5,
-        va="top",
-        linespacing=1.5,
-    )
-    axs = fig.add_axes((0.05, 0.42, 0.42, 0.37))
-    axt = fig.add_axes((0.55, 0.42, 0.42, 0.37))
-    for ax, (a, b, lab) in ((axs, (0, 2, "z (m)")), (axt, (0, 1, "y (m)"))):
-        for i, (name, c) in enumerate(CLASSES[:3]):
+    bg = fig.add_axes((0, 0, 1, 1))
+    bg.set_xlim(0, W)
+    bg.set_ylim(H, 0)
+    bg.axis("off")
+    bg.imshow(img, extent=(0, rsize[1], rsize[0], 0), zorder=0)
+    bg.plot([0, W], [rsize[0], rsize[0]], color=theme.LINE, lw=1)
+    bg.plot([rsize[1], rsize[1]], [0, rsize[0]], color=theme.LINE, lw=1)
+
+    def tx(x, y, s, size=1.0, color=theme.FG, mono=False, **kw):
+        bg.text(x, y, s, fontsize=size * U * PT, color=color, va=kw.pop("va", "top"),
+                **(dict(family=theme.MONO_FAMILY) if mono else {}), **kw)  # fmt: skip
+
+    head = f"GAP {100 * WIDTH:.0f} CM · TOF FRAME {j} · T {t:.2f} S ({arr['state'][k]})"
+    tx(24, rsize[0] - 1.6 * U, head.upper(), 1.0, theme.FG, mono=True)
+
+    # side view (top right)
+    rx = rsize[1] + 50
+    tx(rx, 16, "What the 8x8 ToF sees at a gap", 1.5, weight="semibold")
+    tx(rx, 16 + 1.9 * U, "side view · white lines true edges, orange dashed estimated", 1.0,
+       theme.MUTED)  # fmt: skip
+    axs = fig.add_axes(((rx + 70) / W, 1 - (rsize[0] - 70) / H, (W - rx - 110) / W,
+                        (rsize[0] - 70 - 16 - 3.6 * U) / H))  # fmt: skip
+
+    def views(ax, a, b):
+        for i, (_name, c) in enumerate(CLASSES[:3]):
             m = cls == i
             for p in hit[m]:
-                ax.plot([o[a], p[a]], [o[b], p[b]], color=theme.MUTED, lw=0.5, alpha=0.5)
-            ax.scatter(hit[m, a], hit[m, b], s=18, color=c, label=name, zorder=3)
-        ax.scatter(
-            [o[a]], [o[b]], s=60, marker="s", color=theme.ACCENT, zorder=4, label="ToF (head)"
-        )
-        ax.set_xlabel("x (m), world")
-        ax.set_ylabel(lab)
-    # the platforms in the side view
-    x_lo = min(o[0], hit[cls < 3, 0].min()) - 0.03
-    x_hi = max(scene.far_x + 0.1, hit[cls < 3, 0].max() + 0.03)
-    for xa, xb in ((x_lo, scene.edge_x), (scene.far_x, x_hi)):
-        axs.fill_between([xa, xb], [-0.02, -0.02], [0, 0], color=theme.PANEL, zorder=0)
-    axs.plot(
-        [scene.edge_x, scene.edge_x, scene.far_x, scene.far_x],
-        [0, -GAP_DEPTH / 3, -GAP_DEPTH / 3, 0],
-        color=theme.MUTED,
-        lw=1,
-        ls=":",
-    )
-    for ax in (axs, axt):
+                ax.plot([o[a], p[a]], [o[b], p[b]], color=theme.DIM, lw=0.5, alpha=0.6)
+            ax.scatter(hit[m, a], hit[m, b], s=22, color=c, zorder=3, edgecolors="none")
+        ax.scatter([o[a]], [o[b]], s=70, marker="s", color=theme.FG, zorder=4)
         for x in (scene.edge_x, scene.far_x):
-            ax.axvline(x, color=theme.FG, lw=2, alpha=0.9)
+            ax.axvline(x, color=theme.FG, lw=2)
         for key in ("near_lo", "near_hi", "far_lo", "far_hi"):
             if np.isfinite(est[key]):
-                ax.axvline(est[key], color=theme.ACCENT, lw=1.5, ls="--")
+                ax.axvline(est[key], color=theme.ACCENT, lw=1.8, ls="--")
         ax.set_xlim(x_lo, x_hi)
+        ax.tick_params(labelsize=U * PT)
+        theme.style_axes(ax)
+
+    x_lo = min(o[0], hit[cls < 3, 0].min()) - 0.03
+    x_hi = max(scene.far_x + 0.06, hit[cls < 3, 0].max() + 0.03)
+    views(axs, 0, 2)
     axs.set_ylim(min(-0.06, hit[cls < 3, 2].min() - 0.01), o[2] + 0.03)
-    axs.set_title(
-        "side view: true edges (white), estimated brackets (orange, dashed)",
-        loc="left",
-        fontsize=11,
-    )
-    axt.set_title("top view: the zones spread across the gap", loc="left", fontsize=11)
-    axs.legend(loc="lower left", fontsize=9, frameon=False, ncol=2)
-    # the 8x8 grid, coloured by class, with the distance in cm
-    axg = fig.add_axes((0.05, 0.05, 0.22, 0.30))
-    rgb = np.array([theme.rgba01(CLASSES[c][1]) for c in cls]).reshape(gp.ROWS, gp.COLS, 4)
-    axg.imshow(rgb, interpolation="nearest")
+    axs.set_xlabel("")
+    axs.set_xticklabels([])
+    tx(rx + 70, rsize[0] - 8, "z vs x (m, world); ToF = square", 1.0, theme.MUTED, mono=True,
+       va="bottom")  # fmt: skip
+
+    # the 8x8 grid (bottom left)
+    gy, cell = rsize[0] + 2.6 * U, 46
+    tx(24, rsize[0] + 0.8 * U, "THE 64 ZONES (CM)", 1.0, theme.MUTED, mono=True)
     dist = arr["tof_distance"][j].reshape(gp.ROWS, gp.COLS)
+    cg = cls.reshape(gp.ROWS, gp.COLS)
     for r in range(gp.ROWS):
         for c in range(gp.COLS):
+            col = CLASSES[cg[r, c]][1]
+            bg.add_patch(plt.Rectangle((24 + c * cell, gy + r * cell), cell - 1, cell - 1,
+                                       fc=col, ec=theme.LINE, lw=1))  # fmt: skip
             v = dist[r, c]
-            cc = cls.reshape(gp.ROWS, gp.COLS)[r, c]
-            axg.text(
-                c,
-                r,
-                "" if not np.isfinite(v) else f"{100 * v:.0f}",
-                ha="center",
-                va="center",
-                fontsize=7,
-                family="JetBrains Mono",
-                color=theme.BG if cc in (0, 2) else theme.FG,
-            )
-    axg.set_xticks([])
-    axg.set_yticks([])
-    axg.set_title("the 64 zones (cm)", loc="left", fontsize=11)
-    # the numbers: this frame's estimate, and the decision
-    e_w = est["far_lo"] - est["near_hi"], est["far_hi"] - est["near_lo"]
-    lines = [
-        (
-            "near edge",
-            f"true {100 * scene.edge_x:5.1f} cm   bracket "
-            f"[{100 * est['near_lo']:.1f}, {100 * est['near_hi']:.1f}] cm",
-        ),
-        (
-            "far edge",
-            f"true {100 * scene.far_x:5.1f} cm   bracket "
-            f"[{100 * est['far_lo']:.1f}, {100 * est['far_hi']:.1f}] cm",
-        ),
-        (
-            "width, this frame's map",
-            f"[{100 * e_w[0]:.1f}, {100 * e_w[1]:.1f}] cm (true {100 * WIDTH:.1f} cm)",
-        ),
-        (
-            "at the decision",
-            f"w_hat {100 * row['w_hat']:.1f} cm (err {100 * row['err_w']:+.2f})"
-            f"   d_hat {100 * row['d_hat']:.1f} cm (err {100 * row['err_d']:+.2f})",
-        ),
-        (
-            "decision",
-            f"{row['decision']} ({row['reason']}), table rate {row['rate']:.2f} at "
-            f"w_hat + {100 * gp.PlannerConfig().margin:.0f} cm -> {row['outcome']}",
-        ),
-    ]
-    y = 0.33
-    for name, v in lines:
-        fig.text(0.31, y, name, color=theme.MUTED, fontsize=11.5, va="top")
-        fig.text(0.47, y, v, color=theme.FG, fontsize=11.5, va="top", family="JetBrains Mono")
-        y -= 0.045
+            if np.isfinite(v):
+                tx(24 + c * cell + cell / 2, gy + r * cell + cell / 2, f"{100 * v:.0f}", 0.72,
+                   theme.BG if cg[r, c] in (0, 2) else theme.FG, mono=True, ha="center",
+                   va="center")  # fmt: skip
+    ly = gy
+    lx = 24 + 8 * cell + 24
+    for i, (name, col) in enumerate(CLASSES):
+        bg.add_patch(plt.Rectangle((lx, ly + i * 1.5 * U + 4), U * 0.7, U * 0.7, fc=col,
+                                   ec=theme.LINE, lw=1))  # fmt: skip
+        tx(lx + U, ly + i * 1.5 * U, f"{name} {int((cls == i).sum())}", 1.0)
+
+    # top view (bottom middle)
+    axt = fig.add_axes((870 / W, 1 - (H - 130) / H, 420 / W, (H - rsize[0] - 3.0 * U - 130) / H))
+    views(axt, 0, 1)
+    tx(870, rsize[0] + 0.8 * U, "TOP VIEW · Y VS X", 1.0, theme.MUTED, mono=True)
+
+    # the numbers (bottom right)
+    pc = gp.PlannerConfig()
     off = (
         0.5 * (est["near_lo"] + est["near_hi"]) - scene.edge_x,
         0.5 * (est["far_lo"] + est["far_hi"]) - scene.far_x,
     )
-    fig.text(
-        0.31,
-        0.085,
-        "The estimator works in its odometry frame; x here is world x (shifted "
-        "by the trial's logged odom origin,\nan eval-only quantity). Both brackets sit "
-        f"{100 * off[0]:+.1f} / {100 * off[1]:+.1f} cm from the true edges: "
-        "the map is in the odometry "
-        "frame, which drifts.",
-        color=theme.MUTED,
-        fontsize=10,
-        va="top",
-        linespacing=1.4,
-    )
-    fig.text(
-        0.31,
-        0.022,
-        f"{st.fn_ref('gap_perception.py', 'ToF')} · "
-        f"{st.fn_ref('gap_perception.py', 'zone_directions')} · "
-        f"{st.fn_ref('gap_trial.py', 'run_trial')}",
-        color=theme.ACCENT_2,
-        fontsize=9.5,
-        family="JetBrains Mono",
-        va="top",
-    )
-    bottom = compose.figure_to_array(fig)
+    nx = 1370
+    rows_ = [
+        ("near edge", f"true {100 * scene.edge_x:.1f}, est "
+                      f"[{100 * est['near_lo']:.1f}, {100 * est['near_hi']:.1f}] cm"),
+        ("far edge", f"true {100 * scene.far_x:.1f}, est "
+                     f"[{100 * est['far_lo']:.1f}, {100 * est['far_hi']:.1f}] cm"),
+        ("at the decision", f"w_hat {100 * row['w_hat']:.1f} cm ({100 * row['err_w']:+.2f})"),
+        ("", f"d_hat {100 * row['d_hat']:.1f} cm ({100 * row['err_d']:+.2f})"),
+        ("decision", f"{row['decision']}, rate {row['rate']:.2f}"),
+        ("", f"at w_hat + {100 * pc.margin:.0f} cm -> {row['outcome']}"),
+    ]  # fmt: skip
+    y = rsize[0] + 0.8 * U
+    for name, v in rows_:
+        if name:
+            tx(nx, y, name.upper(), 1.0, theme.MUTED, mono=True)
+            y += 1.3 * U
+        tx(nx, y, v, 1.0, mono=True)
+        y += 1.4 * U
+    tx(nx, y + 0.3 * U, f"edges offset {100 * off[0]:+.1f} / {100 * off[1]:+.1f} cm:", 1.0,
+       theme.MUTED)  # fmt: skip
+    tx(nx, y + 1.6 * U, "the map lives in the drifting odometry frame", 1.0, theme.MUTED)
+    tx(24, H - 1.6 * U, f"trial {spec.id} · v1 · {spec.max_current:.1f} A", 1.0, theme.MUTED,
+       mono=True)  # fmt: skip
+    out = compose.figure_to_array(fig)
     plt.close(fig)
-    if bottom.shape[1] != size[1]:
-        bottom = compose.resize(bottom, (int(bottom.shape[0] * size[1] / bottom.shape[1]), size[1]))
-    video.write_png(path, np.concatenate([img, bottom], axis=0))
-    return dict(frame=j, k=k, t=t, trial=spec.id, tag=spec.tag, counts=counts)
+    out = compose.label(out, media.ATTRIBUTION, pos="br", size=theme.min_text(H), color=theme.FG,
+                        weight="regular", margin=10)  # fmt: skip
+    video.write_png(path, out)
+    return dict(frame=j, k=k, t=t, trial=spec.id, tag=spec.tag,
+                counts={n: int((cls == i).sum()) for i, (n, _) in enumerate(CLASSES)})  # fmt: skip
 
 
 if __name__ == "__main__":

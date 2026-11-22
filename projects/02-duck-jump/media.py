@@ -107,93 +107,111 @@ def slot_run(res: dict, task: str, amps: float) -> dict | None:
 
 
 # --- the chart ------------------------------------------------------------------------------
+CHART_LIMITS = ((1.0, "1.00A", "1.0 A (real robot)"), (1.75, "1.75A", "1.75 A (mjlab default)"))
+RL_MEDIAN = theme.mix(theme.ACCENT, theme.BG, 0.45)  # the RL median bar: the accent, darker
+
+
+def _chart_panel(ax, res: dict, obj: str) -> str:
+    """One panel of chart.png, RL's best checkpoint vs the step-0 open-loop best, both limits.
+    Returns its title (the finding, from the numbers drawn)."""
+    ce = res.get("ceiling", {})
+    w = 0.2
+    if obj == "rise":
+        task, m = "jump_high", "com_rise_cm"
+        ylabel = "COM rise above take-off (cm)"
+
+        def rl_vals(r):
+            return (r.get("rise200_surv_max_cm"), r.get("rise200_surv_med_cm"))
+
+        rl_names = ("RL best, CPU replay, max of survivors", "RL best, CPU replay, median")
+        src = ("cpu", FILM_SIM)
+    else:
+        task, m = "gap", "dist_trunk_cm"
+        ylabel = "horizontal distance (cm)"
+
+        def rl_vals(r):
+            return (r.get("widest_ok_cm"), None)
+
+        rl_names = (f"RL widest gap cleared in >= {rs.GAP_MIN_SUCCESS:.0%} of episodes", None)
+        src = ("gpu", "")
+    tops = [v[m] for k, v in ce.items() if k.startswith(f"{obj}") and np.isfinite(v.get(m, np.nan))]
+    found = {}
+    for gi, (amps, key, _name) in enumerate(CHART_LIMITS):
+        any_, upr = ce.get(f"{obj}@{key}", {}), ce.get(f"{obj}_upright@{key}", {})
+        bars = [
+            (any_.get(m), theme.MUTED, "open loop (step 0), best, any landing"),
+            (upr.get(m), theme.FG, "open loop (step 0), best, landing upright"),
+        ]
+        run = slot_run(res, task, amps)
+        br = best_row(res, run, *src) if run else None
+        final = run is not None and run["role"] == "final"
+        vals = rl_vals(br) if (br and final) else (None, None)
+        for v, nm, c in zip(vals, rl_names, (theme.ACCENT, RL_MEDIAN), strict=True):
+            if nm:
+                bars.append((v, c, nm))
+        found[key] = [b[0] for b in bars]
+        tops += [v for v, _, _ in bars if v is not None and np.isfinite(v)]
+        n = len(bars)
+        for bi, (v, c, nm) in enumerate(bars):
+            x = gi + (bi - (n - 1) / 2) * w
+            lab = nm if gi == 0 else None
+            if v is None or not np.isfinite(v):
+                ax.bar(x, 0.0, w * 0.9, color=c, label=lab)
+                ax.text(x, 0.03 * max(tops + [1.0]), ("none\ncleared" if final else "TBD")
+                        if c in (theme.ACCENT, RL_MEDIAN) else "n/a", ha="center", va="bottom",
+                        fontsize=11, color=theme.MUTED, family=theme.MONO_FAMILY)  # fmt: skip
+                continue
+            ax.bar(x, v, w * 0.9, color=c, label=lab)
+            ax.text(x, max(v, 0) + 0.02 * max(tops + [1.0]), f"{v:.1f}", ha="center",
+                    va="bottom", fontsize=11, color=theme.FG, family=theme.MONO_FAMILY)  # fmt: skip
+    ymax = max(tops + [1.0])
+    ax.set_xticks(range(len(CHART_LIMITS)), [n for _, _, n in CHART_LIMITS])
+    ax.set_ylabel(ylabel)
+    ax.set_ylim(0, 1.15 * ymax)
+    ax.set_axisbelow(True)  # the grid hairlines behind the bars, not across them
+    # bars can't be labelled at a line end: the legend stays (the one exception)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=1, fontsize=11,
+              prop={"family": theme.MONO_FAMILY, "size": 11})  # fmt: skip
+    theme.style_axes(ax)
+    ax.tick_params(labelsize=11)
+    f = found["1.00A"]
+    if obj == "rise":
+        rl = f[3] if len(f) > 3 else None
+        if rl is None or not np.isfinite(rl):
+            return "High jump"
+        return f"High jump at 1.0 A: the policy rises {rl:.1f} cm (median), open loop {f[0]:.1f} cm"
+    rl = f[2] if len(f) > 2 else None
+    return (f"Gap at 1.0 A: RL clears {rl:.0f} cm; the open-loop long jump goes\n{f[0]:.1f} cm "
+            f"but lands upright at {f[1]:.1f} cm" if rl is not None and np.isfinite(rl)
+            else "Gap jump vs open-loop long jump")  # fmt: skip
+
+
+CHART_SUB = ("RL vs physical limit. High jump: best checkpoint (by GPU eval) replayed in the CPU "
+             "BAM sim, take-off rise at 200 Hz, as step 0 measures it. Gap: GPU eval.")  # fmt: skip
+
+
 def chart(res: dict, path: Path = MEDIA / "chart.png") -> Path:
     """RL vs physical limit: COM rise above take-off and gap distance, 1.0 vs 1.75 A, RL's best
-    checkpoint (GPU eval) against the step-0 open-loop best (CPU, CMA-ES)."""
+    checkpoint against the step-0 open-loop best (CPU, CMA-ES). Also writes each panel on its
+    own: media/charts/chart_rise.png, chart_gap.png."""
     theme.apply_mpl()
-    ce = res.get("ceiling", {})
-    fig, axes = plt.subplots(1, 2, figsize=(12, 5.6))
-    limits = ((1.0, "1.00A", "1.0 A (real robot)"), (1.75, "1.75A", "1.75 A (mjlab default)"))
-    w = 0.2
-    tops = {"rise": [], "distance": []}
-    for v in ce.values():
-        for m in ("com_rise_cm", "dist_trunk_cm"):
-            if np.isfinite(v.get(m, math.nan)):
-                tops["rise" if m == "com_rise_cm" else "distance"].append(v[m])
-    panels = (
-        ("COM rise above take-off (cm)", "rise", "jump_high",
-         lambda r: (r.get("rise200_surv_max_cm"), r.get("rise200_surv_med_cm")),
-         ("RL best checkpoint, CPU replay, max of survivors",
-          "RL best checkpoint, CPU replay, median of survivors")),
-        ("horizontal distance (cm)", "distance", "gap",
-         lambda r: (r.get("widest_ok_cm"), None),
-         (f"RL widest gap cleared >= {rs.GAP_MIN_SUCCESS:.0%} of episodes", None)),
-    )  # fmt: skip
-    for ax, (ylabel, obj, task, rl_vals, rl_names) in zip(axes, panels, strict=True):
-        rl = []
-        for amps, _, _ in limits:
-            run = slot_run(res, task, amps)
-            src = ("cpu", FILM_SIM) if task == "jump_high" else ("gpu", "")
-            br = best_row(res, run, *src) if run and run["role"] == "final" else None
-            rl += [v for v in (rl_vals(br) if br else ()) if v is not None and np.isfinite(v)]
-        ymax = max(tops[obj] + rl + [1.0])
-        for gi, (amps, key, _name) in enumerate(limits):
-            x0 = gi
-            any_ = ce.get(f"{obj}@{key}", {})
-            upr = ce.get(f"{obj}_upright@{key}", {})
-            m = "com_rise_cm" if obj == "rise" else "dist_trunk_cm"
-            bars = [
-                (any_.get(m), theme.MUTED, "open loop (step 0), best, any landing", 1.0),
-                (upr.get(m), theme.FG, "open loop (step 0), best, landing upright", 1.0),
-            ]
-            run = slot_run(res, task, amps)
-            src = ("cpu", FILM_SIM) if task == "jump_high" else ("gpu", "")
-            br = best_row(res, run, *src) if run else None
-            final = run is not None and run["role"] == "final"
-            vals = rl_vals(br) if (br and final) else (None, None)
-            for v, nm, alpha in zip(vals, rl_names, (1.0, 0.5), strict=True):
-                if nm:
-                    bars.append((v, theme.ACCENT, nm, alpha))
-            n = len(bars)
-            for bi, (v, c, nm, alpha) in enumerate(bars):
-                x = x0 + (bi - (n - 1) / 2) * w
-                lab = nm if gi == 0 else None
-                if v is None or not np.isfinite(v):
-                    ax.bar(x, 0.0, w * 0.9, color=c, alpha=alpha, label=lab)
-                    ax.text(
-                        x,
-                        0.03 * ymax,
-                        ("none\ncleared" if final else "TBD\npending\nfinal run")
-                        if c == theme.ACCENT
-                        else "n/a",
-                        ha="center",
-                        va="bottom",
-                        fontsize=8,
-                        color=theme.MUTED,
-                    )
-                    continue
-                ax.bar(x, v, w * 0.9, color=c, alpha=alpha, label=lab)
-                ax.text(x, max(v, 0) + 0.02 * ymax, f"{v:.1f}", ha="center", va="bottom",
-                        fontsize=9,
-                        color=theme.FG, family="monospace")  # fmt: skip
-        ax.set_xticks(range(len(limits)), [n for _, _, n in limits])
-        ax.set_ylabel(ylabel)
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=2, fontsize=8,
-                  frameon=False)  # fmt: skip
-        ax.set_ylim(0, 1.15 * ymax)
-    axes[0].set_title("High jump", loc="left")
-    axes[1].set_title("Gap jump vs open-loop long jump", loc="left")
-    sub = (
-        "RL vs physical limit. High jump: best checkpoint (by GPU eval) replayed in the CPU BAM "
-        "sim, take-off rise at 200 Hz, as step 0 measures it. Gap: GPU eval."
-    )
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6.6), layout="constrained")
+    for ax, obj in zip(axes, ("rise", "distance"), strict=True):
+        ax.set_title(_chart_panel(ax, res, obj), loc="left", fontsize=13, wrap=True)
+    sub = CHART_SUB
     if res.get("pending_slots"):
         sub += f"\nRL bars pending final runs: {', '.join(res['pending_slots'])}"
-    fig.suptitle(sub, x=0.01, ha="left", fontsize=11, color=theme.FG)
-    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.suptitle(sub, x=0.01, ha="left", fontsize=12, color=theme.MUTED)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150)
     plt.close(fig)
+    for obj, name in (("rise", "chart_rise"), ("distance", "chart_gap")):
+        fig, ax = plt.subplots(figsize=(8, 6.6), layout="constrained")
+        ax.set_title(_chart_panel(ax, res, obj), loc="left", fontsize=13, wrap=True)
+        fig.suptitle(CHART_SUB, x=0.01, ha="left", fontsize=11, color=theme.MUTED, wrap=True)
+        (MEDIA / "charts").mkdir(parents=True, exist_ok=True)
+        fig.savefig(MEDIA / "charts" / f"{name}.png", dpi=150)
+        plt.close(fig)
     return path
 
 
@@ -242,8 +260,8 @@ def draw2d(img: np.ndarray, scn, prims: list, size) -> np.ndarray:
 
 def attribute(frame: np.ndarray) -> np.ndarray:
     h = frame.shape[0]
-    return compose.label(frame, ATTRIBUTION, pos="br", size=13 if h >= 400 else 10,
-                         color=theme.FG, weight="regular", pill_alpha=0.7, margin=8)  # fmt: skip
+    return compose.label(frame, ATTRIBUTION, pos="br", size=theme.min_text(h), color=theme.FG,
+                         weight="regular", margin=8)  # fmt: skip
 
 
 @dataclass
@@ -254,8 +272,8 @@ class Film:
     qpos: np.ndarray  # (n, nq), one per physics step (5 ms)
 
     def frames(self, t0: float, t1: float, size, cam: dict, speed: float = 1.0,
-               overlay: Callable | None = None,
-               fps: int = FPS) -> Iterator[np.ndarray]:  # fmt: skip
+               overlay: Callable | None = None, fps: int = FPS,
+               attrib: bool = True) -> Iterator[np.ndarray]:  # fmt: skip
         """Frames for sim time [t0, t1) at `speed` (0.25 = 4x slow motion: denser states,
         not blended frames). overlay(i_phys) returns 2D-drawn primitives (see draw2d)."""
         n = max(1, round((t1 - t0) / speed * fps))
@@ -270,7 +288,7 @@ class Film:
                 img = r._r.render().copy()
                 if overlay is not None:
                     img = draw2d(img, r.scene, overlay(max(i, 0)), size)
-                yield attribute(img)
+                yield attribute(img) if attrib else img
 
 
 _FILMS: dict = {}
@@ -336,39 +354,69 @@ def progress_iters(run: dict, k: int = 6) -> list[int]:
     return sorted(pick)[:k]
 
 
+TILE_TEXT = 18  # tile titles: 1/40 of the 720 px frame
+
+
+def tile_frame(size, cells: list[np.ndarray], titles: list[str], lit: int | None, cols: int,
+               foot: str = "") -> np.ndarray:  # fmt: skip
+    """Tiles split by 1 px LINE hairlines, mono uppercase titles; tile `lit` carries the accent
+    (its title in ACCENT and a left accent bar). `foot`: a caps line over the bottom-left tile."""
+    canvas = compose.solid(size, theme.BG)
+    ch, cw = cells[0].shape[:2]
+    for i, (f, t) in enumerate(zip(cells, titles, strict=True)):
+        r, c = divmod(i, cols)
+        y, x = r * (ch + 1), c * (cw + 1)
+        lit_i = i == lit
+        f = compose.label(f, t, pos=(16 if lit_i else 10, 10), size=TILE_TEXT, caps=True,
+                          color=theme.ACCENT if lit_i else theme.FG)  # fmt: skip
+        if lit_i:
+            f = compose.accent_bar(f.copy())
+        canvas[y : y + ch, x : x + cw] = f
+        if c:
+            canvas[y : y + ch, x - 1] = theme.rgb(theme.LINE)
+        if r:
+            canvas[y - 1, x : x + cw] = theme.rgb(theme.LINE)
+    if foot:
+        canvas = compose.label(canvas, foot, pos="bl", size=TILE_TEXT, caps=True,
+                               color=theme.MUTED, margin=10, backing=True)  # fmt: skip
+    return attribute(canvas)
+
+
+def tile_grid(n: int, size) -> tuple[int, int, int]:
+    """(cols, cell h, cell w) for n tiles filling `size`, 1 px hairlines between them."""
+    cols = 3 if n > 4 else 2
+    rows_n = math.ceil(n / cols)
+    h, w = size
+    cw, ch = (w - (cols - 1)) // cols, (h - (rows_n - 1)) // rows_n
+    return cols, ch - ch % 2, cw - cw % 2
+
+
 def progress_clips(run: dict, size, quick: bool = False) -> Iterator[np.ndarray]:
     """Checkpoints side by side, real time: from just before the trigger to the episode end.
-    The cells render in lockstep (one frame of each per output frame), so nothing is buffered."""
+    The cells render in lockstep (one frame of each per output frame), so nothing is buffered.
+    The best checkpoint's tile carries the accent."""
     its = progress_iters(run, 4 if quick else 6)
-    cols = 3 if len(its) > 4 else 2
-    rows_n = math.ceil(len(its) / cols)
-    gap, top = 6, 60
-    h, w = size
-    cw, ch = (w - gap * (cols - 1)) // cols, (h - top - gap * (rows_n - 1)) // rows_n
-    cw -= cw % 2
-    ch -= ch % 2
+    cols, ch, cw = tile_grid(len(its), size)
     ep = rp.EPISODE_S[run["task"]]
-    gens = []
+    gens, titles = [], []
     for it in its:
         film, meta = replay_film(run, it, seed=0)
         s = meta["summary"]
         t0 = meta["t_trigger"] - 0.2
-        lab = f"iter {it}\n" + (f"+{s['com_rise_200hz_cm']:.1f} cm · {s['flight_ms']:.0f} ms · "
-                                f"{'no fall' if s['survived'] else 'fell'}")  # fmt: skip
+        lab = f"iter {it}" + (" · best" if it == run["best_iter"] else "") + "\n" + (
+            f"+{s['com_rise_200hz_cm']:.1f} cm · {s['flight_ms']:.0f} ms · "
+            f"{'no fall' if s['survived'] else 'fell'}")  # fmt: skip
         if run["task"] == "onefoot":
-            lab += f" · one foot {s['onefoot_s']:.1f} s"
-        gens.append((film.frames(t0, t0 + (1.5 if quick else ep + 0.2), (ch, cw), CELL_CAM), lab))
-    head = (
-        f"{rs.TITLES[run['task']]} · {run['amps']:.2f} A · training checkpoints 0 -> "
-        f"{run['iters'][-1]} · CPU BAM sim replay{stand_in_tag(run)}"
-    )
-    for cells in zip(*(g for g, _ in gens), strict=False):
-        canvas = compose.solid(size)
-        for i, (f, (_, lab)) in enumerate(zip(cells, gens, strict=True)):
-            r, c = divmod(i, cols)
-            y, x = top + r * (ch + gap), c * (cw + gap)
-            canvas[y : y + ch, x : x + cw] = compose.label(f, lab, pos="tl", size=14, mono=True)
-        yield compose.label(canvas, head, pos="tl", size=20, pill=False)
+            lab += f"\none foot {s['onefoot_s']:.1f} s"
+        titles.append(lab)
+        gens.append(film.frames(t0, t0 + (1.5 if quick else ep + 0.2), (ch, cw), CELL_CAM,
+                                attrib=False))  # fmt: skip
+    lit = its.index(run["best_iter"]) if run["best_iter"] in its else None
+    # short enough to clear the attribution on the same bottom row
+    foot = (f"{rs.TITLES[run['task']]} · {run['amps']:.2f} A · iter 0-"
+            f"{run['iters'][-1]} · CPU BAM sim{stand_in_tag(run)}")  # fmt: skip
+    for cells in zip(*gens, strict=False):
+        yield tile_frame(size, list(cells), titles, lit, cols, foot)
 
 
 def slowmo_clip(run: dict, it: int, size, res: dict, label: str = "",
@@ -382,9 +430,9 @@ def slowmo_clip(run: dict, it: int, size, res: dict, label: str = "",
     head = label or (f"{rs.TITLES[run['task']]} · {run['amps']:.2f} A · iter {it} · "
                      f"{speed:g}x speed{stand_in_tag(run)}")  # fmt: skip
     for f in film.frames(t0, t0 + 1.1, size, JUMP_CAM, speed=speed):
-        f = compose.label(f, head, pos="tl", size=20)
-        yield compose.label(f, fmt_jump(s), pos="bl", size=18, mono=True, color=theme.ACCENT,
-                            margin=40)  # fmt: skip
+        f = compose.label(f, head, pos="tl", size=22)
+        yield compose.label(f, fmt_jump(s), pos="bl", size=20, mono=True, color=theme.ACCENT,
+                            margin=44)  # fmt: skip
 
 
 def progress_film(res: dict, run: dict, quick: bool = False) -> Path:
@@ -445,7 +493,7 @@ def _forced_table() -> Path:
 def gap_overlay(arr: dict, scene: gs.GapScene, planned: np.ndarray | None,
                 com_trace: np.ndarray, rays: bool = True) -> Callable:  # fmt: skip
     """ToF rays (MUTED) + hit points (FG), true near/far edges (FG bars), the estimated edge
-    brackets (ACCENT bars), the planned COM arc (ACCENT dots), the actual COM trace (FG)."""
+    brackets (ACCENT bars: the one accent), the planned COM arc (FG dots), the COM trace (MUTED)."""
     tof_k = arr["tof_k"]
     origin_w = arr["odom_origin_world"]
     hy = 0.18
@@ -468,8 +516,8 @@ def gap_overlay(arr: dict, scene: gs.GapScene, planned: np.ndarray | None,
                 x = v + origin_w[0] if arr["mode_v1"] else v
                 out.append(("line", (x, -hy, 0.006), (x, hy, 0.006), 3, theme.ACCENT))
         if planned is not None and arr["state"][ks] == "jump":
-            out += [("dot", p, 3, theme.ACCENT) for p in planned]
-        out += [("dot", p, 2, theme.FG) for p in com_trace[: max(1, k)][::3]]
+            out += [("dot", p, 3, theme.FG) for p in planned]
+        out += [("dot", p, 2, theme.MUTED) for p in com_trace[: max(1, k)][::3]]
         return out
 
     return overlay
@@ -494,8 +542,8 @@ def planned_arc(arr: dict, row: dict, rise_cm: float | None) -> np.ndarray | Non
 
 
 LEGEND = (
-    "rays: ToF zones (grey) + returns (white) · bars: true edges (white), estimated "
-    "edge brackets (orange) · dots: planned arc (orange), COM path (white)"
+    "rays grey, returns white · edges: true white, estimated orange\n"
+    "dots: planned arc white, COM path grey"
 )
 GAP_CAM = dict(distance=1.0, azimuth=90.0, elevation=-12.0)
 
@@ -538,14 +586,16 @@ def gap_clip(spec: gt.TrialSpec, size, title: str, rise_cm: float | None,
             for j, f in enumerate(film.frames(t0, t1, size, cam, speed=sp, overlay=ov)):
                 ti = int(round((t0 + j * sp / FPS) / dt))
                 f = compose.label(f, f"{title} · {sp:g}x", pos="tl", size=20)
-                f = compose.label(f, text(ti), pos="bl", size=16, mono=True, margin=40)
+                f = compose.label(f, text(ti), pos="bl", size=18, mono=True, margin=44)
                 if ti * dt >= row["t_decision"] if np.isfinite(row["t_decision"]) else False:
                     dec = f"decision: {row['decision']} ({row['reason']}) -> {row['outcome']}"
-                    f = compose.label(f, dec, pos="tr", size=18, color=theme.ACCENT)
+                    f = compose.label(f, dec, pos="tr", size=20, color=theme.FG)
                 if fell and arr["base"][min(ti, len(arr["base"]) - 1), 2] < gt.PIT_Z:
                     f = compose.label(f, "fell into the pit", pos="c", size=34, color=theme.BAD)
                 if j < 2 * FPS:
-                    f = compose.label(f, LEGEND, pos=(16, 60), size=13)
+                    f = compose.label(
+                        f, LEGEND, pos=(16, 60), size=18, caps=True, color=theme.MUTED
+                    )
                 yield f
 
     return gen(), dict(row=row, fell=fell, film_s=t_end)
@@ -639,10 +689,11 @@ def gap_chapter(res: dict, size=WIDE, quick: bool = False) -> tuple[list, dict]:
 # --- cards, hero, long cut ------------------------------------------------------------------
 def text_card(size, title: str, lines: list[str], seconds: float = 3.0) -> list[np.ndarray]:
     f = compose.solid(size)
-    f = compose.label(f, title, pos=(60, 50), size=34, pill=False, color=theme.ACCENT)
+    f = compose.label(f, title, pos=(60, 50), size=34, color=theme.FG).copy()  # label: read-only
+    compose.hairline(f, y=112)
     y = 130
     for ln in lines:
-        f = compose.label(f, ln, pos=(60, y), size=20, pill=False, mono=True)
+        f = compose.label(f, ln, pos=(60, y), size=20, mono=True)
         y += 38
     return video.hold(f, seconds, FPS)
 

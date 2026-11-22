@@ -2,15 +2,16 @@
 #   make setup                     install everything + headless render check
 #   make demo P=00-demo-kit        run a project's demo.py -> projects/P/media/
 #   make new  P=03-bike-countersteer   scaffold a project from projects/_template
+#   make styleguide                render common/assets/styleguide.png (the design guideline)
 #   make test | lint | fmt
 
 P ?=
 REQUIRED_MEDIA := hero.gif long.mp4 chart.png
 
-.PHONY: help setup check demo new test lint fmt
+.PHONY: help setup check demo new styleguide test lint fmt
 
 help:
-	@sed -n '2,6p' Makefile | sed 's/^# \{0,1\}//'
+	@sed -n '2,7p' Makefile | sed 's/^# \{0,1\}//'
 
 setup:
 	uv sync --all-packages
@@ -18,6 +19,9 @@ setup:
 
 check:
 	uv run python scripts/check_render.py
+
+styleguide:
+	uv run python -m common.styleguide
 
 demo:
 	@test -n "$(P)" || { echo "usage: make demo P=NN-name"; exit 1; }

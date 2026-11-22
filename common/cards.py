@@ -2,17 +2,23 @@
 
 title_card("02", "wok-toss", "How much rice comes back?")
 end_card("02")
+
+Layout: series tag (mono uppercase, ACCENT), big project number (ACCENT), title (FG),
+question (MUTED); at the bottom a full-width LINE hairline with the repo URL on the left and
+"NN / 30" on the right in mono MUTED.
 """
 
 import numpy as np
 from PIL import Image, ImageDraw
 
+from .compose import draw_tracked
 from .render import SQUARE
-from .theme import ACCENT, BG, FG, MUTED, font, rgb
+from .theme import ACCENT, BG, FG, LINE, MUTED, font, rgb
 from .video import fade
 
 SERIES_TAG = "#RoboticsFromScratch"
 REPO_URL = "github.com/thakorneyp11/robotics-from-scratch"
+SERIES_LEN = 30
 
 
 def series_tag(nn: str | int) -> str:
@@ -40,6 +46,19 @@ def _canvas(size: tuple[int, int]) -> tuple[Image.Image, ImageDraw.ImageDraw]:
     return img, ImageDraw.Draw(img)
 
 
+def _footer(draw: ImageDraw.ImageDraw, nn, size: tuple[int, int], u: float, left: int,
+            repo_url: str = REPO_URL) -> None:  # fmt: skip
+    """Full-width hairline; repo URL left, "NN / 30" right, mono MUTED."""
+    h, w = size
+    y = h - int(110 * u)
+    draw.line((left, y, w - left, y), fill=rgb(LINE), width=max(1, round(u)))
+    f = font(max(int(27 * u), -(-h // 40)), mono=True)
+    ty = y + int(26 * u)
+    draw.text((left, ty), repo_url, font=f, fill=rgb(MUTED), anchor="la")
+    draw.text((w - left, ty), f"{int(nn):02d} / {SERIES_LEN}", font=f, fill=rgb(MUTED),
+              anchor="ra")  # fmt: skip
+
+
 def title_frame(
     nn: str | int, title: str, question: str = "", size: tuple[int, int] = SQUARE
 ) -> np.ndarray:
@@ -50,7 +69,7 @@ def title_frame(
     left = int(96 * u)
     max_w = w - 2 * left
 
-    tag_f = font(int(30 * u), mono=True)
+    tag_f = font(max(int(30 * u), -(-h // 40)), mono=True, weight="medium")
     num_f = font(int(220 * u), weight="bold")
     title_f = font(int(76 * u), weight="semibold")
     q_f = font(int(40 * u))
@@ -67,7 +86,8 @@ def title_frame(
     )
     y = max(int(150 * u), (h - block_h) // 2)
 
-    draw.text((left, int(72 * u)), series_tag(nn), font=tag_f, fill=rgb(ACCENT))
+    draw_tracked(draw, (left, int(72 * u)), series_tag(nn).upper(), tag_f, rgb(ACCENT),
+                 tracking=0.1, anchor="lt")  # fmt: skip
     draw.text((left, y), f"{int(nn):02d}", font=num_f, fill=rgb(ACCENT), anchor="lt")
     y += num_h + int(36 * u)
     for line in title_lines:
@@ -78,8 +98,7 @@ def title_frame(
         for line in q_lines:
             draw.text((left, y), line, font=q_f, fill=rgb(MUTED))
             y += int(56 * u)
-    bar_y = h - int(96 * u)
-    draw.rectangle((left, bar_y, left + int(120 * u), bar_y + max(2, int(8 * u))), fill=rgb(ACCENT))
+    _footer(draw, nn, size, u, left)
     return np.asarray(img)
 
 
@@ -96,7 +115,7 @@ def end_frame(
     cx = w // 2
     msg_f = font(int(44 * u))
     url_f = font(int(40 * u), mono=True)
-    tag_f = font(int(56 * u), weight="bold")
+    tag_f = font(int(40 * u), mono=True, weight="medium")
     max_w = w - int(160 * u)
     url_lines = _wrap(draw, repo_url.replace("/", "/ "), url_f, max_w)
     url_lines = [ln.replace("/ ", "/") for ln in url_lines]
@@ -108,7 +127,9 @@ def end_frame(
         draw.text((cx, y), line, font=url_f, fill=rgb(FG), anchor="mm")
         y += int(56 * u)
     y += int(60 * u)
-    draw.text((cx, y), series_tag(nn), font=tag_f, fill=rgb(ACCENT), anchor="mm")
+    draw_tracked(draw, (cx, y), series_tag(nn).upper(), tag_f, rgb(ACCENT), tracking=0.1,
+                 anchor="mm")  # fmt: skip
+    _footer(draw, nn, size, u, int(96 * u), repo_url)
     return np.asarray(img)
 
 

@@ -7,14 +7,23 @@ A series of 30 robotics projects, one folder each under `projects/NN-slug/`, all
 - **New project:** `make new P=NN-slug`, which copies `projects/_template`. Add the project's own deps to *its* `pyproject.toml`, not the root.
 - **Dependencies:** uv workspace. The root `pyproject.toml` = `rfs-common` (the `common` package plus core deps: mujoco, mediapy, numpy, matplotlib, pillow, imageio-ffmpeg). If two projects' deps clash in the shared lock, declare `[tool.uv] conflicts` or exclude that project from the workspace.
 - **Import order:** `import common` before `mujoco`. mujoco picks its GL backend at import time, and `common` sets `MUJOCO_GL=egl` on headless Linux/WSL. The ruff isort config enforces this order.
-- **Rendering:** build scenes with `common.scene.themed(...)`. For vendor MJCF, call `scene.apply_to_model(model)` before creating a Renderer. Run `mj_forward` before rendering a fresh `MjData`. Use `render.rollout(..., speed=0.25)` for true slow motion; `video.slowmo` only blends frames that were already rendered.
-- **Style:** colours only from `common.theme` (`BG`, `FG`, `MUTED`, `ACCENT`; `ACCENT_2`/`BAD` sparingly). The result you want seen gets `ACCENT`; baselines get `MUTED`/`FG`. Live numbers use `mono=True`.
-- **GIF size:** keep hero GIFs under ~5 MB. Moving cameras over the checker floor inflate GIFs badly, so prefer a fixed camera for the hero loop.
+- **Rendering:** build scenes with `common.scene.themed(...)` (flat `BG` sky, hairline-grid floor). For vendor MJCF, recolour the spec with `scene.theme_spec(spec)` and call `scene.apply_to_model(model)` before creating a Renderer. Run `mj_forward` before rendering a fresh `MjData`. Use `render.rollout(..., speed=0.25)` for true slow motion; `video.slowmo` only blends frames that were already rendered.
+- **Style:** the instrument-panel look, on one sheet in `common/assets/styleguide.png` (`make styleguide`).
+  - **Colour:** only from `common.theme`, the one file that may hold a colour literal (`tests/test_style.py`).
+    - `BG` canvas and sky; `PANEL` lifted surfaces and heatmap zero.
+    - `LINE` hairlines, grid and axes; `DIM` third-rank series.
+    - `FG` primary text and series; `MUTED` secondary text, ticks, baselines and file paths.
+    - `ACCENT` the one thing to look at in a frame; `BAD` explicit failure only.
+    - `ACCENT_2` is retired.
+  - **Type:** IBM Plex Sans for titles and sentences, IBM Plex Mono for live numbers (`mono=True`) and small labels (`label(..., caps=True)`: uppercase, letter-spaced). Nothing smaller than 1/40 of the frame height.
+  - **Shape:** square corners, no pills or rounded boxes; separation is a 1 px `LINE` hairline. The lit panel or tile gets a left `ACCENT` bar (`compose.accent_bar`, `grid(..., highlight=k)`); its text stays `FG`. Labels over footage have no background (`backing=True` only if unreadable).
+  - **Charts:** horizontal grid only, mono ticks (`theme.style_axes`), lines labelled at their end (`theme.end_label`) instead of a legend, `ACCENT` on the result, a title that states the finding, one finding per image. Heatmaps use `rfs_seq` (`PANEL → ACCENT`).
+- **GIF size:** keep hero GIFs under ~5 MB. Moving cameras over the grid floor inflate GIFs, so prefer a fixed camera for the hero loop.
 - **Numbers:** never put a number in a README, card or post that wasn't measured by the code in the repo.
 - **Git:** `media/*.gif` and `media/chart.png` are committed; `*.mp4`, `vendor/` (third-party clones), `data/` and `*.parquet` are ignored.
 
 ## Commands
-`make setup` · `make demo P=…` · `make new P=…` · `make test` · `make lint` · `make fmt`
+`make setup` · `make demo P=…` · `make new P=…` · `make styleguide` · `make test` · `make lint` · `make fmt`
 
 ## Environment
 The dev machine is WSL2 with an RTX 4080. Rendering goes through EGL on Mesa's D3D12 driver; `common` sets `MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA`, because the default adapter is the Intel iGPU (64.5 vs 8.5 ms per 1080² frame). A WSLg display is available at `DISPLAY=:0` (agent shells don't export it) for `mujoco.viewer` windows. Project-local environments for vendor code (e.g. `projects/01-duck-brain/vendor/Open_Duck_Playground`) live in their own `.venv`, so heavy deps (jax, tensorflow) stay out of the workspace lock; resolve unpinned third-party repos with `uv sync --exclude-newer <their last commit date>`.

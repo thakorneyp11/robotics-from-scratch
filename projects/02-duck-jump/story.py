@@ -30,7 +30,7 @@ import media
 import numpy as np
 import replay as rp
 from ducks import microduck as md
-from matplotlib.patches import FancyBboxPatch
+from matplotlib.ticker import MaxNLocator
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -41,8 +41,10 @@ SIZE = render.WIDE  # (720, 1280)
 DUCK = (720, 720)
 PANEL = (720, 560)
 PW, PH = PANEL[1], PANEL[0]
-LINE = theme.MUTED  # box outlines (theme colours only)
-MONO = dict(family="JetBrains Mono")
+LINE = theme.LINE  # hairlines
+MONO = dict(family=theme.MONO_FAMILY)
+# nothing smaller than 1/40 of the frame height (common.theme.min_text): in points at 100 dpi
+MIN_PT = theme.min_text(SIZE[0]) * 72 / 100
 CTRL_DT = md.SIM_DT * md.DECIMATION
 
 
@@ -113,12 +115,16 @@ def fmt(x, spec: str = ".1f", unit: str = "", none: str = "-") -> str:
 
 
 # --- drawing in pixel coordinates (y down) ------------------------------------------------------
-def txt(ax, x, y, s, size=12, color=theme.FG, mono=False, **kw):
+def txt(ax, x, y, s, size=13, color=theme.FG, mono=False, caps=False, **kw):
+    """Text in pixel coordinates; never under MIN_PT. caps = a small label: mono, uppercase."""
+    if caps:
+        mono, s = True, s.upper()
+        kw.setdefault("weight", "medium")
     ax.text(
         x,
         y,
         s,
-        fontsize=size,
+        fontsize=max(size, MIN_PT),
         color=color,
         va=kw.pop("va", "center"),
         **(MONO if mono else {}),
@@ -126,24 +132,25 @@ def txt(ax, x, y, s, size=12, color=theme.FG, mono=False, **kw):
     )
 
 
-def box(ax, x, y, w, h, lit=False, fc=theme.PANEL, ec=None, lw=None):
-    ec = ec or (theme.ACCENT if lit else LINE)
-    ax.add_patch(
-        FancyBboxPatch(
-            (x, y),
-            w,
-            h,
-            boxstyle="round,pad=0,rounding_size=8",
-            fc=fc,
-            ec=ec,
-            lw=lw or (2.2 if lit else 0.8),
-        )
-    )
+def box(ax, x, y, w, h, lit=False):
+    """A panel: a LINE hairline above it, and (lit) a solid ACCENT bar on its left edge. No fill,
+    no border, no radius."""
+    ax.plot([x, x + w], [y, y], color=LINE, lw=1, solid_capstyle="butt")
+    if lit:
+        ax.add_patch(plt.Rectangle((x - 12, y), 4, h, color=theme.ACCENT, lw=0))
+
+
+def header(ax, x, y, w, text, lit=False, h=0) -> float:
+    """A panel header: hairline, mono uppercase MUTED title; returns the y of the first value."""
+    box(ax, x, y, w, h, lit)
+    txt(ax, x, y + 15, text, caps=True, color=theme.MUTED)
+    return y + 40
 
 
 def spark(ax, x, y, w, h, series, colors, lo, hi, n_max=None, hlines=()):
-    """Line plot in a box; series are 1-D arrays drawn left to right (n_max = full width)."""
-    ax.add_patch(plt.Rectangle((x, y), w, h, fc=theme.PANEL, ec=LINE, lw=0.8))
+    """Line plot between two hairlines; series are 1-D arrays drawn left to right."""
+    for yy in (y, y + h):
+        ax.plot([x, x + w], [yy, yy], color=LINE, lw=1)
     for v, c in hlines:
         yy = y + h - 4 - (np.clip(v, lo, hi) - lo) / (hi - lo) * (h - 8)
         ax.plot([x + 2, x + w - 2], [yy, yy], color=c, lw=1, ls="--")
@@ -154,14 +161,14 @@ def spark(ax, x, y, w, h, series, colors, lo, hi, n_max=None, hlines=()):
         n = n_max or len(s)
         xs = x + 4 + np.arange(len(s)) / max(n - 1, 1) * (w - 8)
         ys = y + h - 4 - (np.clip(s, lo, hi) - lo) / (hi - lo) * (h - 8)
-        ax.plot(xs, ys, color=c, lw=1.6)
+        ax.plot(xs, ys, color=c, lw=1.8)
 
 
-def lines(ax, x, y, text, width=52, size=13, color=theme.FG, step=None) -> float:
+def lines(ax, x, y, text, width=52, size=13, color=theme.FG, step=None, mono=False) -> float:
     """Wrapped paragraph; returns the y below it."""
-    step = step or size * 1.85
+    step = step or max(size, MIN_PT) * 1.85
     for ln in textwrap.wrap(text, width):
-        txt(ax, x, y, ln, size, color)
+        txt(ax, x, y, ln, size, color, mono=mono)
         y += step
     return y
 
@@ -193,10 +200,10 @@ class Panel:
     def inset(self, x, y, w, h):
         theme.apply_mpl()
         a = self.fig.add_axes((x / self.w, 1 - (y + h) / self.h, w / self.w, h / self.h))
-        a.set_facecolor(theme.PANEL)
-        for s in a.spines.values():
-            s.set_color(LINE)
-        a.tick_params(colors=theme.MUTED, labelsize=8)
+        a.set_facecolor(theme.BG)
+        a.tick_params(labelsize=MIN_PT)
+        a.xaxis.set_major_locator(MaxNLocator(4))
+        a.yaxis.set_major_locator(MaxNLocator(3))
         self.insets.append(a)
         return a
 
@@ -210,6 +217,11 @@ class Panel:
         ax.set_ylim(self.h, 0)
         ax.axis("off")
         draw(ax)
+        for a in self.insets:
+            theme.style_axes(a)
+            a.xaxis.label.set_size(MIN_PT)
+            a.yaxis.label.set_size(MIN_PT)
+            a.title.set_size(MIN_PT)
         img = compose.figure_to_array(self.fig)
         return img if img.shape[:2] == (self.h, self.w) else compose.resize(img, (self.h, self.w))
 
@@ -388,31 +400,25 @@ def chapter_frames(
                 k = min(int(np.searchsorted(tags[0], j, side="right")) - 1, len(tags[1]) - 1)
                 tag = tags[1][k]
             if tag:
-                duck = compose.label(duck, tag, pos="bl", size=20, mono=True)
+                duck = compose.label(duck, tag, pos="bl", size=20, caps=True)
             ctx = Ctx(i, n, clip.phys(j), panel, data or {})
             key = ch.key(ctx) if ch.key is not None else i
             if cache_img is None or key != cache_key:
 
                 def draw(ax, ctx=ctx):
-                    txt(ax, 24, 34, ch.kicker or f"{num} / {total}", 11, theme.MUTED, mono=True)
-                    txt(ax, 24, 74, ch.title, 25, theme.ACCENT, weight="semibold")
+                    txt(ax, 24, 34, ch.kicker or f"{num} / {total}", color=theme.MUTED, caps=True)
+                    txt(ax, 24, 74, ch.title, 25, theme.FG, weight="semibold")
                     for jj, ln in enumerate(tl):
                         txt(ax, 24, 118 + jj * 24, ln, 13)
                     ctx.data["top"] = top
                     ch.body(ax, ctx)
                     for jj, r in enumerate(ch.refs):
-                        txt(
-                            ax,
-                            24,
-                            PH - 22 * len(ch.refs) - 8 + jj * 22,
-                            r,
-                            9.5,
-                            theme.ACCENT_2,
-                            mono=True,
-                        )
+                        y = PH - 24 * len(ch.refs) - 6 + jj * 24
+                        txt(ax, 24, y, r, color=theme.MUTED, mono=True)
 
                 cache_img, cache_key = panel.render(draw), key
             out = np.concatenate([duck, cache_img], axis=1)
+            compose.hairline(out, x=DUCK[1])  # scene | HUD
             a = min(
                 1.0, (i + 1) / fade_in if fade_in else 1.0, (n - i) / fade_out if fade_out else 1.0
             )
@@ -457,13 +463,12 @@ def film(
 def text_frame(title: str, rows: list[str], kicker: str = "", size=SIZE) -> np.ndarray:
     f = compose.solid(size)
     if kicker:
-        f = compose.label(
-            f, kicker, pos=(60, 40), size=16, pill=False, mono=True, color=theme.MUTED
-        )
-    f = compose.label(f, title, pos=(60, 74), size=34, pill=False, color=theme.ACCENT)
+        f = compose.label(f, kicker, pos=(60, 40), size=18, caps=True, color=theme.MUTED)
+    f = compose.label(f, title, pos=(60, 74), size=34, color=theme.FG).copy()  # label: read-only
+    compose.hairline(f, y=134)
     y = 150
     for ln in rows:
-        f = compose.label(f, ln, pos=(60, y), size=20, pill=False, mono=True)
+        f = compose.label(f, ln, pos=(60, y), size=20, mono=True)
         y += 38
     return f
 
