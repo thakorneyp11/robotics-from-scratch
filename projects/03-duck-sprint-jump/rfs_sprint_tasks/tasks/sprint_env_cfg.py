@@ -141,5 +141,8 @@ def _rl_cfg(name: str):
     )
 
 
-SprintAnyRlCfg = _rl_cfg("rfs_sprint_any")
-SprintUprightRlCfg = _rl_cfg("rfs_sprint_upright")
+RL_CFGS = {  # task id -> runner cfg; one experiment (logs/rsl_rl/<name>) per task
+    TASK_ANY: _rl_cfg("rfs_sprint_any"),
+    TASK_ANY_1A75: _rl_cfg("rfs_sprint_any_1a75"),
+    TASK_UPRIGHT: _rl_cfg("rfs_sprint_upright"),
+}

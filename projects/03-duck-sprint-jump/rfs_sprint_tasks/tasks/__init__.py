@@ -16,6 +16,6 @@ for _task, (_amps, _upright) in _s.TASKS.items():
         task_id=_task,
         env_cfg=_s.make_sprint_env_cfg(max_current=_amps, upright=_upright),
         play_env_cfg=_s.make_sprint_env_cfg(play=True, max_current=_amps, upright=_upright),
-        rl_cfg=_s.SprintUprightRlCfg if _upright else _s.SprintAnyRlCfg,
+        rl_cfg=_s.RL_CFGS[_task],
         runner_cls=MicroduckOnPolicyRunner,
     )
