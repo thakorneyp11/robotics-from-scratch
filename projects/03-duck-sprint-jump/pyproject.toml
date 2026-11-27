@@ -5,7 +5,8 @@ description = "03 · duck-sprint-jump"
 requires-python = ">=3.12,<3.13"
 # rfs-01-duck-brain: 01's Microduck CPU sim (BAM XL330 servos, current limit), the vendor
 # clones and Pollen's published policies, installed from the workspace, not copied.
-dependencies = ["rfs-common", "rfs-01-duck-brain"]
+# rfs-02-duck-jump: 02's CPU replay and film tools (`replay`, `story`, `media`, ...), the same way.
+dependencies = ["rfs-common", "rfs-01-duck-brain", "rfs-02-duck-jump"]
 
 [tool.uv]
 package = false
@@ -13,3 +14,4 @@ package = false
 [tool.uv.sources]
 rfs-common = { workspace = true }
 rfs-01-duck-brain = { workspace = true }
+rfs-02-duck-jump = { workspace = true }

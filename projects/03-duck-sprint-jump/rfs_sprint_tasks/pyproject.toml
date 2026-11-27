@@ -1,0 +1,24 @@
+# 03's mjlab task package. Like 02's rfs_duck_tasks, NOT a workspace member: it runs only in
+# microduck_rl's venv, installed editable without touching that venv's pins:
+#   uv pip install --python projects/01-duck-brain/vendor/microduck_rl/.venv/bin/python \
+#     --no-deps -e projects/03-duck-sprint-jump/rfs_sprint_tasks
+# It builds on rfs_duck_tasks (02's robot with the 1.0 A servos and JumpHigh's cfg), which must
+# be installed there too.
+[project]
+name = "rfs-sprint-tasks"
+version = "0.1.0"
+description = "03 · duck-sprint-jump: mjlab sprint tasks for Pollen's Microduck"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[project.entry-points."mjlab.tasks"]
+rfs_sprint_tasks = "rfs_sprint_tasks.tasks"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+# This folder IS the package: map the import name onto it (tests/ is not shipped).
+[tool.setuptools]
+package-dir = { "rfs_sprint_tasks" = "." }
+packages = ["rfs_sprint_tasks", "rfs_sprint_tasks.tasks"]
