@@ -11,6 +11,7 @@
 | 00 | [demo-kit](projects/00-demo-kit) | Can 30 demos share one look and render in minutes? | [GIF](projects/00-demo-kit/media/hero.gif) |
 | 01 | [duck-brain](projects/01-duck-brain) | What happens between a walking robot's IMU and its motors, 50 times a second? Traced through two ducks: Open Duck Mini v2 and Pollen's Microduck | [GIF](projects/01-duck-brain/media/hero.gif) · [chart](projects/01-duck-brain/media/chart.png) · stack maps: [Open Duck](projects/01-duck-brain/media/open/stack_map.png), [Microduck](projects/01-duck-brain/media/micro/stack_map.png) |
 | 02 | [duck-jump](projects/02-duck-jump) | How high and how far can a 0.74 kg robot duck jump? Pollen's Microduck learns three jumps: straight up, onto one foot, and across a gap | in progress |
+| 03 | [duck-sprint-jump](projects/03-duck-sprint-jump) | Can the Microduck chain a sprint, a leap across a gap, a landing in any pose and a get-up into one stunt? | in progress |
 
 ## Layout
 

@@ -12,6 +12,7 @@ members = [
     "rfs-00-demo-kit",
     "rfs-01-duck-brain",
     "rfs-02-duck-jump",
+    "rfs-03-duck-sprint-jump",
     "rfs-common",
 ]
 
@@ -689,6 +690,21 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "cma", specifier = ">=4.0" },
+    { name = "rfs-01-duck-brain", editable = "projects/01-duck-brain" },
+    { name = "rfs-common", editable = "." },
+]
+
+[[package]]
+name = "rfs-03-duck-sprint-jump"
+version = "0.1.0"
+source = { virtual = "projects/03-duck-sprint-jump" }
+dependencies = [
+    { name = "rfs-01-duck-brain" },
+    { name = "rfs-common" },
+]
+
+[package.metadata]
+requires-dist = [
     { name = "rfs-01-duck-brain", editable = "projects/01-duck-brain" },
     { name = "rfs-common", editable = "." },
 ]
