@@ -1,76 +1,53 @@
-"""03 · duck-sprint-jump: TODO one-line question.
+"""03 · duck-sprint-jump: how fast can a 0.74 kg robot duck run on 1.0 A servos?
 
 Writes into media/:
-  hero.gif   6-15 s loop that makes sense with the sound off
-  long.mp4   30-60 s: title card, experiment, result chart, end card
-  chart.png  the result chart
+  hero.gif   the best 1.0 A sprint from standing, real time, then its top speed in slow motion
+             (camera tracking the duck, < 5 MB)
+  long.mp4   30-60 s: title, the question, the walk vs the three sprints racing side by side,
+             slow motion, what caps the speed (torque vs the servo limit), chart, numbers
+  chart.png  top speed: the walk we had vs the trained sprints, GPU and both CPU sims
 
-Run:  make demo P=03-duck-sprint-jump
+Every frame is a replay in 01's CPU BAM sim; every number comes from data/results.json
+(sprint_results.py) or from the replay on screen. demo.py renders only: it needs the training
+exports, the GPU evals and sprint_results.py's collection first.
+
+Run:  make demo P=03-duck-sprint-jump     (or: uv run --no-sync python demo.py [--quick])
+      --deliverables also renders training, skills, explainer, how-it-works, stack and sensor
+      maps (several minutes)
+Before it:  uv run --no-sync python sprint_results.py --gpu
 """
 
+import argparse
+import time
+
 import common  # noqa: F401  (headless GL + ffmpeg setup; import before mujoco)
-from common import cards, compose, paths, scene, theme, video
+from common import paths
 
-import matplotlib.pyplot as plt
-import mujoco
-import numpy as np
+import sprint_results as rs
 
-FPS = 30
-NN = paths.project_number(__file__)
-MEDIA = paths.media_dir(__file__)
-TITLE = "duck-sprint-jump"
-QUESTION = "TODO: the one-line question this project answers."
-
-
-def build_model() -> mujoco.MjModel:
-    """TODO: the scene. scene.themed() adds the skybox, floor, lights and offscreen size."""
-    return mujoco.MjModel.from_xml_string(
-        scene.themed('<body pos="0 0 0.3"><freejoint/><geom type="sphere" size="0.1" '
-                     'material="accent"/></body>')
-    )  # fmt: skip
-
-
-def experiment() -> tuple[list[list[np.ndarray]], list[str], np.ndarray, list[np.ndarray]]:
-    """TODO: run the variants. Return (clips, labels, t, metric per variant)."""
-    raise NotImplementedError("write the experiment for 03-duck-sprint-jump")
+REQUIRED = paths.REQUIRED_MEDIA
 
 
 def main() -> None:
-    clips, labels, t, metrics = experiment()
-    colors = [theme.MUTED, theme.FG, theme.ACCENT][-len(clips) :]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--quick", action="store_true", help="short clips, for iterating")
+    ap.add_argument("--deliverables", action="store_true", help="then the other films (slow)")
+    a = ap.parse_args()
+    if not rs.OUT_JSON.exists():
+        raise SystemExit(f"missing {rs.OUT_JSON}: run sprint_results.py (--gpu) first")
+    import sprint_media as sm
 
-    # chart rules (common/theme.py): ACCENT = the result, baselines MUTED / FG / DIM, each
-    # line labelled at its end (no legend), horizontal grid only, mono ticks, a title that
-    # states the finding, one finding per image
-    def draw(ax, i):
-        for y, c, n in zip(metrics, colors, labels, strict=True):
-            ax.plot(t[: i + 1], y[: i + 1], color=c)
-            theme.end_label(ax, t[i], y[i], n, c)
-        ax.set_xlim(t[0], t[-1] + 0.18 * (t[-1] - t[0]))  # room for the end labels
-        theme.style_axes(ax)
+    t0 = time.time()
+    sm.main(quick=a.quick, only="chart,hero,long")
+    missing = [n for n in REQUIRED if not (sm.MEDIA / n).exists()]
+    if missing:
+        raise SystemExit(f"demo.py did not write: {', '.join(missing)}")
+    print(f"demo: {', '.join(REQUIRED)} in {time.time() - t0:.0f} s", flush=True)
+    if a.deliverables:
+        sm.main(quick=a.quick, only="training,skills")
+        import sprint_films
 
-    # tiles split by hairlines; the result's tile carries the accent
-    row = compose.side_by_side(clips, labels=labels, highlight=len(clips) - 1)
-    body = compose.chart_strip(row, draw)
-
-    video.write_gif(MEDIA / "hero.gif", video.loop_crossfade(row, 8), fps=FPS)
-    video.write_mp4(
-        MEDIA / "long.mp4",
-        video.concat(
-            cards.title_card(NN, TITLE, QUESTION, size=body[0].shape[:2], fps=FPS),
-            body,
-            video.hold(body[-1], 1.5, FPS),
-            cards.end_card(NN, size=body[0].shape[:2], fps=FPS),
-        ),
-        fps=FPS,
-    )
-    fig, ax = plt.subplots(figsize=(8, 4.5))
-    for y, c, n in zip(metrics, colors, labels, strict=True):
-        ax.plot(t, y, color=c)
-        theme.end_label(ax, t[-1], y[-1], n, c)
-    ax.set_title(QUESTION, loc="left")  # replace with a title that states the finding
-    theme.style_axes(ax)
-    fig.savefig(MEDIA / "chart.png")
+        sprint_films.main(quick=a.quick)
 
 
 if __name__ == "__main__":

@@ -321,7 +321,20 @@ def hero(quick: bool = False) -> Path:
         yield from f.frames(tt + tw, tt + tw + (0.25 if quick else 0.6), size, CAM, speed=SLOW,
                             text=lambda t: f"slow motion {SLOW:g}x · top speed")  # fmt: skip
 
+    stills(f, o)
     return st.write_gif(MEDIA / "hero.gif", make, width=640, gif_fps=12)
+
+
+def stills(f: TrackFilm, o: dict) -> list[Path]:
+    """media/stills/: the start, the first stride and the top-speed stride, full size."""
+    d = MEDIA / "stills"
+    d.mkdir(exist_ok=True)
+    tt, tw = t_trig(o), top_window(o)
+    out = []
+    for name, t in (("sprint_start", tt), ("sprint_0p5s", tt + 0.5), ("sprint_top", tt + tw + 0.5)):
+        img = next(f.frames(t, t + 1 / FPS, WIDE, CAM, text=speed_text(o, "1.0 A · ")))
+        out.append(video.write_png(d / f"{name}.png", img))
+    return out
 
 
 def text_card(title: str, rows: list[str], seconds: float, kicker: str = "") -> list[np.ndarray]:
