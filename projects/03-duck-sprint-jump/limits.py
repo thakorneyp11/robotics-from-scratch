@@ -86,9 +86,10 @@ def main() -> None:
     out = sr.run(sr.Spec(a.onnx, a.amps, a.seed, a.as_trained))
     print(f"top {out['summary']['top_speed']:.3f} m/s")
     for r in analyse(out, a.amps):
-        print(f"  {r['joint']:16s} at envelope {r['at_envelope']:5.1%}  peak {r['peak_speed']:5.1f} "
-              f"rad/s ({r['peak_speed_frac']:4.0%} of no-load)  past corner {r['past_corner']:5.1%}"
-              f"  peak tau {r['peak_tau']:.3f} N m  mean +power {r['mean_power_w']:.3f} W")  # fmt: skip
+        print(f"  {r['joint']:16s} at envelope {r['at_envelope']:5.1%}"
+              f"  peak {r['peak_speed']:5.1f} rad/s ({r['peak_speed_frac']:4.0%} of no-load)"
+              f"  past corner {r['past_corner']:5.1%}  peak tau {r['peak_tau']:.3f} N m"
+              f"  mean +power {r['mean_power_w']:.3f} W")  # fmt: skip
 
 
 if __name__ == "__main__":
