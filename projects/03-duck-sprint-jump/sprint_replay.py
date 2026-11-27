@@ -11,8 +11,10 @@ scheduler runs an episodic skill (as 02's replay.py does for the jumps):
 Two sim settings, as 02: "reference" (Euler, no delays) and "as_trained" (implicitfast, solver
 30/50, BAM command delay 3-6 physics steps, joint velocity lagged one control step).
 
-A "velstand" spec replays the baseline instead: velstand.onnx walking at the same command from
-the same standing start, measured over the same 5 s window.
+A baseline spec (onnx None) replays the walk the sprints started from instead: 01's VelStand
+retrain (iteration 2999, the checkpoint every sprint run warm-starts from, BASELINE_ONNX) walking
+at the same command from the same standing start, measured over the same 5 s window; the GPU
+eval's baseline is the same checkpoint (sprint_results.VELSTAND_PT).
 
 Measured per control step over the window (sprint_metrics, the GPU eval's own definitions):
 forward progress of the whole-robot COM along the trigger-time heading, lateral offset, heading
@@ -30,6 +32,7 @@ import gc
 import math
 from dataclasses import asdict, dataclass
 from functools import lru_cache
+from pathlib import Path
 
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 
@@ -40,6 +43,11 @@ import sprint_metrics as sm
 from ducks import microduck as md
 
 SKILL = "sprint"
+# the walk every sprint warm-starts from: 01's VelStand retrain, iteration 2999 (its ONNX export)
+BASELINE_ONNX = str(
+    Path(__file__).resolve().parent.parent / "01-duck-brain/data/micro/training/velstand/"
+    "iter_2999.onnx"
+)
 EPISODE_S = 5.0  # the training episode
 CMD_VX = 0.4  # the training command (sprint_env_cfg.CMD_VX)
 PRE_S = 0.5
@@ -47,7 +55,7 @@ PRE_S = 0.5
 
 @dataclass
 class Spec:
-    onnx: str | None  # None: the velstand baseline
+    onnx: str | None  # None: the baseline walk (BASELINE_ONNX)
     max_current: float | None = 1.0
     seed: int = 0
     as_trained: bool = False
@@ -71,6 +79,8 @@ def _config(spec: Spec) -> md.Config:
     behavior_s = dict(md.Config().behavior_s)
     # + one control step: the scheduler's timer counts the trigger step too (02 replay.py)
     behavior_s[SKILL] = EPISODE_S + md.SIM_DT * md.DECIMATION
+    if spec.onnx is None:  # the baseline walks with the sprints' warm start
+        kw["onnx"] = BASELINE_ONNX
     return md.Config(seed=spec.seed, ort_threads=1, max_current=spec.max_current, backlash=True,
                      behavior_s=behavior_s, **kw)  # fmt: skip
 

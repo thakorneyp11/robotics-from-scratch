@@ -667,11 +667,13 @@ def ch_question(sec: float) -> st.Chapter:
             st.txt(ax, 24, y + 22, f"{sm.SIM_NAME[v['mode']]}, {lim}", color=theme.MUTED)
             st.txt(ax, st.PW - 24, y + 11, f"{v['top']:.2f} m/s", mono=True, ha="right")
             y += 52
-        y = st.header(ax, 24, y, st.PW - 48, f"velstand at {sr.CMD_VX:g} m/s, 1.0 A: the baseline")
+        y = st.header(
+            ax, 24, y, st.PW - 48, f"the warm start at {sr.CMD_VX:g} m/s, 1.0 A: the baseline"
+        )
         y = kv(ax, 24, y, [(sm.SIM_NAME[s], f"{fmt(sm.base(1.0, s))} m/s")
                            for s in ("as_trained", "reference")], kw=300)  # fmt: skip
         st.lines(ax, 24, y + 4, "top speed: best 1 s average, median over seeds (sprint.py, "
-                 "sprint_results.py). Left: velstand from standing.", 52, color=theme.MUTED,
+                 "sprint_results.py). Left: the warm start from standing.", 52, color=theme.MUTED,
                  step=24)  # fmt: skip
 
     return st.Chapter(
@@ -934,7 +936,6 @@ def ch_sims(sec: float) -> st.Chapter:
     cells = [(sm.SIM_NAME[s], *sm.replay(run, it, sim=s)) for s in ("reference", "as_trained")]
     cr = sr._config(sr.Spec(None, as_trained=False))
     ca = sr._config(sr.Spec(None, as_trained=True))
-    r = sm.res()["runs"][run]
 
     def body(ax, c):
         y = st.header(
@@ -958,8 +959,8 @@ def ch_sims(sec: float) -> st.Chapter:
             ("command delay, steps", f"{cr.get('cmd_delay')} vs {ca.get('cmd_delay')}"),
             ("joint speed lag", f"{cr.get('joint_vel_lag')} vs {ca.get('joint_vel_lag')} step"),
         ], kw=210)  # fmt: skip
-        st.lines(ax, 24, y + 4, f"Best checkpoint rule: the fastest in the slower of the two CPU "
-                 f"sims ({r['best_cpu_top_min']:.2f} m/s here). top m/s, t90 s.", 52,
+        st.lines(ax, 24, y + 4, "Best checkpoint rule: the fastest in the training-like CPU "
+                 "sim, which tracks the GPU; the reference sim falls. top m/s, t90 s.", 52,
                  color=theme.MUTED, step=24)  # fmt: skip
 
     v = {s: sm.value(run, it, s) for s in ("reference", "as_trained", "gpu")}
@@ -1026,8 +1027,8 @@ def ch_recap(sec: float) -> st.Chapter:
 
     return st.Chapter(
         "Recap and next step",
-        "Pay only for new forward ground, keep the real current limit, pick checkpoints that "
-        "run in both CPU sims. Left: media/chart.png.",
+        "Pay only for new forward ground, keep the real current limit, pick the fastest "
+        "checkpoint in the training-like CPU sim. Left: media/chart.png.",
         [fn_ref(HERE / "sprint_media.py", "chart"), fn_ref(HERE / "momentum.py", "main")],
         lambda: chart_still(MEDIA / "chart.png", sec),
         body, seconds=sec, key=lambda c: 0,
@@ -1227,7 +1228,7 @@ def stack_map(path: Path = MEDIA / "stack_map.png") -> Path:
                                                                   "rollout")),
         ("sprint_replay.py", f"CPU BAM replay as a triggered skill, 2 sims x {len(rs.SEEDS)} "
          "seeds", fn_ref(rp, "run")),
-        ("sprint_results.py", f"best = fastest in the slower CPU sim: {best}",
+        ("sprint_results.py", f"best = fastest in the training-like CPU sim: {best}",
          fn_ref(res_, "build")),
     ]  # fmt: skip
 

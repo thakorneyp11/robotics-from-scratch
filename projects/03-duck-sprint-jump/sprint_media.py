@@ -93,7 +93,7 @@ def base(amps: float, source: str, key: str = "top_speed") -> float:
 
 
 def label(run: str) -> str:
-    return res()["runs"][run]["label"] if run in res()["runs"] else "velstand · walk"
+    return res()["runs"][run]["label"] if run in res()["runs"] else "warm-start walk"
 
 
 # --- films -----------------------------------------------------------------------------------
@@ -134,7 +134,7 @@ _FILMS: dict = {}
 def replay(run: str | None, it: int | None = None, seed: int = 0, sim: str = FILM_SIM,
            amps: float | None = None, post_s: float = 0.5,
            full: bool = False) -> tuple[TrackFilm, dict]:  # fmt: skip
-    """(film, replay out). run None = the velstand baseline at `amps`. full: also the per-step
+    """(film, replay out). run None = the warm-start walk at `amps`. full: also the per-step
     obs / action / target (sprint_replay.Spec.full)."""
     key = (run, it, seed, sim, amps, post_s, full)
     if key not in _FILMS:
@@ -193,7 +193,7 @@ def race(cells: list[tuple[str, TrackFilm, dict]], size, seconds: float, lit: in
 def chart(path: Path = MEDIA / "chart.png") -> Path:
     """Top speed: the existing walk vs the three sprints, each in the three sims."""
     theme.apply_mpl()
-    groups = [("velstand walk\n(cmd 0.4 m/s)", None, 1.0)] + [
+    groups = [("VelStand walk\n(warm start, 0.4 m/s)", None, 1.0)] + [
         (label(k).replace(" · ", "\n"), k, rs.RUNS[k]["amps"]) for k in runs()
     ]
     srcs = ("gpu", "as_trained", "reference")
@@ -226,7 +226,8 @@ def chart(path: Path = MEDIA / "chart.png") -> Path:
                  fontsize=14)  # fmt: skip
     fig.suptitle("Each bar: the run's fastest checkpoint in that sim (iteration below the value),"
                  " median of 64 GPU episodes or 3 CPU replays, 5 s from standing. Walk: "
-                 "velstand.onnx at its top trained command.", x=0.01, ha="left", fontsize=11,
+                 "the sprints' warm start (01's VelStand, it 2999) at its top trained "
+                 "command.", x=0.01, ha="left", fontsize=11,
                  color=theme.MUTED, wrap=True)  # fmt: skip
     fig.savefig(path, dpi=150)
     plt.close(fig)
@@ -254,7 +255,7 @@ def training_chart(path: Path = MEDIA / "training_chart.png") -> Path:
                              "reference": "CPU reference"}[s], c)  # fmt: skip
         amps = rs.RUNS[k]["amps"]
         ax.axhline(base(amps, "as_trained"), color=theme.DIM, lw=1, ls=":")
-        ax.text(0.55 * max(rs.iters(k)), base(amps, "as_trained") + 0.01, "velstand walk",
+        ax.text(0.55 * max(rs.iters(k)), base(amps, "as_trained") + 0.01, "warm-start walk",
                 color=theme.MUTED,
                 fontsize=10, family=theme.MONO_FAMILY)  # fmt: skip
         b = best(k)
@@ -371,14 +372,14 @@ def numbers() -> list[str]:
         )
         out.append(f"   90 % of it after {value(k, b, 'as_trained', 't_top90'):.1f} s and "
                    f"{value(k, b, 'as_trained', 'd_top90'):.2f} m (CPU train-like)")  # fmt: skip
-    out.append("velstand walk · 1.0 A  (its top trained command, 0.4 m/s)")
+    out.append("warm-start walk · 1.0 A  (01's VelStand, its top command 0.4 m/s)")
     out.append(f"   top {base(1.0, 'as_trained'):.2f} m/s CPU train-like · "
                f"{base(1.0, 'reference'):.2f} CPU reference")  # fmt: skip
     return out
 
 
 def cells() -> list[tuple[str, TrackFilm, dict]]:
-    out = [("velstand walk · 1.0 A", *replay(None, amps=1.0))]
+    out = [("warm-start walk · 1.0 A", *replay(None, amps=1.0))]
     for k in runs():
         out.append((label(k), *replay(k, best(k))))
     return out
@@ -500,13 +501,14 @@ def skill_chapter(run: str | None, quick: bool) -> st.Chapter:
                 "what the 1.0 A limit costs."}.get(run, "")  # fmt: skip
         verdict = f"{value(run, b, 'as_trained') / base(amps, 'as_trained'):.1f}x the walk"
     else:
-        pol = ["microduck-policies/velstand.onnx", "command: twist vx 0.4 (its top)"]
+        pol = ["01-duck-brain/.../velstand/iter_2999.onnx", "command: twist vx 0.4 (its top)"]
         meas = [
             f"top speed (median): {base(1.0, 'as_trained'):.2f} m/s CPU train-like, "
             f"{base(1.0, 'reference'):.2f} CPU reference, {base(1.0, 'gpu'):.2f} GPU"
         ]
-        title, text, verdict = ("the walk we had", "Pollen's walk-and-stand policy at its top "
-                                "trained command, from the same standing start.", "")  # fmt: skip
+        title, text, verdict = ("the walk we had", "01's VelStand retrain, the walk every sprint "
+                                "starts training from, at its top trained command, from the "
+                                "same standing start.", "")  # fmt: skip
     return st.Chapter(title, text, [st.fn_ref(HERE / "sprint_replay.py", "run"),
                                     f"CPU BAM sim, '{FILM_SIM}', {amps:g} A, backlash"], clip,
                       sk.body(pol, live(o), meas, verdict),

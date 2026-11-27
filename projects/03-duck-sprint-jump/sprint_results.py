@@ -9,13 +9,15 @@ Sources, per checkpoint of each run:
   gpu         eval_sprint.py: 64 envs, one 5 s episode each, the task's play env (mjlab)
   reference   sprint_replay.py, 01's CPU BAM sim, Euler, no delays (3 seeds)
   as_trained  the same with implicitfast, solver 30/50, command delay, joint-velocity lag
-Baseline: velstand.onnx walking at the sprint's command (0.4 m/s, its top trained speed), from
-the same standing start, at each run's current limit, measured the same way (GPU: Pollen's
-velstand checkpoint behind our VelStand warm start, iteration 2999, in the sprint env).
+Baseline: the walk every sprint warm-starts from, 01's VelStand retrain at iteration 2999,
+walking at the sprint's command (0.4 m/s, its top trained speed) from the same standing start,
+at each run's current limit, measured the same way: its checkpoint on the GPU (VELSTAND_PT), its
+ONNX export on the CPU (sprint_replay.BASELINE_ONNX).
 
-Best checkpoint per run: the highest of the lower of the two CPU sims' median top speeds (3
-replays each), so it runs fast in both; the fastest checkpoint per sim is reported too.
-02 showed that a GPU pick alone can ship a checkpoint that does not transfer.
+Best checkpoint per run: the fastest in the training-like CPU sim (BEST_SIM, median of 3
+replays), which tracks the GPU eval; the reference sim (no command delay) runs every sprint as a
+burst and then a fall, so its numbers are reported but do not pick. The fastest checkpoint per
+sim and the training-like range from iteration PLATEAU_FROM on are reported too.
 Writes data/results.parquet (one row per run x checkpoint x source, medians) and
 data/results.json (best checkpoints, baselines, limits, existing-policy numbers).
 """
@@ -47,6 +49,8 @@ VELSTAND_PT = MICRO_RL / "logs/rsl_rl/velstand/2026-11-20_14-09-35_velstand_rb_w
 SEEDS = (0, 1, 2)
 SIMS = ("reference", "as_trained")
 SOURCES = ("gpu", *SIMS)
+BEST_SIM = "as_trained"
+PLATEAU_FROM = 500  # iteration from which a run's speed is quoted as a range
 RUNS = {  # key -> run facts; `dir` is data/training/<dir>
     "sprint_any_1a0": dict(task_id="Rfs-Sprint-Any-MicroDuck", amps=1.0, upright=False,
                            experiment="rfs_sprint_any", run_name="sprint_any_1a0_s42",
@@ -175,16 +179,18 @@ def build(workers: int = 6) -> tuple[pd.DataFrame, dict]:
                     sel = c[(c["iter"] == it) & (c.source == src)]
                 if len(sel):
                     rows.append(dict(run=key, iter=it, source=src, **summarise(sel)))
-        # best = the highest of the LOWER of the two sims' median top speeds: a checkpoint that
-        # runs fast in only one CPU sim is a sim fit, not a gait
+        # best = the fastest checkpoint in the training-like CPU sim (BEST_SIM), the one that
+        # tracks the GPU; the reference sim runs every sprint as a burst followed by a fall
         per_sim = c[c["iter"] >= 0].groupby(["iter", "source"]).top_speed.median().unstack()
-        robust = per_sim.min(axis=1)
-        best = int(robust.idxmax())
+        best = int(per_sim[BEST_SIM].idxmax())
         fastest = {sim: int(per_sim[sim].idxmax()) for sim in SIMS}
+        late = per_sim[BEST_SIM][per_sim.index >= PLATEAU_FROM]
         summary["runs"][key] = dict(
-            r, best_iter=best, last_iter=iters(key)[-1], best_cpu_top_min=float(robust.max()),
+            r, best_iter=best, last_iter=iters(key)[-1],
             fastest_iter=fastest,
             fastest_top={sim: float(per_sim[sim].max()) for sim in SIMS},
+            plateau=[float(late.min()), float(late.max())] if len(late) else None,
+            robust_iter=int(per_sim.min(axis=1).idxmax()),
         )  # fmt: skip
         if len(g) and (g.label == "velstand").any():
             summary["baseline"].setdefault(f"{r['amps']:g}A", {})["gpu"] = summarise(
@@ -243,14 +249,16 @@ def existing_summary() -> dict:
 # --- report ----------------------------------------------------------------------------------
 def report(df: pd.DataFrame, s: dict) -> None:
     pd.set_option("display.width", 220, "display.max_rows", 300)
+    # no "survived" column: a CPU replay never terminates, so only upright_frac / tilt_max show
+    # a fall there (the GPU's own termination is in eval_sprint's summary.jsonl)
     cols = ["top_speed", "top_speed_q25", "top_speed_q75", "t_top90", "d_top90", "mean_speed",
-            "upright_frac", "airborne_frac", "tilt_med", "trunk_z_med", "survived",
-            "n"]  # fmt: skip
+            "upright_frac", "airborne_frac", "tilt_med", "trunk_z_med", "lateral_end",
+            "yaw_end", "n"]  # fmt: skip
     for key, r in s["runs"].items():
-        print(
-            f"\n== {key} ({r['label']}): best iter {r['best_iter']} "
-            f"(lower-sim CPU median top {r['best_cpu_top_min']:.3f} m/s)"
-        )
+        pl = r.get("plateau")
+        print(f"\n== {key} ({r['label']}): best iter {r['best_iter']} (fastest in {BEST_SIM})"
+              + (f"; {BEST_SIM} from iteration {PLATEAU_FROM}: {pl[0]:.3f}-{pl[1]:.3f} m/s"
+                 if pl else ""))  # fmt: skip
         for sim in SIMS:
             print(f"   fastest in {sim}: iter {r['fastest_iter'][sim]}, "
                   f"{r['fastest_top'][sim]:.3f} m/s")  # fmt: skip
@@ -258,7 +266,7 @@ def report(df: pd.DataFrame, s: dict) -> None:
         print(t.round(3).to_string())
         b = df[(df.run == key) & (df["iter"] == r["best_iter"])].set_index("source")[cols]
         print(b.round(3).to_string())
-    print("\n== baseline: velstand at 0.4 m/s")
+    print("\n== baseline: the warm start (01 VelStand retrain, it 2999) walking at 0.4 m/s")
     for amps, b in s["baseline"].items():
         for src, v in b.items():
             print(f"  {amps} {src:10s} top {v['top_speed']:.3f} (IQR {v['top_speed_q25']:.3f}-"
