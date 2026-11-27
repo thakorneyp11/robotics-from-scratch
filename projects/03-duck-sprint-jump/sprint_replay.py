@@ -55,6 +55,7 @@ class Spec:
     record: bool = False  # qpos per physics step (films)
     themed: bool = False
     label: str = ""
+    full: bool = False  # also keep each control step's obs (61), action (14), target (14)
 
 
 @lru_cache(maxsize=4)
@@ -103,6 +104,8 @@ def run(spec: Spec) -> dict:
 
     keys = ("progress", "lateral", "yaw", "tilt", "trunk_z", "airborne", "feet", "qd", "tau",
             "current", "policy", "alive")  # fmt: skip
+    if spec.full:  # what the policy saw and did this step (before its physics steps)
+        keys += ("obs", "action", "target")
     rec = {k: [] for k in keys}
     origin = fwd = None
     yaw0 = 0.0
@@ -142,6 +145,9 @@ def run(spec: Spec) -> dict:
         rec["current"].append(np.asarray(r["current_peak"], float))
         rec["policy"].append(r["policy"])
         rec["alive"].append(True)
+        if spec.full:
+            for key in ("obs", "action", "target"):
+                rec[key].append(np.asarray(r[key], float))
     steps = {k: np.asarray(v) for k, v in rec.items()}
     win = {k: v[:n_ep] for k, v in steps.items()}
     summary = sm.summarise(win, dt)

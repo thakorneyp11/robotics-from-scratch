@@ -111,6 +111,8 @@ class TrackFilm(m02.Film):
                 c.lookat[:2] = smooth[i]
                 r.update(d)
                 img = r._r.render().copy()
+                if overlay is not None:  # 2D-drawn primitives (02's media.draw2d)
+                    img = m02.draw2d(img, r.scene, overlay(i), size)
                 if text is not None:
                     img = compose.label(img, text(t), pos=text_pos, margin=14,
                                         size=max(theme.min_text(size[0]) + 4, 18),
@@ -122,14 +124,16 @@ _FILMS: dict = {}
 
 
 def replay(run: str | None, it: int | None = None, seed: int = 0, sim: str = FILM_SIM,
-           amps: float | None = None, post_s: float = 0.5) -> tuple[TrackFilm, dict]:  # fmt: skip
-    """(film, replay out). run None = the velstand baseline at `amps`."""
-    key = (run, it, seed, sim, amps, post_s)
+           amps: float | None = None, post_s: float = 0.5,
+           full: bool = False) -> tuple[TrackFilm, dict]:  # fmt: skip
+    """(film, replay out). run None = the velstand baseline at `amps`. full: also the per-step
+    obs / action / target (sprint_replay.Spec.full)."""
+    key = (run, it, seed, sim, amps, post_s, full)
     if key not in _FILMS:
         path = rs.onnx(run, it) if run else None
         a = rs.RUNS[run]["amps"] if run else amps
         out = sr.run(sr.Spec(path, a, seed, sim == "as_trained", post_s=post_s, record=True,
-                             themed=True))  # fmt: skip
+                             themed=True, full=full))  # fmt: skip
         _FILMS[key] = (TrackFilm(out.pop("model"), out.pop("qpos")), out)
     return _FILMS[key]
 
