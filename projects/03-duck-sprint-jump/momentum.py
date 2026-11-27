@@ -8,18 +8,24 @@ trigger. Tricks:
            the run-up command again.
   leap     02's 1.0 A gap policy (jump_gap_v2_1a0 iteration 1499) on flat ground, commanded
            as for a 10 cm gap 2.5 cm ahead, 3.0 s window, then the run-up command again.
-Run-ups: standing (no run-up), and the fastest command per walk policy that did not fall in
-sprint.py's sweep at 1.0 A. All runs use the roulade's training robot (groundcontact
-collisions: trunk, head, legs and soles collide), 1.0 A, both sim settings.
+Run-ups: standing (no run-up), velstand at 0.4 m/s (its trained maximum), and the fastest
+command per walk policy that did not fall in sprint.py's sweep at 1.0 A in that sim setting
+(walk (01) at 0.8 fell 3/3 in the reference setting, so it runs only as_trained). All runs use
+the roulade's training robot (groundcontact collisions: trunk, head, legs and soles collide)
+with the +/-1 deg backlash joints (as 02 replays the leap), 1.0 A, both sim settings.
 
 Measured on the whole-robot COM at 200 Hz, forward = world +x:
   v_in       mean forward COM speed over the 1 s before the trigger
-  v_peak     peak forward COM speed in the trick window (50 ms moving average)
+  v_peak     peak forward COM speed in the trick window (50 ms moving average), and the COM
+             height and forward pitch at that moment
   v_win      mean forward speed over the trick window (displacement / window)
+  reach      COM forward displacement over the trick window
+  v_out      roulade: mean forward COM speed over the 0.2 s after the roll's pitch first
+             reaches 340 deg (what a next skill would inherit); leap: over its window's last
+             0.2 s
   gain_win   forward distance gained by the end of the window vs the control run
-  gain_4s    ... 4 s after the trigger
   rolled     the trunk turned >= 300 deg about its pitch axis (a full roll)
-  upright_4s tilt < 25 deg and trunk > 9 cm, 4 s after the trigger
+  upright    tilt < 25 deg and trunk > 9 cm, 3 s after the trick window ends
 
     uv run --no-sync python momentum.py
 """
@@ -48,7 +54,8 @@ ROULADE_ONNX = MICRO_POLICIES / "roulade.onnx"
 TRICK_S = {"roulade": 2.0, "leap": 3.0}
 T_STAND = 1.0
 T_TRIG = T_STAND + 3.0  # after the run-up's t90 (1.0-1.6 s at these commands)
-T_AFTER = 5.0
+T_AFTER = 7.0  # the longest window (3 s) + 3 s to get up + margin
+UPRIGHT_AFTER = 3.0
 AMPS = 1.0
 SEEDS = (0, 1, 2, 3, 4)
 # (label, policy, vx): standing, the in-range command, and the fastest no-fall commands at 1 A
@@ -58,6 +65,7 @@ RUNUPS = (
     ("alpha_walking 0.6", "alpha_walking (Pollen)", 0.6),
     ("walk (01) 0.8", "walk (01 retrain)", 0.8),
 )
+SKIP = {("walk (01) 0.8", "reference")}  # fell 3/3 in sprint.py at 1.0 A
 # 02's gap command for a 10 cm gap with the toe 2.5 cm from the edge (gap_perception)
 LEAP_W, LEAP_D = 0.10, 0.025
 
@@ -86,7 +94,8 @@ def one(job: tuple, series: bool = False) -> dict:
 
     behavior_s = {**md.Config().behavior_s, "roulade": TRICK_S["roulade"], "leap": TRICK_S["leap"]}
     cfg = md.Config(mode=mode, onnx=onnx, seed=seed, max_current=AMPS, ort_threads=1,
-                    collisions="groundcontact", command=joystick, behavior_s=behavior_s,
+                    collisions="groundcontact", backlash=True, command=joystick,
+                    behavior_s=behavior_s,
                     skill_onnx={"roulade": str(ROULADE_ONNX)})  # fmt: skip
     sim = md.MicroduckSim(cfg)
     lcmd = None
@@ -128,9 +137,17 @@ def one(job: tuple, series: bool = False) -> dict:
     m = round(0.05 / h)
     vx_s = np.convolve(vx_c, np.ones(m) / m, mode="same")
     # forward pitch turned in the window: body-y angular velocity (+ = nose down), integrated
-    rot = float(np.degrees(np.cumsum(np.asarray(wy[i_trig:i_win]) * h).max()))
-    kc = lambda t: round(t / dt)  # noqa: E731
-    k4 = min(kc(T_TRIG + 4.0), n - 1)
+    pitch = np.degrees(np.cumsum(np.asarray(wy[i_trig:]) * h))
+    rot = float(pitch[: i_win - i_trig].max())
+    i_pk = i_trig + int(np.argmax(vx_s[i_trig:i_win]))
+    n02 = round(0.2 / h)
+    if trick == "roulade":
+        done = np.flatnonzero(pitch[: i_win - i_trig] >= 340.0)
+        i_out = i_trig + int(done[0]) if done.size else -1
+    else:
+        i_out = i_win - n02
+    v_out = float((x[i_out + n02] - x[i_out]) / 0.2) if i_out >= 0 else np.nan
+    k_up = min(round((T_TRIG + TRICK_S.get(trick, 2.0) + UPRIGHT_AFTER) / dt), n - 1)
     # both trick windows for every run, so a control run can be read at either
     win = {}
     for name, w in TRICK_S.items():
@@ -141,8 +158,11 @@ def one(job: tuple, series: bool = False) -> dict:
         v_in=float((x[i_trig] - x[i_trig - round(1.0 / h)]) / 1.0),
         x_trig=float(x[i_trig]), x_4s=float(x[min(i_4, len(x) - 1)]), **win,
         com_z_min=float(com[i_trig:i_win, 2].min()), pitch_rot_deg=rot,
-        rolled=rot >= 300.0,
-        upright_4s=bool(tilt[k4] < 25 and trunk_z[k4] > 0.09),
+        rolled=rot >= 300.0, reach=float(x[i_win] - x[i_trig]), v_out=v_out,
+        t_out=float((i_out - i_trig) * h) if i_out >= 0 else np.nan,
+        peak_t=float((i_pk - i_trig) * h), peak_com_z=float(com[i_pk, 2]),
+        peak_pitch=float(pitch[i_pk - i_trig]),
+        upright=bool(tilt[k_up] < 25 and trunk_z[k_up] > 0.09),
         max_tilt=float(np.max(tilt[k_trig:])),
     )  # fmt: skip
     if series:  # from the trigger on, every physics step
@@ -173,20 +193,23 @@ def summarise(df: pd.DataFrame) -> pd.DataFrame:
         rows.append({**r.to_dict(), "v_peak": r[f"vpk_{t}"], "ctrl_v_peak": c[f"vpk_{t}"],
                      "v_win": (r[f"x_{t}"] - r.x_trig) / w,
                      "ctrl_v_win": (c[f"x_{t}"] - c.x_trig) / w,
-                     "gain_win": r[f"x_{t}"] - c[f"x_{t}"],
-                     "gain_4s": r.x_4s - c.x_4s})  # fmt: skip
+                     "gain_win": r[f"x_{t}"] - c[f"x_{t}"]})  # fmt: skip
     return pd.DataFrame(rows)
 
 
 def report(df: pd.DataFrame) -> None:
-    pd.set_option("display.width", 220)
+    pd.set_option("display.width", 250, "display.max_columns", 30)
     s = summarise(df)
+    cm = lambda g: 100 * g.median()  # noqa: E731
     tab = s.groupby(["trick", "mode", "runup"], sort=False).agg(
         n=("seed", "size"), v_in=("v_in", "median"), v_peak=("v_peak", "median"),
+        v_peak_lo=("v_peak", "min"), v_peak_hi=("v_peak", "max"),
+        peak_t=("peak_t", "median"), peak_z_cm=("peak_com_z", cm),
+        peak_pitch=("peak_pitch", "median"),
         ctrl_v_peak=("ctrl_v_peak", "median"), v_win=("v_win", "median"),
-        ctrl_v_win=("ctrl_v_win", "median"), gain_win_cm=("gain_win", lambda g: 100 * g.median()),
-        gain_4s_cm=("gain_4s", lambda g: 100 * g.median()), rolled=("rolled", "sum"),
-        upright_4s=("upright_4s", "sum"), rot=("pitch_rot_deg", "median"))  # fmt: skip
+        ctrl_v_win=("ctrl_v_win", "median"), reach_cm=("reach", cm), gain_win_cm=("gain_win", cm),
+        v_out=("v_out", "median"), v_out_hi=("v_out", "max"), t_out=("t_out", "median"),
+        rolled=("rolled", "sum"), upright=("upright", "sum"))  # fmt: skip
     print(tab.round(3).to_string())
 
 
@@ -203,7 +226,7 @@ def main() -> None:
     if not a.report:
         jobs = [(lab, p, vx, tr, m, s) for lab, p, vx in RUNUPS
                 for tr in ("none", "roulade", "leap") for m in sprint.MODES
-                for s in SEEDS]  # fmt: skip
+                for s in SEEDS if (lab, m) not in SKIP]  # fmt: skip
         with ProcessPoolExecutor(a.workers) as ex:
             rows = list(ex.map(one, jobs, chunksize=2))
         pd.DataFrame(rows).to_parquet(OUT)
