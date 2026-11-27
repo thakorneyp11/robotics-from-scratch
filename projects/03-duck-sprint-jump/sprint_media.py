@@ -76,6 +76,14 @@ def value(run: str, it: int, source: str, key: str = "top_speed") -> float:
     return float(r[key].iloc[0]) if len(r) else math.nan
 
 
+def peak(run: str, source: str) -> tuple[float, int]:
+    """(top speed, iteration) of the run's fastest checkpoint in one source (median)."""
+    t = table()
+    r = t[(t.run == run) & (t.source == source)]
+    i = r.top_speed.idxmax()
+    return float(r.top_speed[i]), int(r["iter"][i])
+
+
 def best(run: str) -> int:
     return int(res()["runs"][run]["best_iter"])
 
@@ -201,19 +209,27 @@ def chart(path: Path = MEDIA / "chart.png") -> Path:
                 tops.append(v)
                 ax.text(x, v + 0.01, f"{v:.2f}", ha="center", va="bottom", fontsize=11,
                         color=theme.FG, family=theme.MONO_FAMILY)  # fmt: skip
+            pk, it = peak(k, s) if k is not None else (math.nan, -1)
+            if k is not None and it != best(k):  # the fastest checkpoint in that sim: a tick
+                tops.append(pk)
+                ax.plot([x - w * 0.42, x + w * 0.42], [pk, pk], color=c, lw=2)
+                ax.text(x, pk + 0.01, f"peak {pk:.2f}\nit {it}", ha="center", va="bottom",
+                        fontsize=11, color=theme.MUTED, family=theme.MONO_FAMILY)  # fmt: skip
     ax.set_xticks(range(len(groups)), [g[0] for g in groups])
     ax.set_ylabel("top speed, best 1 s (m/s)")
-    ax.set_ylim(0, 1.15 * max(tops + [0.1]))
+    ax.set_ylim(0, 1.25 * max(tops + [0.1]))
     ax.set_axisbelow(True)
     ax.legend(loc="upper left", prop={"family": theme.MONO_FAMILY, "size": 11})
     theme.style_axes(ax)
-    v_main, v_base = value(main_run(), best(main_run()), "as_trained"), base(1.0, "as_trained")
-    ax.set_title(f"Trained to sprint at 1.0 A, the Microduck reaches {v_main:.2f} m/s, "
-                 f"{v_main / v_base:.1f}x its walk ({v_base:.2f} m/s)", loc="left",
+    pk_main, _ = peak(main_run(), "as_trained")
+    v_base = base(1.0, "as_trained")
+    ax.set_title(f"Trained to sprint at 1.0 A, the Microduck reaches up to {pk_main:.2f} m/s, "
+                 f"{pk_main / v_base:.1f}x its walk ({v_base:.2f} m/s)", loc="left",
                  fontsize=14)  # fmt: skip
-    fig.suptitle("Best checkpoint per run (fast in both CPU sims), median of 64 GPU episodes or "
-                 "3 CPU replays, 5 s from standing. Walk: velstand.onnx at its top trained "
-                 "command.", x=0.01, ha="left", fontsize=11, color=theme.MUTED)  # fmt: skip
+    fig.suptitle("Bars: each run's best checkpoint (fast in both CPU sims). Ticks: the fastest "
+                 "checkpoint in that sim. Medians of 64 GPU episodes or 3 CPU replays, 5 s from "
+                 "standing. Walk: velstand.onnx at its top trained command.", x=0.01, ha="left",
+                 fontsize=11, color=theme.MUTED, wrap=True)  # fmt: skip
     fig.savefig(path, dpi=150)
     plt.close(fig)
     return path
@@ -240,7 +256,8 @@ def training_chart(path: Path = MEDIA / "training_chart.png") -> Path:
                              "reference": "CPU reference"}[s], c)  # fmt: skip
         amps = rs.RUNS[k]["amps"]
         ax.axhline(base(amps, "as_trained"), color=theme.DIM, lw=1, ls=":")
-        ax.text(0, base(amps, "as_trained") + 0.01, "velstand walk", color=theme.MUTED,
+        ax.text(0.55 * max(rs.iters(k)), base(amps, "as_trained") + 0.01, "velstand walk",
+                color=theme.MUTED,
                 fontsize=10, family=theme.MONO_FAMILY)  # fmt: skip
         b = best(k)
         ax.axvline(b, color=theme.LINE, lw=1)
