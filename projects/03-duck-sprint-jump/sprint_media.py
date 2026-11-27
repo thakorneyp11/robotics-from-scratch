@@ -159,13 +159,15 @@ def speed_now(out: dict, t: float) -> tuple[float, float]:
     return float(v), float(p[k])
 
 
-def speed_text(out: dict, prefix: str = "") -> Callable[[float], str]:
+def speed_text(out: dict, prefix: str = "", short: bool = False) -> Callable[[float], str]:
     tt = t_trig(out)
 
     def f(t):
         if t < tt:
             return f"{prefix}standing"
         v, p = speed_now(out, t - tt)
+        if short:
+            return f"{v:4.2f} m/s · {t - tt:3.1f} s"
         return f"{prefix}{v:4.2f} m/s · {p:4.2f} m · {t - tt:3.1f} s"
 
     return f
@@ -181,7 +183,8 @@ def race(cells: list[tuple[str, TrackFilm, dict]], size, seconds: float, lit: in
     """Tiles side by side, each tracking its own duck, all from their trigger, real time."""
     cols, ch, cw = m02.tile_grid(len(cells), size)
     gens = [f.frames(t_trig(o) - 0.3, t_trig(o) + seconds, (ch, cw), CAM, attrib=False,
-                     text=speed_text(o), text_pos="tr") for _, f, o in cells]  # fmt: skip
+                     text=speed_text(o, short=len(cells) > 4), text_pos="tr")
+            for _, f, o in cells]  # fmt: skip
     for frames in zip(*gens, strict=True):
         yield m02.tile_frame(size, list(frames), [t for t, _, _ in cells], lit, cols, foot)
 
@@ -200,21 +203,16 @@ def chart(path: Path = MEDIA / "chart.png") -> Path:
     tops = []
     for gi, (_, k, amps) in enumerate(groups):
         for si, s in enumerate(srcs):
-            v = base(amps, s) if k is None else value(k, best(k), s)
+            v, it = (base(amps, s), None) if k is None else peak(k, s)
             c = theme.ACCENT if (k == main_run() and s == "as_trained") else shade[s]
             x = gi + (si - 1) * w
             ax.bar(x, v if np.isfinite(v) else 0, w * 0.9, color=c,
                    label=SIM_NAME[s] if gi == 0 else None)  # fmt: skip
             if np.isfinite(v):
                 tops.append(v)
-                ax.text(x, v + 0.01, f"{v:.2f}", ha="center", va="bottom", fontsize=11,
-                        color=theme.FG, family=theme.MONO_FAMILY)  # fmt: skip
-            pk, it = peak(k, s) if k is not None else (math.nan, -1)
-            if k is not None and it != best(k):  # the fastest checkpoint in that sim: a tick
-                tops.append(pk)
-                ax.plot([x - w * 0.42, x + w * 0.42], [pk, pk], color=c, lw=2)
-                ax.text(x, pk + 0.01, f"peak {pk:.2f}\nit {it}", ha="center", va="bottom",
-                        fontsize=11, color=theme.MUTED, family=theme.MONO_FAMILY)  # fmt: skip
+                ax.text(x, v + 0.01, f"{v:.2f}" + (f"\nit {it}" if it is not None else ""),
+                        ha="center", va="bottom", fontsize=11, color=theme.FG,
+                        family=theme.MONO_FAMILY, linespacing=1.3)  # fmt: skip
     ax.set_xticks(range(len(groups)), [g[0] for g in groups])
     ax.set_ylabel("top speed, best 1 s (m/s)")
     ax.set_ylim(0, 1.25 * max(tops + [0.1]))
@@ -226,10 +224,10 @@ def chart(path: Path = MEDIA / "chart.png") -> Path:
     ax.set_title(f"Trained to sprint at 1.0 A, the Microduck reaches up to {pk_main:.2f} m/s, "
                  f"{pk_main / v_base:.1f}x its walk ({v_base:.2f} m/s)", loc="left",
                  fontsize=14)  # fmt: skip
-    fig.suptitle("Bars: each run's best checkpoint (fast in both CPU sims). Ticks: the fastest "
-                 "checkpoint in that sim. Medians of 64 GPU episodes or 3 CPU replays, 5 s from "
-                 "standing. Walk: velstand.onnx at its top trained command.", x=0.01, ha="left",
-                 fontsize=11, color=theme.MUTED, wrap=True)  # fmt: skip
+    fig.suptitle("Each bar: the run's fastest checkpoint in that sim (iteration below the value),"
+                 " median of 64 GPU episodes or 3 CPU replays, 5 s from standing. Walk: "
+                 "velstand.onnx at its top trained command.", x=0.01, ha="left", fontsize=11,
+                 color=theme.MUTED, wrap=True)  # fmt: skip
     fig.savefig(path, dpi=150)
     plt.close(fig)
     return path
@@ -427,7 +425,7 @@ def training_video(quick: bool = False) -> Path:
                                     seconds=2.0)  # fmt: skip
         for k in runs():
             its = progress_iters(k, 4 if quick else 6)
-            cs = [(f"iteration {it} · {value(k, it, 'as_trained'):.2f} m/s", *replay(k, it))
+            cs = [(f"it {it} · top {value(k, it, 'as_trained'):.2f}", *replay(k, it))
                   for it in its]  # fmt: skip
             yield from text_card(label(k), [
                 f"{len(rs.iters(k))} checkpoints, PPO, 4096 envs, warm start: VelStand",
