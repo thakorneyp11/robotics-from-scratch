@@ -187,6 +187,15 @@ TASKS = {
 EXPERIMENT_TASK = {v["experiment"]: k for k, v in TASKS.items()}
 SEED = 42
 PROBE_SEED, PROBE_N, PROBE_TOL = 123, 16, 1e-4
+SCRIPT = Path(__file__).resolve()  # what --launch runs with --foreground
+
+
+def configure(tasks: dict, data: Path, script: Path) -> None:
+    """Reuse this trainer for another project's tasks (03's train_sprint.py): its task table,
+    its data/training folder, and the script --launch re-runs. 02's own defaults are above."""
+    global TASKS, EXPERIMENT_TASK, DATA, SCRIPT
+    TASKS, DATA, SCRIPT = tasks, Path(data), Path(script).resolve()
+    EXPERIMENT_TASK = {v["experiment"]: k for k, v in TASKS.items()}
 
 
 def train_command(args) -> tuple[dict, list[str]]:
@@ -216,7 +225,7 @@ def launch(args) -> None:
     name = run_name(args)
     unit = args.unit or (t["unit"] if name == t["run_name"] else f"{t['unit']}-{name}")
     log = DATA / f"{name}.log"
-    inner = [str(PY), str(Path(__file__).resolve()), "--task", args.task, "--foreground"]
+    inner = [str(PY), str(SCRIPT), "--task", args.task, "--foreground"]
     for flag in ("num_envs", "iterations", "every", "seed", "run_name"):
         if getattr(args, flag) is not None:
             inner += [f"--{flag.replace('_', '-')}", str(getattr(args, flag))]
