@@ -1182,73 +1182,113 @@ def render_all(df: pd.DataFrame) -> list[Path]:
 
 
 # --- chart -------------------------------------------------------------------------------------
+def _chart_best(ax, best, name: str, keys, xl, scale: float) -> str:
+    """Best open-loop jump per current limit: any landing (FG) vs landing upright (ACCENT)."""
+    metric = METRIC[name]
+    labels = {"height": ("trunk apex over standing", "Highest trunk apex"),
+              "rise": ("COM rise above takeoff", "Real jump: COM rise in flight"),
+              "distance": ("trunk x, takeoff to touchdown", "Longest jump")}  # fmt: skip
+    top, low, ys_by = 0.0, 0.0, {}
+    for obj, color, marker, lbl in [(name, theme.FG, "o", "any landing"),
+                                    (f"{name}_upright", theme.ACCENT, "s",
+                                     "lands upright")]:  # fmt: skip
+        ys = [best.loc[(obj, k), metric] * scale if (obj, k) in best.index else np.nan
+              for k in keys]  # fmt: skip
+        ys_by[lbl] = ys
+        ax.plot(range(3), ys, color=color, marker=marker, ms=8, lw=2)
+        top = max([top, *[y for y in ys if np.isfinite(y)]])
+        low = min([low, *[y for y in ys if np.isfinite(y)]])
+        for i, y in enumerate(ys):
+            if np.isfinite(y):
+                ax.annotate(f"{y:.1f}", (i, y), textcoords="offset points", xytext=(-6, 9),
+                            color=theme.FG, fontsize=11, ha="right",
+                            fontfamily=theme.MONO_FAMILY)  # fmt: skip
+        if np.isfinite(ys[-1]):
+            theme.end_label(ax, 2, ys[-1], lbl, color, dx=14, fontsize=11)
+    ax.set_xticks(range(3), xl)
+    ax.set_xlim(-0.3, 2.9)
+    pad = 0.1 * (top - low)
+    ax.set_ylim(low - pad, top + 0.2 * (top - low))
+    if low < 0:
+        ax.axhline(0, color=theme.MUTED, lw=1)
+    ax.set_ylabel(f"{labels[name][0]} (cm)")
+    theme.style_axes(ax)
+    ax.tick_params(labelsize=11)
+    a, u = ys_by["any landing"][0], ys_by["lands upright"][0]
+    return f"{labels[name][1]} at 1.0 A: {a:.1f} cm, {u:.1f} cm landing upright"
+
+
+def _chart_convergence(ax, df, name: str, keys, scale: float) -> str:
+    """CMA-ES best-so-far per seed; one colour per current limit, labelled at the end."""
+    styles = {"1.00A": theme.ACCENT, "1.75A": theme.FG, "none": theme.MUTED}
+    finals = {}
+    for k in keys:
+        sub = df[(df.objective == name) & (df.limit_key == k)]
+        ends = []
+        for _, g in sub.groupby("seed"):
+            curve = g.groupby("gen").fitness.max().cummax() * scale
+            ax.plot(curve.index, curve.values, color=styles[k], lw=1.6, alpha=0.9)
+            ends.append((curve.index[-1], curve.values[-1]))
+        if ends:
+            finals[k] = (max(e[1] for e in ends), sub.seed.nunique(), max(e[0] for e in ends))
+    # end labels, nudged apart so they don't overlap
+    lo, hi = ax.get_ylim()
+    gap, placed = 0.07 * (hi - lo), []
+    for k, (y, _, x) in sorted(finals.items(), key=lambda kv: -kv[1][0]):
+        y_l = min(y, placed[-1] - gap) if placed else y
+        placed.append(y_l)
+        ax.annotate(
+            CURRENT_LABEL[None if k == "none" else float(k[:-1])],
+            (x, y),
+            xytext=(x + 2, y_l),
+            textcoords="data",
+            va="center",
+            color=styles[k],
+            fontsize=11,
+            fontfamily=theme.MONO_FAMILY,
+            annotation_clip=False,
+        )
+    ax.set_xlabel("CMA-ES generation (16 candidates each)")
+    ax.set_ylabel("best fitness so far (cm)")
+    theme.style_axes(ax)
+    ax.tick_params(labelsize=11)
+    n = max((v[1] for v in finals.values()), default=0)
+    best = " · ".join(f"{k} {v[0]:.1f}" for k, v in finals.items())
+    return f"Convergence, {name}: best of {n} seeds {best}"
+
+
 def chart(df: pd.DataFrame, fin: pd.DataFrame) -> Path:
+    """media/ceiling_chart.png (all six panels) and each panel on its own in media/charts/."""
     import matplotlib.pyplot as plt
 
     theme.apply_mpl()
     keys = ["1.00A", "1.75A", "none"]
-    xl = ["1.0 A\nreal robot", "1.75 A\nmjlab default", "no limit"]
+    xl = ["1.0 A\nreal robot", "1.75 A\nmjlab", "no limit"]
     best = fin[fin.kind == "best"].set_index(["objective", "limit_key"])
-    fig, axs = plt.subplots(2, 3, figsize=(16, 8.4))
-    panels = {"height": ("trunk apex over standing", "Highest trunk apex"),
-              "rise": ("COM rise above takeoff", "Real jump: COM rise in flight"),
-              "distance": ("trunk x, takeoff to touchdown", "Longest jump")}  # fmt: skip
-    scale, unit = 100, "cm"
+    scale = 100
+    note = ("Pollen Microduck, CPU BAM sim, open-loop scripted jumps (lower bounds). "
+            "Microduck © Pollen Robotics · meshes CC BY-NC-SA 4.0")  # fmt: skip
+    fig, axs = plt.subplots(2, 3, figsize=(19, 9.6), layout="constrained")
     for col, name in enumerate(BASE_OBJECTIVES):
-        metric = METRIC[name]
-        ax = axs[0, col]
-        top, low = 0.0, 0.0
-        for obj, color, marker, lbl in [(name, theme.FG, "o", "any landing"),
-                                        (f"{name}_upright", theme.ACCENT, "s",
-                                         "lands upright, stays 1 s")]:  # fmt: skip
-            ys = [best.loc[(obj, k), metric] * scale if (obj, k) in best.index else np.nan
-                  for k in keys]  # fmt: skip
-            ax.plot(range(3), ys, color=color, marker=marker, ms=8, lw=2, label=lbl)
-            top = max([top, *[y for y in ys if np.isfinite(y)]])
-            low = min([low, *[y for y in ys if np.isfinite(y)]])
-            for i, y in enumerate(ys):
-                if np.isfinite(y):
-                    ax.annotate(
-                        f"{y:.1f}",
-                        (i, y),
-                        textcoords="offset points",
-                        xytext=(8, 7),
-                        color=theme.FG,
-                        fontsize=10,
-                    )
-        ax.set_xticks(range(3), xl)
-        ax.set_xlim(-0.3, 2.5)
-        pad = 0.08 * (top - low)
-        ax.set_ylim(low - pad, top + 0.45 * (top - low))  # headroom for the legend
-        if low < 0:
-            ax.axhline(0, color=theme.MUTED, lw=1)
-        ax.set_ylabel(f"{panels[name][0]} ({unit})")
-        ax.set_title(panels[name][1], loc="left")
-        ax.legend(loc="upper left", fontsize=10)
-        ax2 = axs[1, col]
-        styles = {"1.00A": (theme.ACCENT, "-"), "1.75A": (theme.FG, "-"),
-                  "none": (theme.MUTED, "-")}  # fmt: skip
-        for k in keys:
-            color, ls = styles[k]
-            sub = df[(df.objective == name) & (df.limit_key == k)]
-            for j, (_, g) in enumerate(sub.groupby("seed")):
-                curve = g.groupby("gen").fitness.max().cummax() * scale
-                ax2.plot(curve.index, curve.values, color=color, ls=ls, lw=1.6, alpha=0.9,
-                         label=CURRENT_LABEL[None if k == "none" else float(k[:-1])]
-                         if j == 0 else None)  # fmt: skip
-        ax2.set_xlabel("CMA-ES generation (16 candidates each)")
-        ax2.set_ylabel(f"best fitness so far ({unit})")
-        ax2.set_title(f"Convergence, {name} (one line per seed)", loc="left")
-    handles, labels = axs[1, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower right", ncol=3, fontsize=10, frameon=False)
-    fig.text(0.01, 0.005, "Pollen Microduck, CPU BAM sim, open-loop scripted jumps "
-             "(lower bounds). Microduck © Pollen Robotics · meshes CC BY-NC-SA 4.0",
-             color=theme.MUTED, fontsize=9)  # fmt: skip
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+        axs[0, col].set_title(_chart_best(axs[0, col], best, name, keys, xl, scale), loc="left",
+                              fontsize=13)  # fmt: skip
+        axs[1, col].set_title(_chart_convergence(axs[1, col], df, name, keys, scale), loc="left",
+                              fontsize=13)  # fmt: skip
+    fig.suptitle(note, x=0.01, ha="left", fontsize=11, color=theme.MUTED)
     path = MEDIA / "ceiling_chart.png"
     MEDIA.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path)
+    fig.savefig(path, dpi=110)
     plt.close(fig)
+    (MEDIA / "charts").mkdir(parents=True, exist_ok=True)
+    for name in BASE_OBJECTIVES:
+        for kind in ("best", "convergence"):
+            fig, ax = plt.subplots(figsize=(8, 5), layout="constrained")
+            t = (_chart_best(ax, best, name, keys, xl, scale) if kind == "best" else
+                 _chart_convergence(ax, df, name, keys, scale))  # fmt: skip
+            ax.set_title(t, loc="left", fontsize=13)
+            fig.suptitle(note, x=0.01, ha="left", fontsize=10, color=theme.MUTED)
+            fig.savefig(MEDIA / "charts" / f"ceiling_{name}_{kind}.png", dpi=150)
+            plt.close(fig)
     return path
 
 
@@ -1271,6 +1311,12 @@ def main() -> None:
     ap.add_argument("--popsize", type=int, default=POPSIZE)
     ap.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS))
     ap.add_argument("--no-render", action="store_true")
+    ap.add_argument(
+        "--render-only",
+        action="store_true",
+        help="chart + films from the existing shards and ceiling.parquet (no search, "
+        "no re-measurement)",
+    )
     ap.add_argument("--hop", action="store_true", help="probe d only: one-leg hop search + report")
     ap.add_argument("--hop-report", action="store_true", help="probe d: report the shards only")
     args = ap.parse_args()
@@ -1281,6 +1327,14 @@ def main() -> None:
         if args.hop:
             hop_search(args.workers, args.gens, tuple(args.seeds), args.popsize)
         hop_report()
+        return
+    if args.render_only:
+        df = load_runs()
+        fin = pd.read_parquet(OUT)
+        fin = fin[fin.kind != "candidate"]
+        print("chart", chart(df, fin))
+        if not args.no_render:
+            render_all(df)
         return
     search(args.workers, args.gens, tuple(args.seeds), args.popsize)
     df = load_runs()

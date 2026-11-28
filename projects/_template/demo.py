@@ -39,13 +39,18 @@ def main() -> None:
     clips, labels, t, metrics = experiment()
     colors = [theme.MUTED, theme.FG, theme.ACCENT][-len(clips) :]
 
+    # chart rules (common/theme.py): ACCENT = the result, baselines MUTED / FG / DIM, each
+    # line labelled at its end (no legend), horizontal grid only, mono ticks, a title that
+    # states the finding, one finding per image
     def draw(ax, i):
         for y, c, n in zip(metrics, colors, labels, strict=True):
-            ax.plot(t[: i + 1], y[: i + 1], color=c, label=n)
-        ax.set_xlim(t[0], t[-1])
-        ax.legend(loc="upper left", ncol=len(labels), fontsize=10)
+            ax.plot(t[: i + 1], y[: i + 1], color=c)
+            theme.end_label(ax, t[i], y[i], n, c)
+        ax.set_xlim(t[0], t[-1] + 0.18 * (t[-1] - t[0]))  # room for the end labels
+        theme.style_axes(ax)
 
-    row = compose.side_by_side(clips, labels=labels)
+    # tiles split by hairlines; the result's tile carries the accent
+    row = compose.side_by_side(clips, labels=labels, highlight=len(clips) - 1)
     body = compose.chart_strip(row, draw)
 
     video.write_gif(MEDIA / "hero.gif", video.loop_crossfade(row, 8), fps=FPS)
@@ -61,9 +66,10 @@ def main() -> None:
     )
     fig, ax = plt.subplots(figsize=(8, 4.5))
     for y, c, n in zip(metrics, colors, labels, strict=True):
-        ax.plot(t, y, color=c, label=n)
-    ax.set_title(QUESTION, loc="left")
-    ax.legend()
+        ax.plot(t, y, color=c)
+        theme.end_label(ax, t[-1], y[-1], n, c)
+    ax.set_title(QUESTION, loc="left")  # replace with a title that states the finding
+    theme.style_axes(ax)
     fig.savefig(MEDIA / "chart.png")
 
 

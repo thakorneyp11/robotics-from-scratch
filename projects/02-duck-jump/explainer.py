@@ -59,16 +59,32 @@ def frame_at(arr: dict, k: int) -> int:
     return max(int(np.searchsorted(arr["tof_k"], k, side="right")) - 1, 0)
 
 
-def kv(ax, x, y, rows, kw=170, size=13):
+PITCH = 27  # px between key/value rows (the text itself is st.MIN_PT, 1/40 of the frame)
+
+
+def kv(ax, x, y, rows, kw=170):
+    """Name (MUTED) / value (mono FG) rows; returns the y below them."""
     for name, v in rows:
-        st.txt(ax, x, y, name, 11.5, theme.MUTED)
-        st.txt(ax, x + kw, y, v, size, theme.FG, mono=True)
-        y += 27
+        st.txt(ax, x, y, name, color=theme.MUTED)
+        st.txt(ax, x + kw, y, v, color=theme.FG, mono=True)
+        y += PITCH
     return y
 
 
 def cm(v, spec="5.1f"):
     return "  ?" if v is None or not np.isfinite(v) else f"{100 * v:{spec}} cm"
+
+
+def path_lines(p: str, n: int = 44) -> list[str]:
+    """A file path split at '/' into lines of at most ~n characters."""
+    out = [""]
+    for part in p.split("/"):
+        seg = part if not out[-1] else "/" + part
+        if out[-1] and len(out[-1]) + len(seg) > n:
+            out.append(seg)
+        else:
+            out[-1] += seg
+    return out
 
 
 # --- chapter bodies -----------------------------------------------------------------------------
@@ -80,6 +96,7 @@ STAGES = (
     ("Gap skill", "ONNX, command [w, d]", ("jump",)),
     ("Landing", "standing past the far edge?", ("jump",)),
 )
+ROW = 40  # one stage row in the loop chapter
 
 
 def body_loop(d):
@@ -90,24 +107,28 @@ def body_loop(d):
         s = arr["state"][k]
         y = c.data["top"]
         for name, desc, on in STAGES:
-            lit = s in on
-            st.box(ax, 24, y, st.PW - 48, 46, lit=lit)
-            st.txt(ax, 40, y + 16, name, 13, theme.ACCENT if lit else theme.FG, weight="semibold")
-            st.txt(ax, 40, y + 34, desc, 10, theme.MUTED)
-            y += 54
-        y += 10
+            st.box(ax, 24, y, st.PW - 48, ROW, lit=s in on)
+            st.txt(ax, 24, y + ROW / 2, name, 14, theme.FG, weight="semibold")
+            st.txt(ax, 150, y + ROW / 2, desc, color=theme.MUTED)
+            y += ROW
+        st.box(ax, 24, y, st.PW - 48, 0)
         kv(
             ax,
             24,
-            y,
+            y + 26,
             [
                 ("planner state", s),
                 ("t", f"{k * st.CTRL_DT:5.2f} s"),
                 ("true gap", cm(WIDTH, "4.1f")),
             ],
+            kw=160,
         )
 
     return draw
+
+
+# the zone classes, short enough for the HUD column (sensor_map.CLASSES order and greys)
+TOF_NAMES = ("near platform", "pit", "far platform", "no target", "dropout")
 
 
 def body_tof(d):
@@ -118,44 +139,43 @@ def body_tof(d):
         j = frame_at(arr, k)
         _, cls = sm.classify(arr, j, scene)
         dist = arr["tof_distance"][j]
-        y0, cell = c.data["top"] + 6, 34
+        y0, cell = c.data["top"] + 6, 36
         for z in range(64):
             r, q = divmod(z, gp.COLS)
-            name, col = sm.CLASSES[cls[z]]
+            col = sm.CLASSES[cls[z]][1]
             ax.add_patch(
-                Rectangle((24 + q * cell, y0 + r * cell), cell - 2, cell - 2, color=col, lw=0)
+                Rectangle((24 + q * cell, y0 + r * cell), cell, cell, fc=col, ec=theme.LINE, lw=1)
             )
             v = dist[z]
             if np.isfinite(v):
                 st.txt(
                     ax,
-                    24 + q * cell + cell / 2 - 1,
-                    y0 + r * cell + cell / 2 - 1,
+                    24 + q * cell + cell / 2,
+                    y0 + r * cell + cell / 2,
                     f"{100 * v:.0f}",
-                    8,
-                    theme.BG if cls[z] in (0, 2) else theme.FG,
+                    color=theme.BG if cls[z] in (0, 2) else theme.FG,
                     mono=True,
                     ha="center",
                 )
-        yl = y0
-        for i, (name, col) in enumerate(sm.CLASSES):
-            ax.add_patch(Rectangle((310, yl + i * 24 - 7), 14, 14, color=col, lw=0))
-            st.txt(ax, 332, yl + i * 24, f"{name} {int((cls == i).sum())}", 10.5)
+        xl = 24 + 8 * cell + 18
+        for i, (name, (_, col)) in enumerate(zip(TOF_NAMES, sm.CLASSES, strict=True)):
+            yy = y0 + 9 + i * PITCH
+            ax.add_patch(Rectangle((xl, yy - 7), 14, 14, fc=col, ec=theme.LINE, lw=1))
+            st.txt(ax, xl + 22, yy, f"{name} {int((cls == i).sum())}")
         kv(
             ax,
-            310,
-            yl + 5 * 24 + 16,
+            xl,
+            y0 + 9 + 5 * PITCH + 18,
             [("frame", f"{j}"), ("head pitch", f"{arr['tof_pitch_est'][k]:5.1f} deg")],
-            kw=90,
-            size=12,
+            kw=104,
         )
-        st.txt(
+        st.lines(
             ax,
             24,
-            y0 + 8 * cell + 18,
-            "zone distance (cm); colour = what the ray hit (true geometry, film only)",
-            9.5,
-            theme.MUTED,
+            y0 + 8 * cell + 24,
+            "zone distance (cm); grey = what the ray hit (true geometry, film only)",
+            52,
+            color=theme.MUTED,
         )
 
     return draw
@@ -169,37 +189,37 @@ def body_map(d):
         k = min(c.k, len(arr["state"]) - 1)
         j = frame_at(arr, k)
         top = c.data["top"]
-        a = c.panel.inset(60, top + 4, st.PW - 84, 220)
+        a = c.panel.inset(124, top + 4, st.PW - 148, 120)
         p = pts[: j + 1].reshape(-1, 3)
         p = p[np.isfinite(p).all(1)]
         hi = np.abs(p[:, 2]) < 0.01
         a.scatter(p[hi, 0], p[hi, 2], s=2, color=theme.FG)
-        a.scatter(p[~hi, 0], p[~hi, 2], s=2, color=theme.BAD)
+        a.scatter(p[~hi, 0], p[~hi, 2], s=2, color=theme.MUTED)
         for x in (scene.edge_x - ox, scene.far_x - ox):
             a.axvline(x, color=theme.FG, lw=2)
         for key in ("near_lo", "near_hi", "far_lo", "far_hi"):
             v = arr[key][k]
             if np.isfinite(v):
                 a.axvline(v, color=theme.ACCENT, lw=1.5, ls="--")
-        a.axvline(arr["toe_est"][k], color=theme.ACCENT_2, lw=1.5)
+        a.axvline(arr["toe_est"][k], color=theme.FG, lw=1.5, ls=":")
         a.set_xlim(scene.edge_x - ox - 0.25, scene.far_x - ox + 0.12)
         a.set_ylim(-0.12, 0.03)
-        a.set_xlabel("odometry x (m)", fontsize=8, color=theme.MUTED)
-        a.set_ylabel("z (m)", fontsize=8, color=theme.MUTED)
-        y = top + 268
-        st.txt(
+        a.set_xlabel("odometry x (m)")
+        a.set_ylabel("z (m)")
+        y = st.lines(
             ax,
             24,
-            y - 22,
-            "returns so far: white = platform top, red = below it; white "
-            "lines true edges, orange estimated, blue the toe",
-            9.5,
-            theme.MUTED,
+            top + 206,
+            "dots: white platform top, grey below it · lines: white true edges, orange "
+            "estimated, dotted the toe",
+            52,
+            color=theme.MUTED,
+            step=26,
         )
         kv(
             ax,
             24,
-            y + 4,
+            y + 6,
             [
                 ("d_hat (toe -> edge)", f"{cm(arr['d_hat'][k])}   true {cm(arr['d_true'][k])}"),
                 ("w_hat", f"{cm(arr['w_hat'][k])}   true {cm(WIDTH)}"),
@@ -223,20 +243,13 @@ def body_odom(d):
         top = c.data["top"]
         n = d["k_dec"] + 1
         lo, hi = min(true.min(), est.min()) - 0.01, max(true[:n].max(), est[:n].max()) + 0.01
-        st.txt(
-            ax,
-            24,
-            top,
-            "trunk x (m): odometry estimate (orange) vs truth (white)",
-            10.5,
-            theme.MUTED,
-        )
+        st.txt(ax, 24, top, "trunk x: odometry estimate (orange), truth (white)", color=theme.MUTED)
         st.spark(
             ax,
             24,
-            top + 14,
+            top + 18,
             st.PW - 48,
-            170,
+            120,
             [true[: k + 1], est[: k + 1]],
             [theme.FG, theme.ACCENT],
             lo,
@@ -246,7 +259,7 @@ def body_odom(d):
         y = kv(
             ax,
             24,
-            top + 214,
+            top + 164,
             [
                 ("odometry error now", f"{100 * (est[k] - true[k]):+5.2f} cm"),
                 ("walked (odometry)", f"{100 * (est[k] - est[0]):5.1f} cm"),
@@ -255,19 +268,19 @@ def body_odom(d):
                     cm(arr["d_hat"][k]) if arr["seen"][k] else "not seen yet",
                 ),
             ],
-            kw=210,
+            kw=230,
         )
-        st.txt(ax, 24, y + 6, "at the decision (this trial):", 10.5, theme.MUTED)
+        y = st.header(ax, 24, y - 6, st.PW - 48, "at the decision (this trial)")
         kv(
             ax,
             24,
-            y + 32,
+            y,
             [
                 ("since the edge was last in view", f"{row['t_since_edge_view']:.2f} s"),
                 ("walked since then", cm(row["blind_travel"], ".1f")),
                 ("odometry x error", f"{100 * row['odom_err_x']:+.2f} cm"),
             ],
-            kw=270,
+            kw=310,
         )
 
     return draw
@@ -279,24 +292,30 @@ def body_plan(d):
     def draw(ax, c: st.Ctx):
         k = min(c.k, len(arr["state"]) - 1)
         top = c.data["top"]
-        a = c.panel.inset(64, top + 4, st.PW - 90, 200)
+        a = c.panel.inset(100, top + 4, st.PW - 124, 120)
         a.plot(100 * tab.widths, tab.success, "-o", color=theme.FG, lw=2, ms=4)
         a.axhline(pc.min_success, color=theme.MUTED, ls="--", lw=1)
         wh = arr["w_hat"][k]
         if np.isfinite(wh):
             w = wh + pc.margin
-            a.axvline(100 * wh, color=theme.ACCENT_2, lw=1.2)
+            a.axvline(100 * wh, color=theme.FG, lw=1.2, ls=":")
             a.axvline(100 * w, color=theme.ACCENT, lw=1.5)
             a.plot(100 * w, tab.rate(w), "o", color=theme.ACCENT, ms=9)
-        a.set_xlabel("gap width (cm)", fontsize=8, color=theme.MUTED)
-        a.set_ylabel("success (GPU eval)", fontsize=8, color=theme.MUTED)
+        a.set_xlabel("gap width (cm)")
+        a.set_ylabel("success")
         a.set_ylim(-0.05, 1.08)
-        y = top + 266
+        st.txt(
+            ax,
+            24,
+            top + 206,
+            "dotted: w_hat · orange: w_hat + margin, looked up",
+            color=theme.MUTED,
+        )
         rate = tab.rate(wh + pc.margin) if np.isfinite(wh) else np.nan
         y = kv(
             ax,
             24,
-            y,
+            top + 236,
             [
                 ("planner state", str(arr["state"][k])),
                 ("w_hat + margin", f"{cm(wh)} + {100 * pc.margin:.0f} cm"),
@@ -314,13 +333,14 @@ def body_plan(d):
             kw=180,
         )
         if k >= d["k_dec"]:
+            st.box(ax, 24, y - 4, st.PW - 48, 0)
             st.txt(
                 ax,
                 24,
-                y + 12,
+                y + 18,
                 f"decision: {row['decision']} ({row['reason']})",
                 16,
-                theme.ACCENT,
+                theme.FG,
                 weight="semibold",
             )
 
@@ -330,42 +350,43 @@ def body_plan(d):
 def body_skill(d):
     arr, row, scene = d["arr"], d["row"], d["scene"]
     run = st.slot("gap", 1.0)
+    onnx = path_lines(st.rel(media.onnx(run, run["best_iter"])))
 
     def draw(ax, c: st.Ctx):
         k = min(c.k, len(arr["state"]) - 1)
-        top = c.data["top"]
+        y = c.data["top"]
+        for ln in onnx:
+            st.txt(ax, 24, y, ln, color=theme.MUTED, mono=True)
+            y += 24
         st.txt(
-            ax, 24, top, st.rel(media.onnx(run, run["best_iter"])), 10.5, theme.ACCENT_2, mono=True
-        )
-        st.txt(
-            ax,
-            24,
-            top + 30,
-            "the 13-D command it sees, held for the whole jump:",
-            10.5,
-            theme.MUTED,
+            ax, 24, y + 8, "the 13-D command it sees, held for the whole jump:", color=theme.MUTED
         )
         cmd = gp.gap_command(row["jump_cmd_w"], row["jump_cmd_d"])
-        bw = (st.PW - 48) / 13
+        # zeros in narrow cells, the two command slots (w, d) wide enough for their values
+        narrow = 26
+        wide = (st.PW - 48 - narrow * (len(cmd) - 2)) / 2
+        y0, h = y + 30, 40
+        x = 24
+        for yy in (y0, y0 + h):
+            ax.plot([24, st.PW - 24], [yy, yy], color=theme.LINE, lw=1)
         for i, v in enumerate(cmd):
             lit = i in (3, 4)
-            st.box(ax, 24 + i * bw + 1, top + 46, bw - 2, 44, lit=lit)
-            st.txt(
-                ax,
-                24 + i * bw + bw / 2,
-                top + 68,
-                f"{v:.3f}" if lit else "0",
-                8.5,
-                theme.ACCENT if lit else theme.MUTED,
-                mono=True,
-                ha="center",
-            )
-        st.txt(ax, 24 + 3 * bw, top + 104, "w", 11, theme.ACCENT, mono=True, ha="center")
-        st.txt(ax, 24 + 4 * bw + bw, top + 104, "d", 11, theme.ACCENT, mono=True, ha="center")
+            cw = wide if lit else narrow
+            if i:
+                ax.plot([x, x], [y0, y0 + h], color=theme.LINE, lw=1)
+            if lit:
+                ax.add_patch(Rectangle((x + 1, y0 + 1), 4, h - 2, color=theme.ACCENT, lw=0))
+                st.txt(ax, x + cw / 2 + 2, y0 + h / 2, f"{v:.3f}", color=theme.FG, mono=True,
+                       ha="center")  # fmt: skip
+                st.txt(ax, x + cw / 2 + 2, y0 + h + 20, "wd"[i - 3], color=theme.MUTED,
+                       mono=True, ha="center")  # fmt: skip
+            else:
+                st.txt(ax, x + cw / 2, y0 + h / 2, "0", color=theme.MUTED, mono=True, ha="center")
+            x += cw
         kv(
             ax,
             24,
-            top + 144,
+            y0 + h + 56,
             [
                 ("w command (w_hat)", cm(row["jump_cmd_w"], ".2f")),
                 ("d command", cm(row["jump_cmd_d"], ".2f") + "  (trunk-nominal)"),
@@ -373,7 +394,7 @@ def body_skill(d):
                 ("COM past the near edge", cm(arr["com"][k][0] - scene.edge_x, "+.1f")),
                 ("tilt", f"{d['tilt'][k]:5.1f} deg"),
             ],
-            kw=220,
+            kw=230,
         )
 
     return draw
@@ -387,46 +408,48 @@ def body_land(d):
     def draw(ax, c: st.Ctx):
         k = min(c.k, len(arr["state"]) - 1)
         top = c.data["top"]
-        st.txt(
+        y = st.lines(
             ax,
             24,
             top,
             f"trunk height since the trigger (m); dashed: {100 * SUCCESS_MIN_TRUNK_Z:.0f} "
             "cm, the success test's 'standing'",
-            10,
-            theme.MUTED,
+            52,
+            color=theme.MUTED,
+            step=26,
         )
         st.spark(
             ax,
             24,
-            top + 14,
+            y - 4,
             st.PW - 48,
-            150,
+            100,
             [z[k0 : k + 1]],
-            [theme.ACCENT],
+            [theme.FG],
             0.0,
             0.14,
             n_max=len(z) - k0,
-            hlines=[(SUCCESS_MIN_TRUNK_Z, theme.FG)],
+            hlines=[(SUCCESS_MIN_TRUNK_Z, theme.MUTED)],
         )
         y = kv(
             ax,
             24,
-            top + 196,
+            y + 124,
             [
                 ("trunk height", cm(z[k], ".1f")),
                 ("trunk past the far edge", cm(arr["base"][k][0] - scene.far_x, "+.1f")),
                 ("tilt", f"{d['tilt'][k]:5.1f} deg"),
             ],
-            kw=230,
+            kw=240,
         )
         if k >= len(arr["state"]) - 2 or c.u > 0.75:
             o = row["outcome"]
             msg = "across, hold not confirmed: " if o == "across_unconfirmed" else ""
             msg += st.landing_text(st.landing_stats(arr, scene))
-            col = theme.ACCENT if o == "crossed" else theme.BAD
-            st.txt(ax, 24, y + 10, f"outcome: {o}", 15, col, weight="semibold")
-            st.lines(ax, 24, y + 38, msg, 64, 11, theme.FG)
+            col = theme.BAD if o in ("fell", "short", "walked_off") else theme.FG  # BAD: a failure
+            st.box(ax, 24, y - 4, st.PW - 48, 0)
+            st.txt(ax, 24, y + 18, f"outcome: {o}", 15, col, weight="semibold")
+            st.lines(ax, 24, y + 48, msg, 52, step=26)
 
     return draw
 

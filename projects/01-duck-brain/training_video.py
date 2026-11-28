@@ -185,13 +185,13 @@ def closeup(
         txt(24, 74, f"{it * 163_840 / 1e6:.1f} M steps of practice", 24, theme.ACCENT,
             weight="semibold")  # fmt: skip
         ax.add_patch(FancyBboxPatch((20, 108), W - 40, 120, boxstyle="round,pad=0,rounding_size=8",
-                                    fc=theme.PANEL, ec="#2A3340"))  # fmt: skip
+                                    fc=theme.PANEL, ec=theme.LINE))  # fmt: skip
         txt(36, 130, "training score (brax eval, random commands)", 10.5, theme.MUTED)
         txt(36, 166, f"reward {row.train_reward:8.1f}", 16, **MONO)
         txt(36, 202, f"episode {row.train_ep_len:5.0f} / 1000 steps before falling or timing out",
             11, theme.MUTED)  # fmt: skip
         ax.add_patch(FancyBboxPatch((20, 244), W - 40, 160, boxstyle="round,pad=0,rounding_size=8",
-                                    fc=theme.PANEL, ec="#2A3340"))  # fmt: skip
+                                    fc=theme.PANEL, ec=theme.LINE))  # fmt: skip
         txt(36, 266, "our test: walk forward 0.15 m/s, 5 starts", 10.5, theme.MUTED)
         txt(36, 300, f"falls {row.falls}   upright {row.survived_s:4.1f} s", 15, **MONO)
         txt(36, 334, f"speed {row.speed:+.3f} m/s   strides {row.steps:4.1f}", 15, **MONO)
@@ -639,7 +639,7 @@ def m_panel(it: int, m: dict, summ: pd.DataFrame, tm: pd.DataFrame, push: pd.Dat
         )
         box = lambda y, h: ax.add_patch(FancyBboxPatch(  # noqa: E731
             (20, y), W - 40, h, boxstyle="round,pad=0,rounding_size=8", fc=theme.PANEL,
-            ec="#2A3340"))  # fmt: skip
+            ec=theme.LINE))  # fmt: skip
         txt(24, 28, f"PPO iteration {it} / {last}", 12, theme.MUTED, **MONO)
         txt(24, 62, f"{practice} steps of practice", 24,
             theme.ACCENT, weight="semibold")  # fmt: skip
@@ -841,7 +841,7 @@ def v_panel(it: int, m: dict, tests: dict, tm: pd.DataFrame, last: int) -> np.nd
         )
         box = lambda y, h: ax.add_patch(FancyBboxPatch(  # noqa: E731
             (20, y), W - 40, h, boxstyle="round,pad=0,rounding_size=8", fc=theme.PANEL,
-            ec="#2A3340"))  # fmt: skip
+            ec=theme.LINE))  # fmt: skip
         if ours:
             steps = (it + 1) * M_STEPS_PER_ITER
             txt(24, 26, f"PPO iteration {it} / {last} (VelStand)", 12, theme.MUTED, **MONO)

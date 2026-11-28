@@ -34,7 +34,7 @@ from gap_geometry import TOE_X
 OUT = st.MEDIA / "skills.mp4"
 GIF = st.MEDIA / "skills.gif"
 KICK = "MICRODUCK JUMP SKILLS"
-SIM_NOTE = f"CPU BAM sim, '{media.FILM_SIM}' setting, +/-1 deg backlash"
+SIM_NOTE = f"CPU BAM sim, '{media.FILM_SIM}', backlash"
 
 
 def pick_seed(run: dict, it: int, by: str, **where) -> int:
@@ -102,21 +102,17 @@ def live_replay(out: dict) -> callable:
     def live(ctx: st.Ctx) -> list[tuple[str, str]]:
         k = min(ctx.k, len(s["t"]) - 1)
         feet = s["feet"][k]
-        pol = "jump skill" if s["policy"][k] == rp.SKILL else "VelStand (gait)"
         return [
             ("t after trigger", f"{(k - n0) * out['dt']:+5.2f} s"),
-            ("running", pol),
             ("trunk height", f"{100 * s['trunk_z'][k]:5.1f} cm"),
             ("tilt", f"{s['tilt'][k]:5.1f} deg"),
-            ("feet down", f"L {'●' if feet[0] else '○'}   R {'●' if feet[1] else '○'}"),
+            ("feet", f"L {'DOWN' if feet[0] else 'UP'} · R {'DOWN' if feet[1] else 'UP'}"),
         ]
 
     return live
 
 
 def live_trial(arr: dict) -> callable:
-    tilt = st.tilt_deg(arr["quat"])
-
     def live(ctx: st.Ctx) -> list[tuple[str, str]]:
         k = min(ctx.k, len(arr["state"]) - 1)
         wh = arr["w_hat"][k]
@@ -125,7 +121,6 @@ def live_trial(arr: dict) -> callable:
             ("d_hat / true d", f"{100 * arr['d_hat'][k]:5.1f} / {100 * arr['d_true'][k]:5.1f} cm"),
             ("w_hat", "  ?" if not np.isfinite(wh) else f"{100 * wh:5.1f} cm"),
             ("trunk height", f"{100 * arr['base'][k][2]:5.1f} cm"),
-            ("tilt", f"{tilt[k]:5.1f} deg"),
         ]
 
     return live
@@ -136,33 +131,31 @@ def body(
     live: callable,
     measured: list[str],
     verdict: str = "",
-    verdict_color: str = theme.ACCENT,
+    verdict_color: str = theme.FG,
     what: str = "this replay",
 ) -> callable:
+    """Policy (mono MUTED paths), a LIVE panel, and the MEASURED panel: the lit one (left accent
+    bar); its verdict stays FG unless it is a failure (BAD)."""
+
     def draw(ax, ctx: st.Ctx):
         y = ctx.data["top"]
         for ln in policy:
-            st.txt(ax, 24, y, ln, 10.5, theme.ACCENT_2, mono=True)
-            y += 22
-        y += 10
-        st.txt(ax, 24, y, "LIVE", 11, theme.MUTED, mono=True)
-        y += 26
+            st.txt(ax, 24, y, ln, color=theme.MUTED, mono=True)
+            y += 23
+        y = st.header(ax, 24, y + 4, st.PW - 48, "live")
         for name, v in live(ctx):
-            st.txt(ax, 24, y, name, 12, theme.MUTED)
-            st.txt(ax, 200, y, v, 13, theme.FG, mono=True)
-            y += 26
-        ml = [w for ln in measured for w in textwrap.wrap(ln, 74)]
-        vl = textwrap.wrap(verdict, 70) if verdict else []
-        hb = 30 + 19 * len(ml) + 21 * len(vl) + 10
-        yb = st.PH - 64 - hb
-        st.box(ax, 16, yb, st.PW - 32, hb)
-        st.txt(ax, 28, yb + 16, f"MEASURED · {what}", 10, theme.MUTED, mono=True)
+            st.txt(ax, 24, y, name, color=theme.MUTED)
+            st.txt(ax, 210, y, v, mono=True)
+            y += 23
+        ml = [w for ln in measured for w in textwrap.wrap(ln, 56)]
+        vl = textwrap.wrap(verdict, 46) if verdict else []
+        hb = 40 + 21 * len(ml) + 23 * len(vl)
+        yb = st.PH - 66 - hb
+        yy = st.header(ax, 24, yb, st.PW - 48, f"measured · {what}", lit=True, h=hb)
         for j, ln in enumerate(ml):
-            st.txt(ax, 28, yb + 38 + 19 * j, ln, 10, theme.FG)
+            st.txt(ax, 24, yy + 21 * j, ln)
         for j, ln in enumerate(vl):
-            st.txt(
-                ax, 28, yb + 42 + 19 * len(ml) + 21 * j, ln, 11, verdict_color, weight="semibold"
-            )
+            st.txt(ax, 24, yy + 21 * len(ml) + 4 + 23 * j, ln, 14, verdict_color, weight="semibold")
 
     return draw
 
@@ -188,12 +181,8 @@ def jump_chapter(task: str, amps: float, quick: bool) -> st.Chapter:
         return st.chain(*parts)
 
     onnx = st.rel(media.onnx(run, it))
-    cmd = (
-        "command zeros(13)"
-        if task == "jump_high"
-        else "command: twist vy = +1 (stand on the left foot)"
-    )
-    pol = [onnx, f"{rs.TITLES[task]}, {amps:.2f} A, iteration {it}", cmd]
+    cmd = "command zeros(13)" if task == "jump_high" else "command: twist vy = +1 (left foot)"
+    pol = ["/".join(onnx.split("/")[-2:]), cmd]
     if task == "jump_high":
         title = f"High jump · {amps:.2f} A"
         why = (
@@ -250,9 +239,7 @@ def jump_chapter(task: str, amps: float, quick: bool) -> st.Chapter:
         text,
         [st.fn_ref("replay.py", "run"), SIM_NOTE],
         clip,
-        body(
-            pol, live_replay(out), meas, verdict, theme.ACCENT if task != "onefoot" else theme.BAD
-        ),
+        body(pol, live_replay(out), meas, verdict, theme.FG if task != "onefoot" else theme.BAD),
         kicker=KICK,
     )
 
@@ -275,8 +262,8 @@ def gap_replay_chapter(quick: bool) -> st.Chapter:
 
     cmd = gp.gap_command(w, sc["edge_x"] - TOE_X)
     pol = [
-        st.rel(media.onnx(run, it)),
-        f"gap jump, 1.00 A, iteration {it} · command [w, d] = [{cmd[3]:.3f}, {cmd[4]:.3f}]",
+        "/".join(st.rel(media.onnx(run, it)).split("/")[-2:]),
+        f"command [w, d] = [{cmd[3]:.3f}, {cmd[4]:.3f}]",
     ]
     meas = [
         f"outcome: {s['outcome']} (gap {s['width_cm']:.0f} cm, from standing, "
@@ -296,7 +283,7 @@ def gap_replay_chapter(quick: bool) -> st.Chapter:
             live_replay(out),
             meas,
             "across" if s["outcome"] == "success" else s["outcome"],
-            theme.ACCENT if s["outcome"] == "success" else theme.BAD,
+            theme.FG if s["outcome"] == "success" else theme.BAD,
         ),
         kicker=KICK,
     )
@@ -326,13 +313,13 @@ def trial_chapter(width: float, forced: bool, quick: bool) -> st.Chapter:
         return st.chain(a, b)
 
     pol = [
-        "velstand.onnx (walk) -> "
+        "walk -> "
         + (
             "/".join(st.rel(spec.gap_onnx).split("/")[-2:])
             if row["decision"] == "jump"
             else "no jump"
         ),
-        f"table: {st.rel(spec.table)}",
+        f"table: {st.rel(spec.table).split('/')[-1]}",
     ]
     meas = [
         f"at the decision: w_hat {100 * row['w_hat']:.1f} cm (true {100 * width:.0f}), "
@@ -355,11 +342,11 @@ def trial_chapter(width: float, forced: bool, quick: bool) -> st.Chapter:
             "Walk up, look down with the ToF, stop, scan, estimate the gap, and look its "
             "width up in the table measured on the gap policy. Too wide: it stays put."
         )
-        verdict, col = row["outcome"], theme.ACCENT
+        verdict, col = row["outcome"], theme.FG
     return st.Chapter(
         title,
         text,
-        [st.fn_ref("gap_trial.py", "run_trial") + " · " + st.fn_ref("gap_perception.py", "decide")],
+        [st.fn_ref("gap_trial.py", "run_trial"), st.fn_ref("gap_perception.py", "decide")],
         clip,
         body(pol, live_trial(arr), meas, verdict, col, "this trial"),
         kicker=KICK,
