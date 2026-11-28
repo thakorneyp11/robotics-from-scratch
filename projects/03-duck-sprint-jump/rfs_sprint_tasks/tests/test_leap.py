@@ -51,6 +51,7 @@ def episode(xs, zs=None, speeds=None, terminate_last=False):
         com[:, 1, 0] = x
         root[:, 0] = x
         root[:, 2] = 0.12 if zs is None else zs[i]
+        com[:, 1, 2] = root[:, 2]
         vel[:, 0] = 0.0 if speeds is None else speeds[i]
         last = terminate_last and i == len(xs) - 1
         env.termination_manager.terminated[:] = last
@@ -89,11 +90,25 @@ def test_landing_pays_only_at_rest():
     assert landed == pytest.approx(running + L.LANDED_W, rel=1e-4)
 
 
-def test_pit_fall_nets_the_fall_penalty():
+def test_a_fall_after_landing_loses_the_bonus_and_scores_below_a_cross():
     xs = path(-0.3, W + 0.10, 30) + [W + 0.10] * REST + [W + 0.10]
     zs = [0.12] * (30 + REST) + [-0.1]
     got = episode(xs, zs=zs, speeds=[0.8] * 30 + [0.0] * (REST + 1), terminate_last=True)
-    assert got == pytest.approx(L.FALL_W * DT, rel=1e-4)
+    reach = (W + G.CROSS_MARGIN) / mdp_leap.X_SCALE * L.PROGRESS_W
+    assert got == pytest.approx(reach + L.FALL_W * DT, abs=1e-4)  # reach kept, bonus clawed
+    crossed_moving = episode(path(-0.3, W + 1.0, 60), speeds=[0.8] * 60)
+    assert got < crossed_moving
+
+
+def test_a_longer_flight_pays_more_on_a_miss():
+    xs = path(-0.3, 0.15, 30)
+    low = [0.12 if x <= 0.02 else 0.03 for x in xs]  # drops below REACH_Z right off the edge
+    high = [0.12 if x <= 0.12 else 0.03 for x in xs]  # stays up 12 cm out
+    miss_low = episode(xs + [0.15], zs=low + [-0.1], terminate_last=True)
+    miss_high = episode(xs + [0.15], zs=high + [-0.1], terminate_last=True)
+    assert miss_high > miss_low
+    reached = max(x for x in xs if x <= 0.02)  # the last step still above REACH_Z
+    assert miss_low == pytest.approx(reached / mdp_leap.X_SCALE + L.FALL_W * DT, abs=1e-4)
 
 
 def test_a_40_percent_attempt_beats_stopping_at_the_edge():

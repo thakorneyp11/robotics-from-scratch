@@ -42,6 +42,7 @@ R_GRID = (0.3, 0.6, 0.9, 1.2, 1.4)  # feasibility table run-ups (m)
 W_GRID = (0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50)  # table / eval widths (m)
 
 CROSS_MARGIN = 0.05
+REACH_Z = 0.05  # GPU reward v2: reach counts while the whole-robot COM is this high (m)
 PIT_MARGIN = 0.03
 REST_SPEED = 0.2  # m/s
 REST_S = 0.5

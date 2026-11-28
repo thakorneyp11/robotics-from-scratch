@@ -70,11 +70,12 @@ def report() -> None:
     b = pd.read_parquet(OUT / "step0_baselines.parquet")
     print("\n== baselines, standing at R = 1.2 m, crossed / at rest of", len(SEEDS))
     b["w_cm"] = (b["width"] * 100).round().astype(int)
-    t = b.groupby(["label", "w_cm"]).agg(crossed=("crossed", "sum"), at_rest=("at_rest", "sum"))
+    t = b.groupby(["label", "w_cm"]).agg(crossed=("crossed", "sum"), stayed=("stayed", "sum"),
+                                         at_rest=("at_rest", "sum"))  # fmt: skip
     print(t.unstack("w_cm").to_string())
-    print("\n== take-off (median over trials that left the run-up)")
-    print(b.groupby("label")[["vx_at_switch", "takeoff_vx", "flight_s", "rise",
-                             "touchdown_past_edge"]].median().round(3).to_string())  # fmt: skip
+    print("\n== at the take-off edge (median over all widths and seeds; contact-free)")
+    print(b.groupby("label")[["vx_edge", "vz_edge", "com_z_edge", "rise_edge", "reach",
+                             "airtime_edge"]].median().round(3).to_string())  # fmt: skip
 
 
 def main() -> None:

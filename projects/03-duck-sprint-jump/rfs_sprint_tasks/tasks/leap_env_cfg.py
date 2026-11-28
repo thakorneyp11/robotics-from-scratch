@@ -16,10 +16,13 @@ checkpoint loads strictly. On top:
             restores its last action after mjlab's action-manager reset
   command   head_command slot 0 (actor 51, critic 66) = the live distance to the edge (m),
             clipped to DIST_CLIP; no gap width: the leap always goes as far as it can
-  rewards   leap_progress  +PROGRESS_W per 5 cm of the COM record past the take-off edge,
+  rewards   leap_progress  +PROGRESS_W per 5 cm of the COM record past the take-off edge
+                           while the COM is still REACH_Z (5 cm) above the platform tops,
                            capped 5 cm past the far edge (stopping short pays 0)
             leap_landed    +LANDED_W once: crossed and at rest for 0.5 s
-            leap_clawback  on a termination, everything the two above paid
+            leap_clawback  on a termination, the landing bonus if it was paid (v2: the reach
+                           stays; v1 clawed it back too, so a miss netted -5 however far it got,
+                           and the pilot learned no lift: COM rise 0 cm in 20/20 CPU trials)
             fall           FALL_W x is_terminated: -5 units per pit fall
             + the sprint's regularisers (action_rate_l2 constant -0.05, entropy 0.002: 02 v2)
             minus sprint_progress and yaw_rate_l2
@@ -27,9 +30,10 @@ checkpoint loads strictly. On top:
   curriculum  leap_levels: up a row when an episode ends crossed, down on a pit fall, 20 %
             explore on harder rows
 
-Why progress counts only past the edge: an attempt at success rate p earns about
-p (progress + 20) - (1 - p) 5 > 0 from p ~ 0.2, while stopping short earns 0; paying the run-up
-too would make a stop before the edge safer than any attempt (02 v1's collapse).
+Why progress counts only past the edge: stopping short earns 0, every attempt earns its reach
+and a cross adds the landing bonus, while a miss pays reach - 5 (below any cross: it reaches at
+most as far); paying the run-up too would make a stop before the edge safer than an attempt
+(02 v1's collapse).
 """
 
 from __future__ import annotations

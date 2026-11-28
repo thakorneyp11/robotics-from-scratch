@@ -64,6 +64,10 @@ SETTLE_S = 1.0
 SPRINT_MAX_S = 4.0  # a sprint that never reaches the switch distance ends the trial
 END_S = 3.0  # after the switch
 PIT_STOP_S = 0.3
+# CPU landing box: long enough that a duck still running END_S after the switch (1.36 m/s at
+# 1.75 A) stays on it; with leap_geometry's 1.5 m, runners that had crossed fell off its far
+# end and were scored as pit falls (step 0 v1: the 1.75 A sprint alone, 15 cm, 3/3)
+LANDING_LEN_CPU = 4.5
 
 
 @dataclass
@@ -82,6 +86,51 @@ class Trial:
     themed: bool = False
     full: bool = False  # per control step obs / action / command (hand-off checks)
     label: str = ""
+    residual: tuple | None = None  # leap = the sprint + this open-loop residual (leap_ceiling)
+
+
+class ResidualSession:
+    """The sprint ONNX plus an open-loop residual from the switch on (leap_ceiling.py): looks
+    like an onnxruntime session to MicroduckSim.control (get_inputs / get_outputs / run)."""
+
+    def __init__(self, base, params):
+        self.base, self.k = base, 0
+        self.table = residual_table(params)
+
+    def get_inputs(self):
+        return self.base.get_inputs()
+
+    def get_outputs(self):
+        return self.base.get_outputs()
+
+    def run(self, names, feeds):
+        out = self.base.run(names, feeds)
+        if self.k < len(self.table):
+            out = [out[0] + self.table[self.k][None, :].astype(np.float32)]
+        self.k += 1
+        return out
+
+
+RES_STEPS = 45  # residual horizon after the switch (control steps, 0.9 s)
+RES_MAX = 0.8  # rad, per joint offset bound
+
+
+def residual_table(params) -> np.ndarray:
+    """(RES_STEPS, 14) offsets from 11 params in [-1, 1]: start step, two phase lengths, then
+    per phase (hip_pitch, knee, ankle) of both legs (right = -left, as HOME), neck_pitch."""
+    p = np.clip(np.asarray(params, float), -1, 1)
+    k0 = int(round((p[0] + 1) * 12.5))  # 0..25 (the edge is ~23 steps after the switch)
+    d1 = 1 + int(round((p[1] + 1) * 4.5))  # 1..10
+    d2 = 1 + int(round((p[2] + 1) * 4.5))
+    tab = np.zeros((RES_STEPS, 14))
+    for phase, (a, b) in enumerate(((k0, k0 + d1), (k0 + d1, k0 + d1 + d2))):
+        hip, knee, ankle, neck = RES_MAX * p[3 + 4 * phase : 7 + 4 * phase]
+        row = np.zeros(14)
+        row[[2, 3, 4]] = hip, knee, ankle
+        row[[11, 12, 13]] = -hip, -knee, -ankle
+        row[5] = neck
+        tab[a : min(b, RES_STEPS)] = row
+    return tab
 
 
 def _session(path: str) -> ort.InferenceSession:
@@ -105,7 +154,7 @@ def scene_for(t: Trial) -> gs.GapScene:
     toe_back = toe0 + d_toe  # base x = 0: the edge sits toe0 + d_toe ahead of the base
     return gs.build(
         t.width, d_toe, takeoff_len=max(lg.RUNUP_LEN, toe_back + 0.2), themed=t.themed,
-        backlash=True, landing_len=lg.LANDING_LEN, platform_width=lg.PLATFORM_WIDTH,
+        backlash=True, landing_len=LANDING_LEN_CPU, platform_width=lg.PLATFORM_WIDTH,
     )  # fmt: skip
 
 
@@ -123,7 +172,9 @@ def run(t: Trial) -> dict:
     dt = sim.control_dt
     sprint_sess = _session(t.sprint)
     leap_sess = None
-    if t.leap == "02":
+    if t.residual is not None:
+        leap_sess = ResidualSession(_session(t.sprint), t.residual)
+    elif t.leap == "02":
         leap_sess = _session(GAP02_ONNX[float(t.max_current)])
     elif t.leap:
         leap_sess = _session(t.leap)
@@ -185,7 +236,9 @@ def run(t: Trial) -> dict:
         if phase == "sprint":
             sk.command = sprint_cmd.copy()
         elif phase == "leap":
-            if t.leap == "02":
+            if t.residual is not None:
+                sk.command = sprint_cmd.copy()  # the sprint never saw the distance slot
+            elif t.leap == "02":
                 sk.command = leap_cmd.copy()
             else:
                 c = sprint_cmd.copy()  # the leap task keeps the sprint's twist (vx 0.4)
@@ -231,25 +284,46 @@ def run(t: Trial) -> dict:
 
 
 def summarise(steps, scene, dt, t_switch, t_pit) -> dict:
-    last = steps[-1]
     com = np.array([s["com"] for s in steps])
-    trunk_z = float(last["base"][2])
-    crossed = t_pit is None and lg.crossed(float(com[-1, 0]), scene.far_x, trunk_z)
+    trunk = np.array([s["base"][2] for s in steps])
+    # crossed: latched the first time the COM is CROSS_MARGIN past the far edge with the trunk
+    # out of the pit (a duck that crosses and later runs off the platform still crossed);
+    # stayed: crossed and never in the pit; at rest: stayed and calm for REST_S at the end
+    over = (com[:, 0] >= scene.far_x + lg.CROSS_MARGIN) & (trunk >= -lg.PIT_MARGIN)
+    crossed = bool(over.any())
+    stayed = crossed and t_pit is None
     speed = np.r_[0.0, np.linalg.norm(np.diff(com, axis=0), axis=1) / dt]
     calm = 0
     for v in speed[::-1]:
         if v >= lg.REST_SPEED:
             break
         calm += 1
-    at_rest = crossed and calm >= lg.rest_steps(dt)
+    at_rest = stayed and calm >= lg.rest_steps(dt)
     # take-off: the last run-up contact before the first landing / pit contact
     first_far = next((i for i, s in enumerate(steps) if s["landing"] or s["pit"]), None)
     i_to = None
     if first_far is not None:
         i_to = max((i for i in range(first_far) if steps[i]["takeoff"]), default=None)
-    out = dict(crossed=bool(crossed), at_rest=bool(at_rest), fell_in_pit=t_pit is not None,
-               switched=t_switch is not None, com_end_past_far=float(com[-1, 0] - scene.far_x),
+    out = dict(crossed=crossed, stayed=bool(stayed), at_rest=bool(at_rest),
+               fell_in_pit=t_pit is not None, switched=t_switch is not None,
+               com_end_past_far=float(com[-1, 0] - scene.far_x),
+               com_max_past_far=float(com[:, 0].max() - scene.far_x),
                end_speed=float(speed[-1]))  # fmt: skip
+    # contact-free take-off numbers: when the trunk root passes the take-off edge (d <= 0)
+    d = np.array([s["d"] for s in steps])
+    past = np.nonzero(d <= 0.0)[0]
+    if len(past) and past[0] > 0:
+        i = int(past[0])
+        out["com_z_edge"] = float(com[i, 2])
+        out["vz_edge"] = float((com[i, 2] - com[i - 1, 2]) / dt)
+        out["vx_edge"] = float((com[i, 0] - com[i - 1, 0]) / dt)
+        low = np.nonzero(com[i:, 2] < lg.REACH_Z)[0]
+        j = i + int(low[0]) if len(low) else len(com) - 1
+        out["rise_edge"] = float(com[i : j + 1, 2].max() - com[i, 2])
+        out["reach"] = float(com[: j + 1, 0].max() - scene.edge_x)  # COM still >= REACH_Z
+        out["airtime_edge"] = float(
+            sum(1 for s in steps[i:j] if not (s["takeoff"] or s["landing"] or s["pit"])) * dt
+        )
     walk = [s for s in steps if s["phase"] == "walkback"]
     if walk:
         out["walk_s"] = len(walk) * dt
@@ -275,7 +349,8 @@ def summarise(steps, scene, dt, t_switch, t_pit) -> dict:
                 break
             flight += 1
         out["flight_s"] = flight * dt
-        out["rise"] = float(com[i_to:first_far + 1, 2].max() - com[i_to, 2])
+        # (no contact-anchored rise: the last run-up contact comes after the root has passed
+        # the edge, so it read 0 even for 02's jumps; rise_edge above is contact-free)
     lx = [s["land_x"] for s in steps if np.isfinite(s["land_x"])]
     out["touchdown_past_edge"] = float(lx[0] - scene.edge_x) if lx else math.nan
     return out

@@ -96,7 +96,7 @@ def episode(env, wrapped, policy) -> dict:
     com_x = robot.data.data.subtree_com[:, robot.indexing.root_body_id, 0]
     return dict(
         w=w, v0=v0, pit=pit, alive=alive,
-        crossed=s["crossed"] & alive, landed=s["landed"] & alive,
+        crossed=s["crossed_ever"], stayed=s["crossed_ever"] & alive, landed=s["landed"] & alive,
         past_far=torch.where(alive, com_x - s["x_far"], torch.full_like(com_x, math.nan)),
     )  # fmt: skip
 
@@ -116,7 +116,8 @@ def grid(a) -> None:
                     continue
                 env, wrapped, runner = build(task_id, bank, amps, widths=widths,
                                              d0=lg.D_SWITCH, t_range=t_range, zero=zero,
-                                             envs=len(widths) * REPS, device=a.device)  # fmt: skip
+                                             envs=len(widths) * a.reps,
+                                             device=a.device)  # fmt: skip
                 for label, ckpt, _ in todo:
                     runner.load(str(ckpt), load_cfg={"actor": True}, strict=True,
                                 map_location=a.device)  # fmt: skip
@@ -127,12 +128,13 @@ def grid(a) -> None:
                         row = dict(label=label, ckpt=str(ckpt), part=part, zero=zero,
                                    width=wv, n=int(m.sum()),
                                    crossed=int(r["crossed"][m].sum()),
+                                   stayed=int(r["stayed"][m].sum()),
                                    landed=int(r["landed"][m].sum()), pit=int(r["pit"][m].sum()),
                                    past_far_med=float(r["past_far"][m].nanmedian()),
                                    v0_med=float(r["v0"][m].median()))  # fmt: skip
                         fh.write(json.dumps(row) + "\n")
                         cells.append(f"{int(wv * 100)}:{row['crossed']}/{row['landed']}")
-                    print(f"{part:4s} {label:>6s} crossed/landed of {REPS}: " + " ".join(cells),
+                    print(f"{part:4s} {label:>6s} crossed/landed of {a.reps}: " + " ".join(cells),
                           flush=True)  # fmt: skip
                 env.close()
 
@@ -188,6 +190,7 @@ def main() -> None:
     ap.add_argument("--zero-iters", nargs="*", type=int, default=[])
     ap.add_argument("--ckpt", nargs="*", default=[], help="label=path/to/model.pt")
     ap.add_argument("--envs", type=int, default=256)
+    ap.add_argument("--reps", type=int, default=REPS * 4, help="grid envs per width")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--device", default="cuda:0")
     a = ap.parse_args()

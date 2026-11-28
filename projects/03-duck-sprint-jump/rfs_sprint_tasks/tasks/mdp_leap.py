@@ -33,7 +33,7 @@ from dataclasses import dataclass
 import torch
 from mjlab.managers.command_manager import CommandTerm, CommandTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
-from rfs_duck_tasks.tasks.mdp import _trunk_z
+from rfs_duck_tasks.tasks.mdp import _com_z, _trunk_z
 
 from rfs_sprint_tasks.tasks.leap_terrain import FAR_EDGE_PATCH, geometry
 
@@ -54,6 +54,7 @@ def leap_state(env) -> dict:
             "best": z.clone(), "gain": z.clone(),
             "rest": torch.zeros(n, dtype=torch.long, device=dev),
             "landed": f.clone(), "landed_paid": f.clone(), "crossed": f.clone(),
+            "crossed_ever": f.clone(),
             "explore": f.clone(),
             "bank_idx": torch.zeros(n, dtype=torch.long, device=dev),
             "level": levels.clone() if levels is not None
@@ -81,6 +82,11 @@ def _update(env, asset) -> dict:
     s["last_step"] = step
     com_x = _com_x(asset)
     p = torch.minimum(com_x - s["x_near"], s["w"] + geometry.CROSS_MARGIN).clamp(min=0.0)
+    # v2: reach counts only while the whole-robot COM is still REACH_Z above the platform tops,
+    # so a longer / higher flight pays more even on a miss (v1, pilot: rise 0 cm in 20/20 CPU
+    # trials; a miss netted -5 however far it got, so nothing paid for lift)
+    high = _com_z(env, asset) >= geometry.REACH_Z
+    p = torch.where(high, p, s["best"])
     s["gain"] = (p - s["best"]).clamp(min=0.0)
     s["best"] = torch.maximum(s["best"], p)
     crossed = (com_x >= s["x_far"] + geometry.CROSS_MARGIN) & (
@@ -91,6 +97,9 @@ def _update(env, asset) -> dict:
     s["rest"] = torch.where(calm, s["rest"] + 1, torch.zeros_like(s["rest"]))
     s["landed"] = s["landed"] | (s["rest"] >= geometry.rest_steps(env.step_dt))
     s["crossed"] = crossed
+    # latched: crossed once, even if the duck then runs on into the next tile's gap (at 1.75 A
+    # a 4 s episode covers more than the 3.4 m to it); the curriculum and the eval read this
+    s["crossed_ever"] = s["crossed_ever"] | crossed
     return s
 
 
@@ -125,10 +134,12 @@ def leap_clawback(
     env, progress_weight: float, landed_weight: float, asset_cfg: SceneEntityCfg = _ROBOT
 ) -> torch.Tensor:
     """Cost (weight -1), in reward units: on the step an episode terminates (pit, NaN; not the
-    timeout), everything leap_progress and leap_landed paid. Declare it after both."""
+    timeout), the landing bonus if it was paid (landed, then slid into the pit). v2 keeps the
+    reach: a miss nets reach - 5, still below a cross (a miss reaches at most what a cross
+    does, and loses the fall penalty). `progress_weight` is kept for the cfg's signature."""
     s = _update(env, env.scene[asset_cfg.name])
     term = env.termination_manager.terminated.float()
-    units = progress_weight * s["best"] / X_SCALE + landed_weight * s["landed_paid"].float()
+    units = landed_weight * s["landed_paid"].float()
     return units * term / env.step_dt
 
 
@@ -230,7 +241,7 @@ def reset_leap_state(
     for key in ("best", "gain"):
         s[key][ids] = 0.0
     s["rest"][ids] = 0
-    for key in ("landed", "landed_paid", "crossed"):
+    for key in ("landed", "landed_paid", "crossed", "crossed_ever"):
         s[key][ids] = False
 
 
@@ -317,17 +328,19 @@ class LeapHandoffCommandCfg(CommandTermCfg):
 
 # --- curriculum ------------------------------------------------------------------------------
 def leap_levels(env, env_ids: torch.Tensor, explore_prob: float = 0.2) -> dict[str, torch.Tensor]:
-    """02's gap_levels on the leap: up one level when the finished episode ended crossed (not in
-    the pit), down one on a termination; an explore_prob share of the resets goes to a harder
-    tile and moves no level. Runs first in _reset_idx, so it reads the finished episode."""
+    """02's gap_levels on the leap: up one level when the finished episode crossed the gap
+    (latched: a duck that crossed and later fell into the next tile's gap still crossed this
+    one), down one on a termination without a crossing; an explore_prob share of the resets goes
+    to a harder tile and moves no level. Runs first in _reset_idx: it reads the finished
+    episode."""
     terrain = env.scene.terrain
     s = leap_state(env)
     ids = env_ids.to(env.device, dtype=torch.long)
     ran = env.episode_length_buf[ids] > 0
     counts = ran & ~s["explore"][ids]
     fell = env.termination_manager.terminated[ids]
-    up = s["crossed"][ids] & ~fell & counts
-    down = fell & counts
+    up = s["crossed_ever"][ids] & counts
+    down = fell & ~s["crossed_ever"][ids] & counts
     terrain.terrain_levels[ids] = s["level"][ids]
     terrain.update_env_origins(ids, up, down)
     s["level"][ids] = terrain.terrain_levels[ids]
