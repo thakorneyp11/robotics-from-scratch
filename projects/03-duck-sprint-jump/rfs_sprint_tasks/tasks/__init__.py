@@ -9,6 +9,7 @@ import rfs_duck_tasks.tasks  # noqa: F401
 from mjlab.tasks.registry import register_mjlab_task
 from mjlab_microduck.tasks import MicroduckOnPolicyRunner
 
+from rfs_sprint_tasks.tasks import leap_env_cfg as _l
 from rfs_sprint_tasks.tasks import sprint_env_cfg as _s
 
 for _task, (_amps, _upright) in _s.TASKS.items():
@@ -17,5 +18,14 @@ for _task, (_amps, _upright) in _s.TASKS.items():
         env_cfg=_s.make_sprint_env_cfg(max_current=_amps, upright=_upright),
         play_env_cfg=_s.make_sprint_env_cfg(play=True, max_current=_amps, upright=_upright),
         rl_cfg=_s.RL_CFGS[_task],
+        runner_cls=MicroduckOnPolicyRunner,
+    )
+
+for _task, (_amps, _bank) in _l.TASKS.items():
+    register_mjlab_task(
+        task_id=_task,
+        env_cfg=_l.make_leap_env_cfg(max_current=_amps, bank=_bank),
+        play_env_cfg=_l.make_leap_env_cfg(play=True, max_current=_amps, bank=_bank),
+        rl_cfg=_l.RL_CFGS[_task],
         runner_cls=MicroduckOnPolicyRunner,
     )
