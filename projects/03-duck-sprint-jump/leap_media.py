@@ -1,20 +1,25 @@
-"""03 part 2's media, the leap: media/leap/hero.gif, chart.png, feasibility.png, compare.mp4.
+"""03 part 2's media, the leap: media/leap/chart.png, feasibility.png, hero.gif, hero_1a0.gif,
+compare.mp4.
 
 Every frame is a CPU chain replay (chain.py: walk back, settle, sprint, leap, in the training-like
-sim), rendered from its recorded physics-step states with a fixed camera. Every number drawn is
-read from data/leap (leap_results.py, feasibility.py, leap_step0.py) or from the replay on screen.
+sim), rendered from its recorded physics-step states with fixed cameras. Every number drawn is
+read from data/leap (feasibility.py, leap_step0.py, leap_ceiling.py) or from the replay on screen.
 A missing data file skips what needs it and says which command makes it.
 
-  hero         one full stunt from the edge (start "walk"): the walk back at 2x, the settle and
-               the sprint in real time, the leap at 0.25x (states rendered densely, not blended)
-  chart        crossed rate vs gap width at R = 1.2 m: each leap run's best checkpoint
-               (results.json, select_<run>.parquet) and the step-0 baselines for its sprint
-  feasibility  the planner's table (feasibility_<run>.json): at rest and crossed, width x run-up
+  chart        the finding: crossed-and-stayed share vs gap width at each width's best run-up
+               (feasibility_<run>.json), one line per run; the sprint alone (step-0 baselines)
+               and the open-loop ceiling (ceiling_<sprint>.json) for scale
+  feasibility  the planner's tables, one panel per run: stayed rate per (width, run-up), k/n
+  hero         one full stunt from the edge (start "walk"): the walk back sped up, the settle and
+               the sprint in real time, the leap at 0.25x (states rendered densely, not blended).
+               hero.gif: 1.75 A at 20 cm from 0.3 m; hero_1a0.gif: 1.0 A at 15 cm (the real
+               servos' current) from its table's best run-up
   compare      one width, standing at R = 1.2 m: the sprint alone, the sprint then 02's leap, the
-               sprint then the new leap; then the planner's refusals (planner_<run>.parquet)
+               new leap at 1.0 A and at 1.75 A; then one planner card per run
 
-  uv run --no-sync python leap_media.py [--quick] [--only hero,chart,feasibility,compare]
-      [--run leap_upright_1a0] [--iter 1200] [--width 0.15] [--data DIR] [--out DIR]
+  uv run --no-sync python leap_media.py [--quick] [--only chart,feasibility,hero,compare]
+      [--hero-run leap_any_1a75] [--hero-width 0.20] [--hero-runup 0.3] [--seed N]
+      [--compare-width 0.15] [--data DIR] [--out DIR]
 """
 
 from __future__ import annotations
@@ -34,6 +39,7 @@ import leap_geometry as lg
 import leap_results as lr
 import leap_step0 as l0
 import matplotlib.pyplot as plt
+import mujoco
 import numpy as np
 import pandas as pd
 from ducks import microduck as md
@@ -49,14 +55,18 @@ FPS = st.FPS
 DT = md.SIM_DT * md.DECIMATION  # one control step (chain.py's steps)
 SLOW = 0.25
 WALK_SPEED = 2.0
-CHART_R = lr.SELECT_R
-DEFAULT_RUN = "leap_upright_1a0"
+STAND_R = lr.SELECT_R  # the standing comparisons' run-up (m)
+ORDER = ("leap_upright_1a0", "leap_any_1a0", "leap_any_1a75")
+HERO = ("leap_any_1a75", 0.20, 0.3)  # (run, width, run-up): the widest reliable stunt
+HERO_1A0 = ("leap_any_1a0", 0.15, None)  # the real servos' current; run-up: the table's best
+COMPARE_1A0, COMPARE_HI = "leap_any_1a0", "leap_any_1a75"
 HERO_SIZE = (360, 640)
 HERO_TEXT = 15  # > 1/40 of 360 px
-NEED_K, NEED_N = 2, 3  # "crossed in >= 2 of 3": leap_results.widest's bar
-NEED, NEED_TXT = NEED_K / NEED_N, f"{NEED_K}/{NEED_N}"
+HERO_SEEDS = range(10)
+OUTCOME = "stayed"  # the planner's outcome: crossed and never in the pit
 D_SLOW = 0.15  # the slow motion starts when the live distance falls to this (m)
 PHASE = {"walkback": "walk back", "settle": "settle", "sprint": "sprint", "leap": "leap"}
+CHART_PT = 12  # chart text (pt): >= 1/40 of the saved height at 150 dpi
 
 
 # --- data ------------------------------------------------------------------------------------
@@ -71,70 +81,8 @@ def _json(name: str) -> dict | None:
 
 
 def _missing(what: str, name: str, make: str) -> None:
-    print(f"  skip {what}: {DATA / name} is missing (make it: uv run --no-sync python {make})",
+    print(f"  skip {what}: {rel(name)} is missing (make it: uv run --no-sync python {make})",
           flush=True)  # fmt: skip
-
-
-def results() -> dict:
-    return _json("results.json") or {}
-
-
-def select(run: str) -> pd.DataFrame | None:
-    return _parquet(f"select_{run}.parquet")
-
-
-def leap_runs() -> list[str]:
-    """Runs with CPU selection trials, feasibility.RUNS order first."""
-    found = {p.stem.removeprefix("select_") for p in DATA.glob("select_*.parquet")
-             if not p.stem.endswith("_reference")}  # fmt: skip
-    return [r for r in fz.RUNS if r in found] + sorted(found - set(fz.RUNS))
-
-
-def best_of(run: str) -> int | None:
-    if run in results():
-        return int(results()[run]["best"])
-    sel = select(run)
-    return lr.best_iter(sel) if sel is not None and len(sel) else None
-
-
-def default_run() -> str:
-    """DEFAULT_RUN if it has results, else the first run with results, else one with ONNX."""
-    known = [*results(), *leap_runs()]
-    if known:
-        return DEFAULT_RUN if DEFAULT_RUN in known else known[0]
-    trained = [r for r in fz.RUNS if lr.checkpoints(r)]
-    return DEFAULT_RUN if DEFAULT_RUN in trained else (trained[0] if trained else DEFAULT_RUN)
-
-
-def default_iter(run: str) -> int:
-    b = best_of(run)
-    if b is not None:
-        return b
-    its = lr.checkpoints(run)
-    if not its:
-        raise SystemExit(f"no checkpoints in data/training/{run}/ (iter_NNNN.onnx)")
-    return its[-1]
-
-
-def sprint_of(run: str) -> tuple[str, float]:
-    return fz.RUNS.get(run, fz.RUNS[DEFAULT_RUN])
-
-
-def sprint_name(sprint: str) -> str | None:
-    """leap_step0's name of a sprint ONNX (its baseline labels are '<name>/sprint', '/02')."""
-    return next((k for k, (p, _) in l0.SPRINTS.items() if p == sprint), None)
-
-
-def rate(df: pd.DataFrame, key: str = "crossed") -> pd.DataFrame:
-    """Per width: k (count), n (trials), rate."""
-    g = df.groupby("width")[key].agg(k="sum", n="size").sort_index()
-    g["rate"] = g["k"] / g["n"]
-    return g
-
-
-def widest(g: pd.DataFrame, need: float = NEED) -> float | None:
-    ok = g.index[g["rate"] >= need - 1e-9]
-    return float(ok.max()) if len(ok) else None
 
 
 def rel(name: str) -> str:
@@ -143,8 +91,72 @@ def rel(name: str) -> str:
     return str(p.relative_to(HERE)) if p.is_relative_to(HERE) else str(p)
 
 
+def table_runs() -> list[str]:
+    """Runs with a feasibility table, ORDER first."""
+    found = {p.stem.removeprefix("feasibility_") for p in DATA.glob("feasibility_*.json")}
+    return [r for r in ORDER if r in found] + sorted(found - set(ORDER))
+
+
+def table(run: str) -> tuple[fz.Table, dict] | None:
+    js = _json(f"feasibility_{run}.json")
+    return (fz.Table(js), js) if js is not None else None
+
+
+def run_iter(run: str) -> int:
+    """The checkpoint the table was measured with, else results.json's best, else the latest."""
+    js = _json(f"feasibility_{run}.json")
+    if js and "iter" in js:
+        return int(js["iter"])
+    res = _json("results.json") or {}
+    if run in res:
+        return int(res[run]["best"])
+    its = lr.checkpoints(run)
+    if not its:
+        raise SystemExit(f"no checkpoints in data/training/{run}/ (iter_NNNN.onnx)")
+    return its[-1]
+
+
+def sprint_of(run: str) -> tuple[str, float]:
+    return fz.RUNS[run]
+
+
+def sprint_name(sprint: str) -> str | None:
+    """leap_step0's name of a sprint ONNX (its baseline labels are '<name>/sprint', '/02')."""
+    return next((k for k, (p, _) in l0.SPRINTS.items() if p == sprint), None)
+
+
+def amps_txt(a: float) -> str:
+    s = f"{a:g}"
+    return f"{s if '.' in s else s + '.0'} A"
+
+
+def style(name: str) -> str:
+    return "upright" if "upright" in name else "any-pose"
+
+
+def label(run: str) -> str:
+    return f"{amps_txt(sprint_of(run)[1])} · {style(run)} run-up"
+
+
+def best_cell(tab: fz.Table, w: float, key: str = OUTCOME) -> tuple[float, float, int]:
+    """(rate, run-up, n) of the width's best run-up (ties: the shortest)."""
+    R = max(sorted(tab.runups), key=lambda r: tab.rate[key][(float(w), r)])
+    return tab.rate[key][(float(w), R)], R, tab.n[(float(w), R)]
+
+
+def widest_ok(tab: fz.Table, key: str = OUTCOME) -> tuple[float, float] | None:
+    """(width, run-up) of the widest gap whose best run-up reaches fz.MIN_RATE."""
+    ok = [(float(w), best_cell(tab, w, key)[1]) for w in tab.widths
+          if best_cell(tab, w, key)[0] >= fz.MIN_RATE - 1e-9]  # fmt: skip
+    return max(ok) if ok else None
+
+
 def cm(w: float | None, none: str = "none") -> str:
-    return none if w is None else f"{w * 100:.0f} cm"
+    return none if w is None else f"{round(w * 100, 1):g} cm"
+
+
+def pct(x: float) -> str:
+    return f"{x:.0%}".replace("%", " %")
 
 
 # --- replays ---------------------------------------------------------------------------------
@@ -180,15 +192,31 @@ def in_pit(s: dict) -> bool:
     return float(s["base"][2]) < -lg.PIT_MARGIN
 
 
+def good(out: dict) -> bool:
+    sm = out["summary"]
+    return bool(sm["crossed"] and sm.get(OUTCOME, not sm["fell_in_pit"]))
+
+
 def outcome(out: dict) -> tuple[str, str]:
     sm = out["summary"]
     if sm["crossed"] and sm["fell_in_pit"]:  # chain.py latches crossed; it may fall after
         return "crossed, then fell", theme.BAD
     if sm["crossed"]:
-        return ("crossed · at rest" if sm["at_rest"] else "crossed, still moving"), theme.ACCENT
+        return ("crossed · at rest" if sm["at_rest"] else "crossed · stayed on"), theme.ACCENT
     if sm["fell_in_pit"]:
         return "in the pit", theme.BAD
     return "did not cross", theme.FG
+
+
+def t_calm(out: dict) -> float | None:
+    """Start of the final stretch with the whole-robot COM slower than REST_SPEED (chain.py's
+    at-rest test), or None if it is still moving at the end."""
+    com = np.array([s["com"] for s in out["steps"]])
+    speed = np.r_[0.0, np.linalg.norm(np.diff(com, axis=0), axis=1) / DT]
+    k = len(speed)
+    while k > 0 and speed[k - 1] < lg.REST_SPEED:
+        k -= 1
+    return out["steps"][k]["t"] if k < len(speed) else None
 
 
 def edge_marks(scene: dict) -> Callable[[int], list]:
@@ -207,91 +235,102 @@ def segment_frames(out: dict, segs: list[tuple[float, float, float, dict]], size
     for t0, t1, sp, cam in segs:
         if t1 <= t0:
             continue
-        for j, f in enumerate(out["film"].frames(t0, t1, size, cam, speed=sp, overlay=ov,
-                                                 attrib=attrib)):  # fmt: skip
+        if "track_max" in cam:
+            gen = tracked_frames(out, t0, t1, size, cam, sp, ov, attrib)
+        else:
+            gen = out["film"].frames(t0, t1, size, cam, speed=sp, overlay=ov, attrib=attrib)
+        for j, f in enumerate(gen):
             yield text(f, t0 + j * sp / FPS, sp)
+
+
+def tracked_frames(out: dict, t0: float, t1: float, size, cam: dict, speed: float,
+                   overlay: Callable, attrib: bool) -> Iterator[np.ndarray]:  # fmt: skip
+    """02's Film.frames with the camera's x following the trunk (0.4 s moving average of the
+    20 ms steps' base x), never past cam["track_max"]: the leap tiles keep the duck large."""
+    film = out["film"]
+    bx = np.array([float(s["base"][0]) for s in out["steps"]])
+    k = max(1, round(0.4 / DT))
+    xs = np.convolve(np.pad(bx, (k // 2, k - k // 2 - 1), mode="edge"), np.ones(k) / k, "valid")
+    c = render.free_camera(**{a: v for a, v in cam.items() if a != "track_max"})
+    d = mujoco.MjData(film.model)
+    n = max(1, round((t1 - t0) / speed * FPS))
+    with render.Renderer(film.model, size, camera=c) as r:
+        for j in range(n):
+            i = min(max(int(round((t0 + j * speed / FPS) / md.SIM_DT)), 0), len(film.qpos) - 1)
+            d.qpos[:] = film.qpos[i]
+            mujoco.mj_forward(film.model, d)
+            c.lookat[0] = min(xs[min(i // md.DECIMATION, len(xs) - 1)], cam["track_max"])
+            r.update(d)
+            img = m02.draw2d(r._r.render().copy(), r.scene, overlay(i), size)
+            yield m02.attribute(img) if attrib else img
 
 
 def seconds_of(segs) -> float:
     return sum(max(t1 - t0, 0.0) / sp for t0, t1, sp, _ in segs)
 
 
+def view_cam(x0: float, x1: float, z: float, size, min_dist: float = 0.9,
+             elevation: float = -8.0) -> dict:  # fmt: skip
+    """A fixed side camera whose view spans world x in [x0, x1] (fovy 45)."""
+    per_m = 2 * math.tan(math.radians(22.5)) * size[1] / size[0]  # view width per metre away
+    return dict(lookat=((x0 + x1) / 2, 0.0, z), distance=max((x1 - x0) / per_m, min_dist),
+                azimuth=90.0, elevation=elevation)  # fmt: skip
+
+
 # --- hero ------------------------------------------------------------------------------------
 def pick_stunt(run: str, it: int, width: float | None, runup: float | None,
                seed: int | None) -> tuple[float, float, int, str]:  # fmt: skip
-    """(width, run-up, seed, where they came from). The planner's trials first (the widest width
-    it jumped and crossed, at rest if any), then results.json's widest CPU gap at R = 1.2, then
-    15 cm. A seed not given by the data: the first of 0-4 whose stunt crosses (else 0)."""
+    """(width, run-up, seed, where they came from). A width without a run-up gets its table's
+    best run-up; a seed: the first of HERO_SEEDS whose stunt crosses and stays (at rest if any
+    does). If none does (or
+    no width is given): the planner's widest jumped width, its run-up and a seed that stayed."""
+    sprint, amps = sprint_of(run)
+    leap = fz.leap_onnx(run, it)
+    tb = table(run)
     src = "given"
+    if width is not None and runup is None:
+        runup, src = (
+            (best_cell(tb[0], width)[1], "table's best run-up") if tb else (STAND_R, "default")
+        )
+    if width is not None and seed is None:
+        outs = {s: stunt(width, runup, leap, "walk", s, sprint, amps) for s in HERO_SEEDS}
+        ok = [s for s, o in outs.items() if good(o)]
+        seed = next((s for s in ok if outs[s]["summary"]["at_rest"]), ok[0] if ok else None)
+        print(f"  seeds {HERO_SEEDS.start}-{HERO_SEEDS.stop - 1} at {cm(width)}, R {runup:g} m:"
+              f" {len(ok)} crossed and stayed on", flush=True)  # fmt: skip
+        if seed is not None:
+            return width, runup, seed, f"{src}, seed search"
+        print(f"  hero: no seed in {HERO_SEEDS} crosses and stays at {cm(width)}, R {runup:g} m;"
+              " falling back to the planner", flush=True)  # fmt: skip
+    elif width is not None:
+        return width, runup, seed, src
     pl = _parquet(f"planner_{run}.parquet")
-    if width is None and pl is not None and "crossed" in pl:
-        j = pl[pl["jumped"].astype(bool) & pl["crossed"].fillna(False).astype(bool)]
+    if pl is not None and OUTCOME in pl:
+        j = pl[pl["jumped"].astype(bool) & pl[OUTCOME].fillna(False).astype(bool)]
         if len(j):
             j = j[j["at_rest"].astype(bool)] if j["at_rest"].any() else j
             r = j.sort_values(["width", "seed"], ascending=[False, True]).iloc[0]
-            width = float(r["width"])
-            runup = float(r["runup"]) if runup is None else runup
-            seed = int(r["seed"]) if seed is None else seed
-            src = f"planner_{run}.parquet"
-    if width is None:
-        w = results().get(run, {}).get("widest_cpu")
-        sel = select(run)
-        if not w and sel is not None and it in set(sel["iter"]):
-            w = lr.widest(sel[sel["iter"] == it])
-        width, src = (float(w), "results / select") if w else (0.15, "default 15 cm")
-    runup = CHART_R if runup is None else runup
-    if seed is None:
-        sprint, amps = sprint_of(run)
-        leap = fz.leap_onnx(run, it)
-        seed = next((s for s in range(5)
-                     if stunt(width, runup, leap, "walk", s, sprint, amps)["summary"]["crossed"]),
-                    0)  # fmt: skip
-    return width, runup, seed, src
+            return float(r["width"]), float(r["runup"]), int(r["seed"]), f"planner_{run}.parquet"
+    return (width or 0.15), (runup or STAND_R), (seed or 0), "default"
 
 
-def span_cam(x0: float, x1: float, z: float, min_dist: float = 0.9) -> dict:
-    """A fixed side camera whose view spans world x in [x0, x1] (hero frame, fovy 45)."""
-    per_m = 2 * math.tan(math.radians(22.5)) * HERO_SIZE[1] / HERO_SIZE[0]  # view width / dist
-    return dict(lookat=((x0 + x1) / 2, 0.0, z), distance=max((x1 - x0) / per_m, min_dist),
-                azimuth=90.0, elevation=-8.0)  # fmt: skip
-
-
-def hero_cams(scene: dict, runup: float) -> tuple[dict, dict]:
-    """Two fixed side cameras: wide (the walk-back end of the run-up to the landing platform)
-    and close (the edge, the gap, the landing)."""
-    wide = span_cam(scene["edge_x"] - runup - 0.25, scene["far_x"] + 0.35, 0.08, 1.15)
-    close = span_cam(scene["edge_x"] - 0.5, scene["far_x"] + 0.5, 0.09)
-    return wide, close
-
-
-def t_calm(out: dict) -> float | None:
-    """Start of the final stretch with the whole-robot COM slower than REST_SPEED (chain.py's
-    at-rest test), or None if it is still moving at the end."""
-    com = np.array([s["com"] for s in out["steps"]])
-    speed = np.r_[0.0, np.linalg.norm(np.diff(com, axis=0), axis=1) / DT]
-    k = len(speed)
-    while k > 0 and speed[k - 1] < lg.REST_SPEED:
-        k -= 1
-    return out["steps"][k]["t"] if k < len(speed) else None
-
-
-def hero(run: str | None = None, it: int | None = None, width: float | None = None,
-         runup: float | None = None, seed: int | None = None,
-         quick: bool = False) -> Path:  # fmt: skip
-    run = run or default_run()
-    it = default_iter(run) if it is None else it
+def hero(run: str, width: float | None = None, runup: float | None = None,
+         seed: int | None = None, quick: bool = False, name: str = "hero.gif",
+         it: int | None = None) -> Path:  # fmt: skip
+    it = run_iter(run) if it is None else it
     width, runup, seed, src = pick_stunt(run, it, width, runup, seed)
     sprint, amps = sprint_of(run)
     out = stunt(width, runup, fz.leap_onnx(run, it), "walk", seed, sprint, amps)
-    print(f"  hero: {run} it {it}, {cm(width)}, R {runup:g} m, seed {seed} ({src}): "
+    print(f"  {name}: {run} it {it}, {cm(width)}, R {runup:g} m, seed {seed} ({src}): "
           f"{outcome(out)[0]}", flush=True)  # fmt: skip
-    wide, close = hero_cams(out["scene"], runup)
+    sm, sc = out["summary"], out["scene"]
+    wide = view_cam(sc["edge_x"] - runup - 0.25, sc["far_x"] + 0.35, 0.08, HERO_SIZE, 1.15)
+    close = view_cam(sc["edge_x"] - 0.5, sc["far_x"] + 0.5, 0.09, HERO_SIZE)
     t_settle = t_first(out, lambda s: s["phase"] != "walkback", 0.0)
     t_switch = t_first(out, lambda s: s["phase"] == "leap", t_last(out))
     t_slow = t_first(out, lambda s: s["phase"] == "leap" and s["d"] <= D_SLOW, t_switch)
     slow_s = 0.5 if quick else 0.8
     t_pit = t_first(out, in_pit)
-    sm, sc = out["summary"], out["scene"]
     t_rest = t_calm(out) if sm["at_rest"] else None
     t_end = t_slow + slow_s + (0.5 if quick else 1.2)
     if t_rest is not None:  # stay until the at-rest test has passed on screen
@@ -301,8 +340,8 @@ def hero(run: str | None = None, it: int | None = None, width: float | None = No
                       and s["com"][0] >= sc["far_x"] + lg.CROSS_MARGIN)  # fmt: skip
     # the tail: the close camera, widened if the duck runs on past its right side
     x_tail = max(float(s["base"][0]) for s in out["steps"] if s["t"] >= t_slow)
-    tail = close if x_tail <= sc["far_x"] + 0.3 else span_cam(sc["edge_x"] - 0.4, x_tail + 0.3,
-                                                             0.09)  # fmt: skip
+    tail = close if x_tail <= sc["far_x"] + 0.3 else view_cam(sc["edge_x"] - 0.4, x_tail + 0.3,
+                                                             0.09, HERO_SIZE)  # fmt: skip
 
     def plan(walk: float) -> list:
         return [(0.0, t_settle, walk, wide), (t_settle, t_switch, 1.0, wide),
@@ -316,10 +355,10 @@ def hero(run: str | None = None, it: int | None = None, width: float | None = No
     if not quick and seconds_of(segs) < 6.0:  # hold the last state (Film clamps past the end)
         segs.append((t_end, t_end + 6.0 - seconds_of(segs), 1.0, tail))
     secs = seconds_of(segs)
-    print(f"  hero: {secs:.1f} s, walk-back at {walk:g}x", flush=True)
+    print(f"  {name}: {secs:.1f} s, walk-back at {walk:g}x", flush=True)
     if not quick and secs > 15.0:
-        raise SystemExit(f"hero would be {secs:.1f} s (> 15 s) even with the walk-back at {walk}x")
-    head = f"gap {cm(width)} · run-up {runup:g} m · {run} it {it}"
+        raise SystemExit(f"{name} would be {secs:.1f} s (> 15 s), walk-back at {walk}x")
+    head = f"{amps_txt(amps)} · {style(run)} · gap {cm(width)} · run-up {runup:g} m · it {it}"
     end_txt, end_col = outcome(out)
 
     def verdict(t: float) -> tuple[str, str] | None:
@@ -327,6 +366,8 @@ def hero(run: str | None = None, it: int | None = None, width: float | None = No
         if t_pit is not None:
             return (end_txt, end_col) if t >= t_pit else None
         if t_rest is not None and t >= t_rest + lg.REST_S:
+            return end_txt, end_col
+        if sm["crossed"] and t >= t_end - 0.5:
             return end_txt, end_col
         if sm["crossed"] and t_cross is not None and t >= t_cross:
             return "crossed", theme.ACCENT
@@ -346,12 +387,12 @@ def hero(run: str | None = None, it: int | None = None, width: float | None = No
         return f
 
     OUT.mkdir(parents=True, exist_ok=True)
-    return st.write_gif(OUT / "hero.gif", lambda: segment_frames(out, segs, HERO_SIZE, text),
+    return st.write_gif(OUT / name, lambda: segment_frames(out, segs, HERO_SIZE, text),
                         width=HERO_SIZE[1], gif_fps=12)  # fmt: skip
 
 
 # --- charts ----------------------------------------------------------------------------------
-def _spread(ax, ys: list[float], gap_pt: float = 13.0) -> list[float]:
+def _spread(ax, ys: list[float], gap_pt: float) -> list[float]:
     """dy offsets (points) that keep end labels at least gap_pt apart (in label order)."""
     fig = ax.figure
     px = [ax.transData.transform((0, y))[1] for y in ys]
@@ -363,134 +404,172 @@ def _spread(ax, ys: list[float], gap_pt: float = 13.0) -> list[float]:
     return [(new[i] - px[i]) * 72 / fig.dpi for i in range(len(ys))]
 
 
-def chart(path: Path | None = None) -> Path:
-    """Crossed rate vs gap width (CPU chain, standing at R = 1.2 m)."""
-    path = path or OUT / "chart.png"
-    theme.apply_mpl()
-    lines = []  # (label, widths, rates, colour, style, run or None)
-    best_run, best_key = None, None
-    for run in leap_runs():
-        sel = select(run)
-        b = best_of(run)
-        if sel is None or b is None or b not in set(sel["iter"]):
+def x_limit(series: list[pd.Series], grid: list[float]) -> float:
+    """The widest width any series is above zero, plus one grid step (everything wider is 0)."""
+    nz = [float(w) for s in series for w, v in s.items() if v > 0]
+    top = max(nz) if nz else grid[0]
+    wider = [w for w in grid if w > top + 1e-9]
+    return wider[0] if wider else grid[-1]
+
+
+def ceilings() -> list[tuple[str, float, pd.DataFrame]]:
+    """(sprint name, amps, per-width crossed k / n / rate) of each open-loop ceiling check."""
+    out = []
+    for p in sorted(DATA.glob("ceiling_*.json")):
+        js = json.loads(p.read_text())
+        rows = pd.DataFrame(js.get("check", []))
+        if not len(rows):
             continue
-        g = rate(sel[sel["iter"] == b])
-        lines.append([f"{run} · it {b}", g, None, "-", run])
-        key = (widest(g) or 0.0, int(g["k"].sum()))
-        if best_key is None or key > best_key:
-            best_run, best_key = run, key
-    leap_cols = iter([theme.FG, theme.MUTED, theme.DIM])
-    for ln in lines:
-        ln[2] = theme.ACCENT if ln[4] == best_run else next(leap_cols, theme.DIM)
-    sprint, _ = sprint_of(best_run or default_run())
-    name = sprint_name(sprint)
+        g = rows.groupby("width")["crossed"].agg(k="sum", n="size").sort_index()
+        g["rate"] = g["k"] / g["n"]
+        out.append((js.get("sprint", p.stem.removeprefix("ceiling_")), float(js.get("amps", 0)), g))
+    return out
+
+
+def chart(path: Path | None = None) -> Path | None:
+    """Crossed-and-stayed share vs gap width at each width's best run-up, one line per run."""
+    path = path or OUT / "chart.png"
+    runs = table_runs()
+    if not runs:
+        _missing("chart", "feasibility_<run>.json", "feasibility.py table --run R --iter N")
+        return None
+    theme.apply_mpl()
+    leap = {}
+    for run in runs:
+        tab, _ = table(run)
+        cells = [best_cell(tab, w) for w in tab.widths]
+        leap[run] = pd.DataFrame({"rate": [c[0] for c in cells], "R": [c[1] for c in cells],
+                                  "n": [c[2] for c in cells]}, index=tab.widths)  # fmt: skip
+    one = [r for r in runs if sprint_of(r)[1] == 1.0]
+    best1 = max(one, key=lambda r: ((widest_ok(table(r)[0]) or (0, 0))[0],
+                                    leap[r]["rate"].sum()), default=None)  # fmt: skip
+    hi_cols = iter([theme.FG, theme.DIM])
+    lines = []  # (label, series, colour, linestyle, marker, filled, lw)
+    for run in runs:
+        a = sprint_of(run)[1]
+        col = (
+            theme.ACCENT
+            if run == best1
+            else (theme.MUTED if a == 1.0 else next(hi_cols, theme.DIM))
+        )
+        lines.append((label(run), leap[run]["rate"], col, "-", "o", True,
+                      2.8 if run == best1 else 2.0))  # fmt: skip
     bl = _parquet("step0_baselines.parquet")
-    base = {}
-    if bl is not None and name:
-        bl = bl[(bl["runup"] == CHART_R) & (bl["start"] == "stand")]
-        for tag, lab, col, ls in (("sprint", "sprint alone", theme.MUTED, "--"),
-                                  ("02", "sprint, then 02's leap", theme.FG, ":")):  # fmt: skip
-            b = bl[bl["label"] == f"{name}/{tag}"]
-            if len(b):
-                base[tag] = rate(b)
-                lines.append([lab, base[tag], col, ls, None])
-    elif bl is None:
+    nb = set()
+    if bl is None:
         _missing("chart baselines", "step0_baselines.parquet", "leap_step0.py")
-    if not lines:
-        print("  skip chart: no leap selection and no baselines", flush=True)
-        return path
-    fig, ax = plt.subplots(figsize=(11, 6.2), layout="constrained")
-    xs_all = sorted({w for _, g, *_ in lines for w in g.index})
-    for _lab, g, col, ls, run in sorted(lines, key=lambda ln: ln[2] == theme.ACCENT):
-        ax.plot(g.index * 100, g["rate"], color=col, ls=ls, lw=2.6 if run == best_run else 1.8,
-                marker="o", ms=4 if run else 3, zorder=3 if run else 2)  # fmt: skip
-    ax.axhline(NEED, color=theme.LINE, lw=1, zorder=1)
-    ax.text(xs_all[-1] * 100, NEED + 0.02, NEED_TXT, color=theme.MUTED, fontsize=10, ha="right",
-            family=theme.MONO_FAMILY)  # fmt: skip
-    ax.set_xlim(xs_all[0] * 100 - 1, xs_all[-1] * 100 + 1)
-    ax.set_ylim(-0.04, 1.06)
-    ax.set_xticks([w * 100 for w in xs_all])
-    ax.set_xlabel("gap width (cm)")
-    ax.set_ylabel("crossed (share of CPU runs)")
-    theme.style_axes(ax)
-    ends = [float(g["rate"].iloc[-1]) for _, g, *_ in lines]
-    for (lab, g, col, _, _), dy in zip(lines, _spread(ax, ends), strict=True):
-        theme.end_label(ax, g.index[-1] * 100, g["rate"].iloc[-1], lab, col, dy=dy, fontsize=10)
-    n = sorted({int(v) for _, g, *_ in lines for v in g["n"]})
-    bw = {k: widest(g) for k, g in base.items()}
-    if best_run:
-        g = next(ln[1] for ln in lines if ln[4] == best_run)
-        lo, hi = g.index.min() * 100, g.index.max() * 100
-        lw = widest(g)
-        title = (f"The trained leap crosses gaps up to {cm(lw)}" if lw is not None else
-                 f"The trained leap crosses none of the {lo:.0f}-{hi:.0f} cm gaps")  # fmt: skip
-        title += f" in >= {NEED_TXT} of runs"
-        if base:
-            title += (f"; the sprint alone {cm(bw.get('sprint'))}, then 02's leap "
-                      f"{cm(bw.get('02'))}")  # fmt: skip
-        sub = (f"Best checkpoint per run (results.json / leap_results.py). CPU chain, training-like"
-               f" sim, standing at R = {CHART_R:g} m, {'/'.join(map(str, n))} seeds per "
-               "width.")  # fmt: skip
     else:
-        title = (f"Without a trained leap, the widest gap crossed in >= {NEED_TXT} of runs: the "
-                 f"sprint alone {cm(bw.get('sprint'))}, then 02's leap "
-                 f"{cm(bw.get('02'))}")  # fmt: skip
-        sub = (f"No leap run selected yet ({rel('select_<run>.parquet')}: leap_results.py "
-               f"--cpu). CPU chain, standing at R = {CHART_R:g} m, "
-               f"{'/'.join(map(str, n))} seeds per width.")  # fmt: skip
-    ax.set_title(title, loc="left", fontsize=14)
-    fig.suptitle(sub, x=0.01, ha="left", fontsize=11, color=theme.MUTED)
+        bl = bl[(bl["runup"] == STAND_R) & (bl["start"] == "stand")]
+        for name in dict.fromkeys(sprint_name(sprint_of(r)[0]) for r in runs):
+            b = bl[bl["label"] == f"{name}/sprint"]
+            if name and len(b):
+                g = b.groupby("width")["crossed"].agg(["sum", "size"])
+                nb |= set(g["size"])
+                amps = l0.SPRINTS[name][1]
+                lines.append((f"sprint alone · {amps_txt(amps)} {style(name)}",
+                              g["sum"] / g["size"], theme.DIM, "--", "o", True, 1.4))  # fmt: skip
+    nc = set()
+    for name, amps, g in ceilings():
+        nc |= set(g["n"])
+        lines.append((f"open-loop ceiling · {amps_txt(amps)} {style(name)}", g["rate"],
+                      theme.MUTED, ":", "o", False, 1.2))  # fmt: skip
+    grid = sorted({float(w) for _, s, *_ in lines for w in s.index})
+    xmax = x_limit([s for _, s, *_ in lines], grid)
+    lines = [(lb, s[s.index <= xmax + 1e-9], *rest) for lb, s, *rest in lines]
+    fig, ax = plt.subplots(figsize=(13, 7.2), layout="constrained")
+    for _lb, s, col, ls, mk, filled, lw in sorted(lines, key=lambda ln: ln[2] == theme.ACCENT):
+        ax.plot(s.index * 100, s.values, color=col, ls=ls, lw=lw, marker=mk, ms=7 if filled else 8,
+                mfc=col if filled else theme.BG, mec=col, mew=1.5,
+                zorder=4 if col == theme.ACCENT else 3)  # fmt: skip
+    ax.axhline(fz.MIN_RATE, color=theme.LINE, lw=1, zorder=1)
+    xs = [w for w in grid if w <= xmax + 1e-9]
+    ax.text(xs[-1] * 100, fz.MIN_RATE + 0.015, f"planner bar {pct(fz.MIN_RATE)}", ha="right",
+            color=theme.MUTED, fontsize=CHART_PT, family=theme.MONO_FAMILY)  # fmt: skip
+    ax.set_xlim(xs[0] * 100 - 1, xs[-1] * 100 + 1)
+    ax.set_ylim(-0.04, 1.08)
+    ax.set_xticks([w * 100 for w in xs], [f"{round(w * 100, 1):g}" for w in xs])
+    ax.tick_params(labelsize=CHART_PT)
+    ax.set_xlabel("gap width (cm)", fontsize=CHART_PT)
+    ax.set_ylabel("share of runs that crossed and stayed on", fontsize=CHART_PT)
+    theme.style_axes(ax)
+    ends = [float(s.values[-1]) for _, s, *_ in lines]
+    for (lb, s, col, *_), dy in zip(lines, _spread(ax, ends, CHART_PT + 3), strict=True):
+        theme.end_label(ax, s.index[-1] * 100, s.values[-1], lb, col, dx=12, dy=dy,
+                        fontsize=CHART_PT)  # fmt: skip
+    by_amps = {}
+    for run in runs:
+        a = sprint_of(run)[1]
+        w = widest_ok(table(run)[0])
+        if w and (a not in by_amps or w[0] > by_amps[a][0]):
+            by_amps[a] = (w[0], run)
+    parts = [f"{cm(w)} at {amps_txt(a)}" + (" (the real servos)" if a == 1.0 else "")
+             for a, (w, _) in sorted(by_amps.items())]  # fmt: skip
+    title = (f"With its best run-up, the duck crosses and stays on in >= {pct(fz.MIN_RATE)} of "
+             "runs up to " + ", ".join(parts) if parts else
+             f"No gap is crossed and stayed on in >= {pct(fz.MIN_RATE)} of runs")  # fmt: skip
+    nl = sorted({int(v) for d in leap.values() for v in d["n"]})
+    sub = (f"Leap lines: each width at its best run-up in the feasibility table (CPU chain, "
+           f"training-like sim, walk-back start, n = {'/'.join(map(str, nl))} per cell). "
+           f"Sprint alone: step-0 baselines, standing at R = {STAND_R:g} m, crossed, n = "
+           f"{'/'.join(map(str, sorted(nb))) or '-'}. Open-loop ceiling: the best scripted "
+           f"take-off (leap_ceiling.py), crossed, n = {'/'.join(map(str, sorted(nc))) or '-'}. "
+           f"Every series is 0 beyond {cm(xs[-1])}.")  # fmt: skip
+    ax.set_title(title, loc="left", fontsize=15)
+    fig.suptitle(sub, x=0.01, ha="left", fontsize=CHART_PT, color=theme.MUTED, wrap=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150)
     plt.close(fig)
     return path
 
 
-def feasibility(run: str | None = None, path: Path | None = None) -> Path | None:
-    """The planner's table: at rest and crossed rate per (width, run-up), k/n in each cell."""
-    run = run or default_run()
+def feasibility(path: Path | None = None) -> Path | None:
+    """The planner's tables, one panel per run: stayed rate per (width, run-up), k/n."""
     path = path or OUT / "feasibility.png"
-    js = _json(f"feasibility_{run}.json")
-    if js is None:
-        _missing("feasibility", f"feasibility_{run}.json",
-                 f"feasibility.py table --run {run} --iter N")  # fmt: skip
+    runs = table_runs()
+    if not runs:
+        _missing("feasibility", "feasibility_<run>.json", "feasibility.py table --run R --iter N")
         return None
-    tab = fz.Table(js)
-    ws, rs = list(tab.widths), sorted(tab.runups)
+    tabs = {r: table(r) for r in runs}
+    grid = sorted({float(w) for t, _ in tabs.values() for w in t.widths})
+    rates = [pd.Series({float(w): best_cell(t, w)[0] for w in t.widths}) for t, _ in tabs.values()]
+    xmax = x_limit(rates, grid)
     theme.apply_mpl()
-    fig, axes = plt.subplots(1, 2, figsize=(14, 5.6), layout="constrained", sharey=True)
-    found = {}
-    for ax, key, name in zip(axes, ("at_rest", "crossed"), ("at rest", "crossed"), strict=True):
-        m = np.array([[tab.rate[key][(float(w), R)] for w in ws] for R in rs])
+    fig, axes = plt.subplots(1, len(runs), figsize=(6.4 * len(runs), 6.6), layout="constrained",
+                             sharey=True)  # fmt: skip
+    axes = np.atleast_1d(axes)
+    wider_all_zero = True
+    for ax, run in zip(axes, runs, strict=True):
+        tab, js = tabs[run]
+        ws = [float(w) for w in tab.widths if w <= xmax + 1e-9]
+        wider_all_zero &= all(tab.rate[OUTCOME][(float(w), R)] == 0 for w in tab.widths
+                              if w > xmax + 1e-9 for R in tab.runups)  # fmt: skip
+        rs = sorted(tab.runups)
+        m = np.array([[tab.rate[OUTCOME][(w, R)] for w in ws] for R in rs])
         ax.imshow(m, cmap=theme.ramp(), vmin=0, vmax=1, origin="lower", aspect="auto")
         for i, R in enumerate(rs):
             for j, w in enumerate(ws):
-                nn = tab.n[(float(w), R)]
-                k = round(m[i, j] * nn)
-                ax.text(j, i, f"{k}/{nn}", ha="center", va="center", fontsize=10,
-                        family=theme.MONO_FAMILY,
+                nn = tab.n[(w, R)]
+                ax.text(j, i, f"{round(m[i, j] * nn)}/{nn}", ha="center", va="center",
+                        fontsize=CHART_PT, family=theme.MONO_FAMILY,
                         color=theme.BG if m[i, j] >= 0.6 else theme.FG)  # fmt: skip
         ax.grid(False)
-        ax.set_xticks(range(len(ws)), [f"{w * 100:.0f}" for w in ws])
+        ax.set_xticks(range(len(ws)), [f"{round(w * 100, 1):g}" for w in ws])
         ax.set_yticks(range(len(rs)), [f"{R:g}" for R in rs])
-        ax.tick_params(length=0)
-        ax.set_xlabel("gap width (cm)")
-        ok = [(w, R) for w in ws for R in rs if tab.rate[key][(float(w), R)] >= fz.MIN_RATE]
-        found[key] = max(ok, key=lambda c: (c[0], -c[1])) if ok else None
-        sub = (f"{name}: >= {fz.MIN_RATE:.0%} up to {cm(found[key][0])} (R {found[key][1]:g} m)"
-               if found[key] else f"{name}: no cell reaches {fz.MIN_RATE:.0%}")  # fmt: skip
-        ax.set_title(sub, loc="left", fontsize=12)
+        ax.tick_params(length=0, labelsize=CHART_PT)
+        ax.set_xlabel("gap width (cm)", fontsize=CHART_PT)
+        ok = widest_ok(tab)
+        sub = (f"{pct(fz.MIN_RATE)} up to {cm(ok[0])} (from R {ok[1]:g} m)" if ok else
+               f"no cell reaches {pct(fz.MIN_RATE)}")  # fmt: skip
+        ax.set_title(f"{label(run)} · it {js.get('iter', '?')}\n{sub}", loc="left", fontsize=13)
         theme.style_axes(ax)
-    axes[0].set_ylabel("run-up R (m)")
-    ar = found["at_rest"]
-    title = (f"With the right run-up, the duck crosses and comes to rest in >= {fz.MIN_RATE:.0%} "
-             f"of runs on gaps up to {cm(ar[0])}" if ar else
-             f"No gap and run-up ends at rest in >= {fz.MIN_RATE:.0%} of runs: the planner "
-             "refuses every width")  # fmt: skip
-    fig.suptitle(f"{title}\n{run} it {js.get('iter', '?')} · CPU chain, training-like sim, from "
-                 f"standing at R · each cell: runs with that outcome / runs · planner bar: "
-                 f"{fz.MIN_RATE:.0%} at rest at w + {fz.MARGIN * 100:.0f} cm", x=0.01,
-                 ha="left", fontsize=12, color=theme.FG)  # fmt: skip
+    axes[0].set_ylabel("run-up R (m)", fontsize=CHART_PT)
+    rule = (f"The planner's rule: jump a gap w from the shortest run-up R whose cell at "
+            f"w + {fz.MARGIN * 100:g} cm crossed and stayed on in >= {pct(fz.MIN_RATE)} of runs; "
+            "if no run-up does, refuse")  # fmt: skip
+    note = ("each cell: runs that crossed and stayed on / runs (walk back from the edge to R, "
+            "sprint, leap) · CPU chain, training-like sim"
+            + (" · every wider gap: 0 at every run-up" if wider_all_zero else ""))  # fmt: skip
+    fig.suptitle(f"{rule}\n{note}", x=0.01, ha="left", fontsize=13, color=theme.FG)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150)
     plt.close(fig)
@@ -498,137 +577,162 @@ def feasibility(run: str | None = None, path: Path | None = None) -> Path | None
 
 
 # --- compare ---------------------------------------------------------------------------------
-def planner_card(run: str, it: int, seconds: float) -> list[np.ndarray]:
+def planner_card(run: str, seconds: float) -> list[np.ndarray]:
+    it = run_iter(run)
     pl = _parquet(f"planner_{run}.parquet")
-    kicker = f"PLANNER · {run} it {it} · walk back to R, sprint, leap"
+    kicker = f"PLANNER · {label(run)} · it {it} · walk back to R, sprint, leap"
     if pl is None:
         _missing("planner card", f"planner_{run}.parquet", f"feasibility.py trials --run {run}")
-        return [st.text_frame("The planner's trials have not been run yet",
-                              [f"missing: {rel(f'planner_{run}.parquet')}",
-                               f"make it: feasibility.py trials --run {run} --iter {it}"],
-                              kicker=kicker)] * round(min(seconds, 2.5) * FPS)  # fmt: skip
-    rows, refused = [], []
+        return [st.text_frame(f"{label(run)}: the planner's trials have not been run yet",
+                              [f"missing: {rel(f'planner_{run}.parquet')}"],
+                              kicker=kicker)] * round(min(seconds, 2.0) * FPS)  # fmt: skip
+    tb = table(run)
+    rows, jumped_w, refused = [], [], []
     for w, g in pl.groupby("width"):
-        jumped = g[g["jumped"].astype(bool)]
-        if not len(jumped):
+        j = g[g["jumped"].astype(bool)]
+        if not len(j):
             refused.append(w)
-            tc = g["table_crossed_rmax"].iloc[0] if "table_crossed_rmax" in g else math.nan
-            rows.append(
-                f"{w * 100:3.0f} cm   refused {len(g)}/{len(g)}"
-                + (f"   table crossed at R {lg.R_MAX:g} m: {tc:.2f}" if np.isfinite(tc) else "")
-            )
+            best = ""
+            if tb is not None and float(w) in {float(x) for x in tb[0].widths}:
+                r, R, n = best_cell(tb[0], w)
+                best = f"   table best: {round(r * n)}/{n} from R {R:g} m"
+            rows.append(f"{cm(w):>7}   refused {len(g)}/{len(g)}{best}")
         else:
-            rows.append(f"{w * 100:3.0f} cm   jumped {len(jumped)}/{len(g)} at R "
-                        f"{jumped['runup'].iloc[0]:g} m   crossed {int(jumped['crossed'].sum())}"
-                        f"   at rest {int(jumped['at_rest'].sum())}")  # fmt: skip
-    widths = sorted(pl["width"].unique())
-    if len(refused) == len(widths):
-        title = "The planner refuses every width: no run-up clears its bar"
-    elif refused and refused == widths[len(widths) - len(refused) :]:
-        title = f"The planner refuses {refused[0] * 100:.0f} cm and wider"
-    elif refused:
-        title = "The planner refuses " + ", ".join(f"{w * 100:.0f}" for w in refused) + " cm"
+            jumped_w.append(w)
+            k = {c: int(j[c].sum()) for c in ("crossed", OUTCOME, "at_rest")}
+            rows.append(f"{cm(w):>7}   jumped {len(j)}/{len(g)} from R {j['runup'].iloc[0]:g} m"
+                        f"   crossed {k['crossed']}   stayed {k[OUTCOME]}   at rest "
+                        f"{k['at_rest']}")  # fmt: skip
+    if not jumped_w:
+        title = f"{label(run)}: the planner refuses every width"
+    elif not refused:
+        title = f"{label(run)}: the planner jumps every width"
     else:
-        title = "The planner jumps every width"
-    rows.append(f"bar: >= {fz.MIN_RATE:.0%} at rest at w + {fz.MARGIN * 100:.0f} cm in the table")
+        title = (f"{label(run)}: jumps up to {cm(max(jumped_w))}, refuses "
+                 f"{cm(min(w for w in refused if w > max(jumped_w)))} and wider"
+                 if all(w > max(jumped_w) for w in refused) else
+                 f"{label(run)}: jumps " + ", ".join(cm(w) for w in jumped_w))  # fmt: skip
+    rows.append(f"bar: >= {pct(fz.MIN_RATE)} crossed and stayed at w + {fz.MARGIN * 100:g} cm in "
+                "the table")  # fmt: skip
     return [st.text_frame(title, rows[:13], kicker=kicker)] * round(seconds * FPS)
 
 
-def compare(run: str | None = None, it: int | None = None, width: float = 0.15, seed: int = 0,
-            quick: bool = False) -> Path:  # fmt: skip
-    run = run or default_run()
-    it = default_iter(run) if it is None else it
-    sprint, amps = sprint_of(run)
-    cells = [("sprint alone", None), ("sprint, then 02's leap", "02"),
-             (f"sprint, then the new leap · it {it}", fz.leap_onnx(run, it))]  # fmt: skip
-    outs = [stunt(width, CHART_R, leap, "stand", seed, sprint, amps) for _, leap in cells]
+def compare(width: float = 0.15, seed: int = 0, quick: bool = False) -> Path | None:
+    """2 x 2 tiles at one width, standing at R = STAND_R, each tile on its own clock aligned at
+    the edge (the 1.75 A sprint is faster); then one planner card per run."""
+    cells = []  # (title, leap, sprint, amps)
+    if COMPARE_1A0 in fz.RUNS and lr.checkpoints(COMPARE_1A0):
+        s1, a1 = sprint_of(COMPARE_1A0)
+        cells += [(f"{amps_txt(a1)} · sprint alone", None, s1, a1),
+                  (f"{amps_txt(a1)} · sprint, then 02's leap", "02", s1, a1),
+                  (f"{amps_txt(a1)} · sprint, then the new leap",
+                   fz.leap_onnx(COMPARE_1A0, run_iter(COMPARE_1A0)), s1, a1)]  # fmt: skip
+    if COMPARE_HI in fz.RUNS and lr.checkpoints(COMPARE_HI):
+        s2, a2 = sprint_of(COMPARE_HI)
+        cells.append((f"{amps_txt(a2)} · sprint, then the new leap",
+                      fz.leap_onnx(COMPARE_HI, run_iter(COMPARE_HI)), s2, a2))  # fmt: skip
+    if not cells:
+        print("  skip compare: no leap checkpoints", flush=True)
+        return None
+    outs = [stunt(width, STAND_R, lp, "stand", seed, s, a) for _, lp, s, a in cells]
+    lit = next((i for i, c in enumerate(cells) if c[0].endswith("new leap")), None)
     size = render.WIDE
-    cols, ch, cw = 1, (size[0] - 2) // 3 // 2 * 2, size[1]
+    cols, ch, cw = m02.tile_grid(len(cells), size)
     sc = outs[0]["scene"]
-    tan = 2 * math.tan(math.radians(22.5))  # view height per metre of distance (fovy 45)
-    x0, x1 = sc["edge_x"] - CHART_R - 0.3, sc["far_x"] + 0.6
-    # the whole run in width, and a 0.55 m tall slice (duck + leap) in height
-    dist = max((x1 - x0) / (tan * cw / ch), 0.55 / tan)
-    cam = dict(lookat=((x0 + x1) / 2, 0.0, 0.12), distance=dist, azimuth=90.0, elevation=-6.0)
-    ref = outs[0]  # the sprint alone: every tile is the same trial until its switch
-    t0 = t_first(ref, lambda s: s["phase"] == "sprint", 0.0) - 0.3
-    t_slow = t_first(ref, lambda s: s["phase"] == "sprint" and s["d"] <= D_SLOW, t_last(ref))
+    # a 1.3 m wide view that follows the trunk, and stops 0.6 m past the landing edge
+    cam = dict(view_cam(0.0, 1.3, 0.12, (ch, cw), 0.6, -6.0), track_max=sc["far_x"] + 0.6)
+    moving = ("sprint", "leap")
+    t_go = [t_first(o, lambda s: s["phase"] == "sprint", 0.0) for o in outs]
+    t_sl = [t_first(o, lambda s: s["phase"] in moving and s["d"] <= D_SLOW, t_last(o))
+            for o in outs]  # fmt: skip
+    pre = max(b - a for a, b in zip(t_go, t_sl, strict=True)) + 0.3
     slow_s = 0.4 if quick else 0.9
-    t1 = t_slow + slow_s + (0.6 if quick else 1.6)
-    segs = [(t0, t_slow, 1.0, cam), (t_slow, t_slow + slow_s, SLOW, cam),
-            (t_slow + slow_s, t1, 1.0, cam)]  # fmt: skip
+    post = 0.6 if quick else 1.6
+    segs = [[(ts - pre, ts, 1.0, cam), (ts, ts + slow_s, SLOW, cam),
+             (ts + slow_s, ts + slow_s + post, 1.0, cam)] for ts in t_sl]  # fmt: skip
     ends = [outcome(o) for o in outs]
-    t_out = [t_first(o, in_pit) or (t_slow + slow_s) for o in outs]
+    t_out = [t_first(o, in_pit) or (ts + slow_s) for o, ts in zip(outs, t_sl, strict=True)]
 
     def text_for(k):
         def text(f, t, sp):
             s = step_at(outs[k], t)
             f = compose.label(f, f"{PHASE[s['phase']]}   d {s['d']:+.2f} m   vx {s['vx']:+.2f}"
-                              " m/s", pos="tr", size=18, mono=True, margin=10)  # fmt: skip
+                              " m/s", pos=(10, 36), size=18, mono=True)  # fmt: skip
             if t >= t_out[k]:
-                f = compose.label(f, ends[k][0], pos=(16, 40), size=20, caps=True,
+                f = compose.label(f, ends[k][0], pos=(10, 62), size=20, caps=True,
                                   color=ends[k][1])  # fmt: skip
             return f
 
         return text
 
     def gen() -> Iterator[np.ndarray]:
-        yield from [st.text_frame(
-            f"{cm(width)} gap, the same sprint, three endings",
-            [f"standing start at R = {CHART_R:g} m from the edge, seed {seed}",
-             "1. the sprint alone runs off the edge",
-             "2. 02's gap leap (trained from standing) at its own trigger, toe "
-             f"{chain.GAP02_TRIGGER_TOE * 100:g} cm out",
-             f"3. the new leap ({run} it {it}) from d = {lg.D_SWITCH:g} m",
-             f"CPU BAM sim, training-like physics · slow motion {SLOW:g}x at the edge"],
-            kicker="03 · LEAP · COMPARE")] * round((1.5 if quick else 4.0) * FPS)  # fmt: skip
-        gens = [segment_frames(o, segs, (ch, cw), text_for(k), attrib=False)
+        rows = [f"standing start at R = {STAND_R:g} m from the edge, seed {seed}"]
+        rows += [f"{i + 1}. {c[0]}" for i, c in enumerate(cells)]
+        rows += [f"02's leap: trained from standing, at its own trigger, toe "
+                 f"{chain.GAP02_TRIGGER_TOE * 100:g} cm out; the new leap from d = "
+                 f"{lg.D_SWITCH:g} m",
+                 "each tile on its own clock, aligned at the edge; the camera follows the duck",
+                 f"CPU BAM sim, training-like physics · slow motion {SLOW:g}x at the "
+                 "edge"]  # fmt: skip
+        yield from [st.text_frame(f"{cm(width)} gap: the sprint, 02's leap and the new leap",
+                                  rows, kicker="03 · LEAP · COMPARE")] * round(
+            (1.5 if quick else 5.0) * FPS)  # fmt: skip
+        gens = [segment_frames(o, segs[k], (ch, cw), text_for(k), attrib=False)
                 for k, o in enumerate(outs)]  # fmt: skip
-        n_slow = round((t_slow - t0) * FPS)
+        n_slow = round(pre * FPS)
         n_fast = n_slow + round(slow_s / SLOW * FPS)
         for i, frames in enumerate(zip(*gens, strict=True)):
             sp = f"slow motion {SLOW:g}x" if n_slow <= i < n_fast else "real time"
-            yield m02.tile_frame(size, list(frames), [c for c, _ in cells], 2, cols,
-                                 foot=f"{cm(width)} gap · R {CHART_R:g} m · {sp}")  # fmt: skip
-        yield from planner_card(run, it, 1.5 if quick else 5.0)
+            yield m02.tile_frame(size, list(frames), [c[0] for c in cells], lit, cols,
+                                 foot=f"{cm(width)} gap · R {STAND_R:g} m · {sp}")  # fmt: skip
+        for run in table_runs():
+            yield from planner_card(run, 1.0 if quick else 3.5)
 
     OUT.mkdir(parents=True, exist_ok=True)
-    for (c, _), o in zip(cells, outs, strict=True):
-        print(f"  compare: {c}: {outcome(o)[0]}", flush=True)
+    for c, o in zip(cells, outs, strict=True):
+        print(f"  compare: {c[0]}: {outcome(o)[0]}", flush=True)
     return video.write_mp4(OUT / "compare.mp4", gen(), fps=FPS)
 
 
 # --- main ------------------------------------------------------------------------------------
-def main(quick: bool = False, only: str | None = None, run: str | None = None,
-         it: int | None = None, width: float | None = None, seed: int | None = None,
-         compare_width: float = 0.15, runup: float | None = None) -> None:  # fmt: skip
-    want = set(only.split(",")) if only else {"hero", "chart", "feasibility", "compare"}
-    run = run or default_run()
-    print(f"leap media: run {run}, data {DATA}, out {OUT}", flush=True)
+def main(quick: bool = False, only: str | None = None, hero_run: str | None = None,
+         hero_width: float | None = None, hero_runup: float | None = None,
+         seed: int | None = None, compare_width: float = 0.15) -> None:  # fmt: skip
+    want = set(only.split(",")) if only else {"chart", "feasibility", "hero", "compare"}
+    print(f"leap media: data {DATA}, out {OUT}", flush=True)
     if "chart" in want:
         print(chart(), flush=True)
     if "feasibility" in want:
-        print(feasibility(run), flush=True)
+        print(feasibility(), flush=True)
     if "hero" in want:
-        p = hero(run, it, width, runup, seed, quick)
-        print(f"{p} ({p.stat().st_size / 1e6:.2f} MB)", flush=True)
+        custom = hero_run or hero_width is not None or hero_runup is not None
+        jobs = [((hero_run or HERO[0]), hero_width if custom else HERO[1],
+                 hero_runup if custom else HERO[2], "hero.gif")]  # fmt: skip
+        if not custom:
+            jobs.append((*HERO_1A0, "hero_1a0.gif"))
+        for run, w, R, name in jobs:
+            if not lr.checkpoints(run):
+                print(f"  skip {name}: no checkpoints for {run}", flush=True)
+                continue
+            p = hero(run, w, R, seed, quick, name)
+            print(f"{p} ({p.stat().st_size / 1e6:.2f} MB)", flush=True)
     if "compare" in want:
-        print(compare(run, it, compare_width, seed or 0, quick), flush=True)
+        print(compare(compare_width, seed or 0, quick), flush=True)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--quick", action="store_true")
-    ap.add_argument("--only", help="comma list: hero,chart,feasibility,compare")
-    ap.add_argument("--run", help=f"leap run (default: results.json's, else {DEFAULT_RUN})")
-    ap.add_argument("--iter", type=int, help="checkpoint (default: the run's best, else latest)")
-    ap.add_argument("--width", type=float, help="hero gap (m; default from the planner / results)")
-    ap.add_argument("--runup", type=float, help="hero run-up R (m; default planner / 1.2)")
-    ap.add_argument("--seed", type=int)
+    ap.add_argument("--only", help="comma list: chart,feasibility,hero,compare")
+    ap.add_argument("--hero-run", help=f"hero.gif's run (default {HERO[0]}; also skips "
+                    "hero_1a0.gif)")  # fmt: skip
+    ap.add_argument("--hero-width", type=float, help=f"hero gap (m; default {HERO[1]})")
+    ap.add_argument("--hero-runup", type=float, help="hero run-up (m; default: the table's best)")
+    ap.add_argument("--seed", type=int, help="hero / compare seed (default: search / 0)")
     ap.add_argument("--compare-width", type=float, default=0.15)
     ap.add_argument("--data", type=Path, help=f"leap data dir (default {DATA})")
     ap.add_argument("--out", type=Path, help=f"output dir (default {OUT})")
     a = ap.parse_args()
     DATA = a.data.resolve() if a.data else DATA
     OUT = a.out.resolve() if a.out else OUT
-    main(a.quick, a.only, a.run, a.iter, a.width, a.seed, a.compare_width, a.runup)
+    main(a.quick, a.only, a.hero_run, a.hero_width, a.hero_runup, a.seed, a.compare_width)

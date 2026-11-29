@@ -168,7 +168,6 @@ def test_reset_restores_bank_state_distance_and_last_action(env):
 
 def test_mirror_keeps_the_distance_slot():
     from mjlab_microduck.tasks import symmetry
-
     from tensordict import TensorDict
 
     actor = torch.zeros(2, 61)

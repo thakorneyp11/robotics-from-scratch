@@ -8,7 +8,10 @@ RUN=$1 UNIT=$2 EXP=$3
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="$HERE/../01-duck-brain/vendor/microduck_rl/.venv/bin/python"
 cd "$HERE" || exit 1
-while systemctl --user is-active --quiet "$UNIT"; do sleep 30; done
+# the run's last export (written after training) and its unit gone: the run is finished
+until [ -f "data/training/$RUN/iter_1499.onnx" ] && ! systemctl --user is-active --quiet "$UNIT"; do
+  sleep 60
+done
 echo "$(date '+%F %T') $RUN: CPU selection"
 systemd-run --user --scope -q -p MemoryMax=20G uv run --no-sync python leap_results.py --cpu \
   --runs "$RUN" > "data/leap/results_$RUN.txt" 2>&1

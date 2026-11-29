@@ -58,8 +58,9 @@ def search(name: str, gens: int, pop: int, procs: int) -> dict:
     pool = mp.get_context("fork").Pool(procs)
     base = np.mean(pool.map(_reach, [(np.zeros(NPARAM), sprint, amps, s, W_PROBE) for s in SEEDS]))
     print(f"{name}: sprint alone (x0 = 0) reach {base * 100:.1f} cm", flush=True)
-    es = cma.CMAEvolutionStrategy(np.zeros(NPARAM), 0.4,
-                                  {"popsize": pop, "bounds": [-1, 1], "seed": 1, "verbose": -9})
+    es = cma.CMAEvolutionStrategy(
+        np.zeros(NPARAM), 0.4, {"popsize": pop, "bounds": [-1, 1], "seed": 1, "verbose": -9}
+    )
     best = (base, np.zeros(NPARAM))
     hist = []
     for g in range(gens):
@@ -78,8 +79,15 @@ def search(name: str, gens: int, pop: int, procs: int) -> dict:
     widths = sorted({w for w in lg.W_GRID if abs(w - reach) <= 0.11} | {0.10, 0.15})
     rows = pool.map(_trial, [(best[1], sprint, amps, s, w) for w in widths for s in CHECK_SEEDS])
     pool.close()
-    out = dict(sprint=name, amps=amps, base_reach=float(base), best_reach=reach,
-               params=best[1].tolist(), hist=hist, check=rows)
+    out = dict(
+        sprint=name,
+        amps=amps,
+        base_reach=float(base),
+        best_reach=reach,
+        params=best[1].tolist(),
+        hist=hist,
+        check=rows,
+    )
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"ceiling_{name}.json").write_text(json.dumps(out, indent=1, default=float))
     for w in widths:

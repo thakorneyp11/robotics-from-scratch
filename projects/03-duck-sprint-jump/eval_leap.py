@@ -47,10 +47,10 @@ REPS = 16
 
 
 def build(task_id, bank, amps, *, widths, d0, t_range, zero, envs, device):
-    import mjlab_microduck.tasks  # noqa: F401
-    import rfs_sprint_tasks.tasks  # noqa: F401
     from dataclasses import asdict
 
+    import mjlab_microduck.tasks  # noqa: F401
+    import rfs_sprint_tasks.tasks  # noqa: F401
     from mjlab.envs import ManagerBasedRlEnv
     from mjlab.rl import RslRlVecEnvWrapper
     from mjlab.tasks.registry import load_rl_cfg, load_runner_cls
@@ -159,8 +159,14 @@ def handoff(a) -> None:
     v_bank = b["v_next"][s["bank_idx"]]
     a0 = b["action"][s["bank_idx"]]
     act0 = obs["actor"]
-    print("first obs, env 0: twist", act0[0, 48:51].tolist(), "head", act0[0, 51:55].tolist(),
-          "| last action == bank action:", bool(torch.allclose(act0[:, 34:48], a0, atol=1e-5)))
+    print(
+        "first obs, env 0: twist",
+        act0[0, 48:51].tolist(),
+        "head",
+        act0[0, 51:55].tolist(),
+        "| last action == bank action:",
+        bool(torch.allclose(act0[:, 34:48], a0, atol=1e-5)),
+    )
     x0 = robot.data.data.subtree_com[:, rid, 0].clone()
     steps = int(round(rb.NEXT_S / env.step_dt))
     fell = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)

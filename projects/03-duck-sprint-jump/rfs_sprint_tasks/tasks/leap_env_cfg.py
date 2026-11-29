@@ -124,7 +124,7 @@ def make_leap_env_cfg(
     # --- terminations ----------------------------------------------------------------------------
     cfg.terminations["fell_in_pit"] = TerminationTermCfg(func=mdp_leap.fell_in_pit)
 
-    # --- spawn: the sprint's goes, the bank comes in last ------------------------------------------
+    # --- spawn: the sprint's goes, the bank comes in last ----------------------------------------
     del cfg.events["reset_sprint"]
     params = {"bank_path": bank_path(bank)}
     if d0_range is not None:

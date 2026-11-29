@@ -232,7 +232,8 @@ def run(t: Trial) -> dict:
         # --- commands ------------------------------------------------------------------------
         if phase == "walkback":
             joy[0] = WALK_VX
-            joy[2] = float(np.clip(-HEADING_K * _yaw(sim), -WZ_MAX, WZ_MAX)) if t.heading_hold else 0.0
+            wz = float(np.clip(-HEADING_K * _yaw(sim), -WZ_MAX, WZ_MAX))
+            joy[2] = wz if t.heading_hold else 0.0
         if phase == "sprint":
             sk.command = sprint_cmd.copy()
         elif phase == "leap":
@@ -278,7 +279,7 @@ def run(t: Trial) -> dict:
     if t.record:
         out["qpos"] = np.asarray(qpos_phys)
         out["model"] = scene.model
-    del sim
+    sk = sim = None  # free the sim before the next trial (the closures above hold `sim`)
     gc.collect()
     return out
 
