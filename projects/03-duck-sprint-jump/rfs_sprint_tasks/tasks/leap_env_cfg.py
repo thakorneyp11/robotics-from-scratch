@@ -34,6 +34,21 @@ Why progress counts only past the edge: stopping short earns 0, every attempt ea
 and a cross adds the landing bonus, while a miss pays reach - 5 (below any cross: it reaches at
 most as far); paying the run-up too would make a stop before the edge safer than an attempt
 (02 v1's collapse).
+
+Reward v3, the real jump (Rfs-LeapJump-MicroDuck 1.0 A / bank any_1a0, Rfs-LeapJump-1A75-
+MicroDuck 1.75 A / bank any_1a75; warm-started from the v2 leap checkpoints): v2 policies dived
+(COM falling at take-off, no flight). Same env, obs, spawn and regularisers; the leap terms are
+replaced (mdp_leap's "reward v3" section; a geometric touch test on the collision hulls):
+  jump_takeoff   +W_VZ x clip(vz, 0, VZ_CAP) on a valid take-off (touching -> airborne with the
+                 COM in TAKEOFF_WINDOW of the edge and rising), its rise over the episode's
+                 record; retracted if the flight comes back down on the run-up (a hop)
+  jump_flight    +PROGRESS_W per 5 cm of the COM record past the edge, only while airborne
+                 since a valid take-off, capped 5 cm past the far edge
+  jump_clear     +W_CLEAR once: the first touch after a valid flight is the far top (jumped)
+  jump_landed    +LANDED_W once: jumped, crossed and at rest for 0.5 s
+  jump_clawback  the hop retraction; on a termination, the clear and landing bonuses if paid
+  fall           FALL_W x is_terminated, as v2
+  curriculum     leap_jump_levels: up a row only when the episode jumped and crossed
 """
 
 from __future__ import annotations
@@ -66,6 +81,12 @@ TASKS = {  # task id -> (max current A, bank name = the sprint run-up it is chai
     TASK_ANY: (MAX_CURRENT_A, "any_1a0"),
     TASK_ANY_1A75: (BAM_DEFAULT_CURRENT_A, "any_1a75"),
 }
+TASK_JUMP = "Rfs-LeapJump-MicroDuck"
+TASK_JUMP_1A75 = "Rfs-LeapJump-1A75-MicroDuck"
+JUMP_TASKS = {  # reward v3 (the real jump): task id -> (max current A, bank name)
+    TASK_JUMP: (MAX_CURRENT_A, "any_1a0"),
+    TASK_JUMP_1A75: (BAM_DEFAULT_CURRENT_A, "any_1a75"),
+}
 EPISODE_LENGTH_S = 4.0
 NUM_LEVELS = 10  # rows: widths [5, 9.5), [9.5, 14), ... [45.5, 50] cm
 NUM_COLS = 8
@@ -74,6 +95,9 @@ PROGRESS_W = 1.0
 LANDED_W = 20.0
 FALL_W = -250.0  # x dt (0.02) = -5 units per fall
 NCONMAX = 128  # a tumbling robot against box edges
+# reward v3 (mdp_leap.jump_takeoff's docstring has the reasoning)
+W_CLEAR = 10.0  # units, once: first touch after a valid flight on the far top (= 2 pit falls)
+W_VZ = 5.0  # units per m/s of take-off vz (capped VZ_CAP): 0.5 m/s pays W_CLEAR / 4
 
 
 def bank_path(name: str) -> str:
@@ -88,10 +112,14 @@ def make_leap_env_cfg(
     d0_range: tuple[float, float] | None = None,
     t_range: tuple[float, float] | None = None,
     zero_command: bool = False,
+    reward: str = "leap",
 ) -> ManagerBasedRlEnvCfg:
     """`fixed_widths` (eval): one row per width, one column, no curriculum. `d0_range` and
     `t_range` (eval) narrow the spawn; `zero_command` feeds the sprint's all-zero head command
-    (the iteration-0 baseline and the hand-off check)."""
+    (the iteration-0 baseline and the hand-off check). `reward`: "leap" (v2, the Rfs-Leap-*
+    tasks) or "jump" (v3, the Rfs-LeapJump-* tasks: the real jump)."""
+    if reward not in ("leap", "jump"):
+        raise ValueError(f"reward {reward!r}: 'leap' or 'jump'")
     cfg = make_sprint_env_cfg(play=play, max_current=max_current, upright=False)
     cfg.episode_length_s = EPISODE_LENGTH_S
     cfg.sim.nconmax = max(cfg.sim.nconmax or 0, NCONMAX)
@@ -113,12 +141,23 @@ def make_leap_env_cfg(
     # --- rewards -------------------------------------------------------------------------------
     for name in ("sprint_progress", "yaw_rate_l2", "fall"):
         cfg.rewards.pop(name, None)
-    cfg.rewards["leap_progress"] = RewardTermCfg(func=mdp_leap.leap_progress, weight=PROGRESS_W)
-    cfg.rewards["leap_landed"] = RewardTermCfg(func=mdp_leap.leap_landed, weight=LANDED_W)
-    cfg.rewards["leap_clawback"] = RewardTermCfg(
-        func=mdp_leap.leap_clawback, weight=-1.0,
-        params={"progress_weight": PROGRESS_W, "landed_weight": LANDED_W},
-    )  # fmt: skip
+    if reward == "leap":
+        cfg.rewards["leap_progress"] = RewardTermCfg(func=mdp_leap.leap_progress,
+                                                     weight=PROGRESS_W)  # fmt: skip
+        cfg.rewards["leap_landed"] = RewardTermCfg(func=mdp_leap.leap_landed, weight=LANDED_W)
+        cfg.rewards["leap_clawback"] = RewardTermCfg(
+            func=mdp_leap.leap_clawback, weight=-1.0,
+            params={"progress_weight": PROGRESS_W, "landed_weight": LANDED_W},
+        )  # fmt: skip
+    else:
+        cfg.rewards["jump_takeoff"] = RewardTermCfg(func=mdp_leap.jump_takeoff, weight=W_VZ)
+        cfg.rewards["jump_flight"] = RewardTermCfg(func=mdp_leap.jump_flight, weight=PROGRESS_W)
+        cfg.rewards["jump_clear"] = RewardTermCfg(func=mdp_leap.jump_clear, weight=W_CLEAR)
+        cfg.rewards["jump_landed"] = RewardTermCfg(func=mdp_leap.jump_landed, weight=LANDED_W)
+        cfg.rewards["jump_clawback"] = RewardTermCfg(  # after jump_landed: reads its latch
+            func=mdp_leap.jump_clawback, weight=-1.0,
+            params={"vz_weight": W_VZ, "clear_weight": W_CLEAR, "landed_weight": LANDED_W},
+        )  # fmt: skip
     cfg.rewards["fall"] = RewardTermCfg(func=mj_rewards.is_terminated, weight=FALL_W)
 
     # --- terminations ----------------------------------------------------------------------------
@@ -144,8 +183,9 @@ def make_leap_env_cfg(
 
     # --- curriculum ------------------------------------------------------------------------------
     if not (play or fixed_widths):
+        levels = mdp_leap.leap_levels if reward == "leap" else mdp_leap.leap_jump_levels
         cfg.curriculum["leap_levels"] = CurriculumTermCfg(
-            func=mdp_leap.leap_levels, params={"explore_prob": EXPLORE_PROB}
+            func=levels, params={"explore_prob": EXPLORE_PROB}
         )
     return cfg
 
@@ -158,4 +198,6 @@ RL_CFGS = {
     TASK_UPRIGHT: _leap_rl_cfg("rfs_leap_upright"),
     TASK_ANY: _leap_rl_cfg("rfs_leap_any"),
     TASK_ANY_1A75: _leap_rl_cfg("rfs_leap_any_1a75"),
+    TASK_JUMP: _leap_rl_cfg("rfs_leapjump_1a0"),
+    TASK_JUMP_1A75: _leap_rl_cfg("rfs_leapjump_1a75"),
 }

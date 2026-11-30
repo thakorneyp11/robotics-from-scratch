@@ -14,6 +14,9 @@ Per-env state env._leap (lazily created), advanced once per control step by `_up
     crossed this step's crossed test (the curriculum reads it at the episode's end)
     bank_idx  the bank state each env started from (the hand-off term restores its last action)
 
+Reward v3 (the real jump: "reward v3" section below) keeps its own keys in the same dict,
+advanced by `_update_jump` (its own step guard); the v2 terms never read or advance them.
+
 The bank (record_bank.py) holds sprint states from a standing start, in the frame of the
 sprint's own spawn heading: root (progress, lateral, z), the root quaternion with the spawn yaw
 taken out, world linear velocity rotated by -spawn yaw, body angular velocity and all joint
@@ -30,6 +33,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
 import torch
 from mjlab.managers.command_manager import CommandTerm, CommandTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
@@ -61,7 +65,38 @@ def leap_state(env) -> dict:
             else torch.zeros(n, dtype=torch.long, device=dev),
             "last_step": -1,
         }  # fmt: skip
+        env._leap.update(_jump_keys(n, dev))
     return env._leap
+
+
+# reward v3 state (the real jump, `_update_jump`); v2 never reads or advances these
+_JUMP_FLOAT = ("prev_com_z", "jbest", "jgain", "to_new", "to_pending", "to_retract", "vz_kept")
+_JUMP_NAN = ("vz_to", "takeoff_x")
+_JUMP_BOOL = ("touching", "airborne", "prev_touch", "flight_valid", "jumped", "clear_new",
+              "jlanded_paid", "land")  # fmt: skip
+_JUMP_LONG = ("kind", "first_touch_kind", "n_takeoff", "n_valid", "air_steps")
+
+
+def _jump_keys(n: int, dev) -> dict:
+    out = {k: torch.zeros(n, device=dev) for k in _JUMP_FLOAT}
+    out.update({k: torch.full((n,), math.nan, device=dev) for k in _JUMP_NAN})
+    out.update({k: torch.zeros(n, dtype=torch.bool, device=dev) for k in _JUMP_BOOL})
+    out.update({k: torch.zeros(n, dtype=torch.long, device=dev) for k in _JUMP_LONG})
+    out["fresh"] = torch.ones(n, dtype=torch.bool, device=dev)
+    out["jlast_step"] = -1
+    return out
+
+
+def _reset_jump_keys(s: dict, ids: torch.Tensor) -> None:
+    for k in _JUMP_FLOAT:
+        s[k][ids] = 0.0
+    for k in _JUMP_NAN:
+        s[k][ids] = math.nan
+    for k in _JUMP_BOOL:
+        s[k][ids] = False
+    for k in _JUMP_LONG:
+        s[k][ids] = 0
+    s["fresh"][ids] = True
 
 
 def _com_x(asset) -> torch.Tensor:
@@ -141,6 +176,275 @@ def leap_clawback(
     term = env.termination_manager.terminated.float()
     units = landed_weight * s["landed_paid"].float()
     return units * term / env.step_dt
+
+
+# --- reward v3: the real jump ----------------------------------------------------------------
+# The owner's jump (chain.jump_quality on the CPU): the COM rising at take-off, every robot part
+# off the ground, the first touch after the flight on the far platform's top (any part), then
+# staying there. v2's leap_progress paid a dive (COM falling at take-off, no flight) as well as a
+# jump; v3 pays the flight only.
+#
+# Touch test: geometric, on the robot's collision hulls (the geoms that collide with the terrain:
+# 10 meshes on the any-pose robot). Each hull is reduced on the host to its support points in
+# HULL_DIRS directions (the vertices extreme along some direction: the lowest point of a hull
+# in any orientation is one of them to within ~1 mm, test_leap_jump.py), transformed to world
+# with geom_xpos / geom_xmat each step, and tested against the tile's surfaces (env frame:
+# x relative to x_near, z relative to the env origin; tops at z = 0):
+#
+#   run-up top   x <= x_near + TOL, z <= TOL            (the corner band counts as the top)
+#   far top      x >= x_far - TOL,  z <= TOL
+#   face / pit   x strictly inside the gap and z < -TOL (below the platform-top plane over the
+#                gap: against a face, on the pit floor, or about to hit the far face), or a
+#                point inside a platform box nearer its vertical face than its top
+#
+# An env touches if any point does; its kind is face/pit if any point is face/pit (a part below
+# the top plane is a failure whatever else touches), else far top if any point is on the far
+# top, else run-up top. This is the "lowest-clearance point decides" rule with the platform-top
+# plane as the reference: the lowest point below the plane wins, and among touches at the plane
+# the far top beats the run-up (a landing that straddles a 5 cm gap made it).
+HULL_DIRS = 512  # 3518 support points of 22687 hull vertices; lowest point within 0.66 mm
+KIND_NONE, KIND_RUNUP, KIND_FAR, KIND_PIT = 0, 1, 2, 3
+KIND_NAMES = ("none", "run-up top", "far top", "face/pit")
+
+
+def _sphere_dirs(n: int) -> np.ndarray:
+    i = np.arange(n) + 0.5
+    phi = np.arccos(1 - 2 * i / n)
+    theta = math.pi * (1 + 5**0.5) * i
+    return np.stack([np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)], 1)
+
+
+def hull_vertices(m, g: int) -> np.ndarray:
+    """A geom's collision points in its own frame (chain.hull_points): a mesh's convex-hull
+    vertices, a primitive's bounding-box corners."""
+    if m.geom_type[g] == 7:  # mjGEOM_MESH
+        mid = m.geom_dataid[g]
+        a, n = m.mesh_vertadr[mid], m.mesh_vertnum[mid]
+        v = m.mesh_vert[a : a + n].astype(float)
+        ga = m.mesh_graphadr[mid]
+        if ga >= 0:
+            nv = m.mesh_graph[ga]
+            v = v[m.mesh_graph[ga + 2 + nv : ga + 2 + 2 * nv]]
+        return v
+    c, h = m.geom_aabb[g, :3], m.geom_aabb[g, 3:]
+    s = np.array([[i, j, k] for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)], float)
+    return c + s * h
+
+
+def support_points(v: np.ndarray, n_dirs: int = HULL_DIRS) -> np.ndarray:
+    """The vertices of v extreme along n_dirs directions (unique, in vertex order)."""
+    idx = np.unique(np.argmax(v @ _sphere_dirs(n_dirs).T, axis=0))
+    return v[idx]
+
+
+def terrain_geoms(m, robot_geoms) -> list[int]:
+    """Robot geoms that can collide with any non-robot geom (contype / conaffinity)."""
+    mine = set(int(g) for g in robot_geoms)
+    other = [g for g in range(m.ngeom) if g not in mine]
+    ct_o = np.bitwise_or.reduce(m.geom_contype[other]) if other else 0
+    ca_o = np.bitwise_or.reduce(m.geom_conaffinity[other]) if other else 0
+    return [g for g in sorted(mine)
+            if (m.geom_contype[g] & ca_o) or (m.geom_conaffinity[g] & ct_o)]  # fmt: skip
+
+
+def robot_hull(env, asset) -> dict:
+    """Cached on env: gids (G,) and pts, one (K_g, 3) tensor of support points per geom in its
+    own frame. Built once from the host model (mesh data are not randomised)."""
+    hull = getattr(env, "_leap_hull", None)
+    if hull is not None:
+        return hull
+    m = env.sim.mj_model
+    gids = terrain_geoms(m, asset.indexing.geom_ids.tolist())
+    dev = env.device
+    env._leap_hull = {
+        "gids": torch.as_tensor(gids, dtype=torch.long, device=dev),
+        "pts": [torch.as_tensor(support_points(hull_vertices(m, g)), dtype=torch.float32,
+                                device=dev) for g in gids],
+    }  # fmt: skip
+    return env._leap_hull
+
+
+def _geom_xz(env, h: dict, i: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """World x and z of geom i's hull points, (N, K_g) each (world = R p + pos)."""
+    g = int(h["gids"][i])
+    pos = env.sim.data.geom_xpos[:, g]  # (N, 3)
+    rot = env.sim.data.geom_xmat[:, g]  # (N, 3, 3)
+    pts = h["pts"][i]
+    x = pos[:, 0:1] + rot[:, 0, :] @ pts.T
+    z = pos[:, 2:3] + rot[:, 2, :] @ pts.T
+    return torch.nan_to_num(x, nan=1e3), torch.nan_to_num(z, nan=1e3)
+
+
+def hull_xz(env, asset) -> tuple[torch.Tensor, torch.Tensor]:
+    """World x and z of every hull point, (N, P) each (tests, evals)."""
+    h = robot_hull(env, asset)
+    xz = [_geom_xz(env, h, i) for i in range(len(h["pts"]))]
+    return torch.cat([a for a, _ in xz], 1), torch.cat([b for _, b in xz], 1)
+
+
+def jump_contact(env, asset=None) -> tuple[torch.Tensor, torch.Tensor]:
+    """(touching (N,) bool, kind (N,) long: KIND_*) of the current sim state; no step guard
+    (tests and evals call it after writing a state and sim.forward()). One geom at a time, so
+    the temporaries stay (N, K_g)."""
+    asset = env.scene[_ROBOT.name] if asset is None else asset
+    s = leap_state(env)
+    h = robot_hull(env, asset)
+    tol = geometry.TOUCH_TOL
+    x_near, w = s["x_near"][:, None], s["w"][:, None]
+    oz = env.scene.env_origins[:, 2:3]
+    face_any = torch.zeros_like(s["touching"])
+    far_any, near_any = face_any.clone(), face_any.clone()
+    for i in range(len(h["pts"])):
+        x, z = _geom_xz(env, h, i)
+        xr, z = x - x_near, z - oz
+        near, far = xr <= tol, xr >= w - tol
+        plat = near | far
+        below = z < -tol
+        d_edge = torch.where(near, -xr, xr - w)  # horizontal distance to the box's face
+        face = torch.where(plat, d_edge < -z, torch.ones_like(below)) & below
+        top = plat & (z <= tol) & ~face
+        face_any |= face.any(1)
+        far_any |= (top & far).any(1)
+        near_any |= (top & near).any(1)
+    kind = torch.full_like(s["kind"], KIND_NONE)
+    kind = torch.where(near_any, KIND_RUNUP, kind)
+    kind = torch.where(far_any, KIND_FAR, kind)
+    kind = torch.where(face_any, KIND_PIT, kind)
+    return kind > KIND_NONE, kind
+
+
+def _update_jump(env, asset) -> dict:
+    """Advance the v3 state once per control step (step-guarded, like `_update`, which it runs
+    first: v3 reads its crossed / landed). Keys (per env, cleared at reset):
+
+        touching, airborne, kind   this step's touch test (KIND_*)
+        flight_valid  airborne since a VALID take-off: touching at t-1, airborne at t, the COM
+                      within TAKEOFF_WINDOW of x_near, COM vz > 0 (backward difference of the
+                      whole-robot COM z over the control step); cleared at the next touch
+        vz_to, takeoff_x  the last take-off's vz and COM x - x_near (NaN before one)
+        first_touch_kind  the kind of the first touch after the last valid flight (land: this
+                   step is such a first touch)
+        jumped     latched: a valid flight whose first touch was the far top
+        jbest, jgain  the flight record of COM x past the edge (accrues only in a valid flight)
+        to_new     take-off units paid this step; to_pending: paid for the current flight;
+                   to_retract: paid back this step (the flight came down on the run-up: a hop)
+        vz_kept    the record of clip(vz_to) over this episode's flights that did not come
+                   back down on the run-up (a new take-off pays only its rise over it)
+        n_takeoff, n_valid, air_steps  episode counters (logging, smoke checks)
+        fresh      set at reset: the first update only seeds prev_touch / prev_com_z (a bank
+                   state may be mid-stride and airborne; the previous values are the old
+                   episode's)
+    """
+    s = _update(env, asset)
+    step = int(env.common_step_counter)
+    if step == s["jlast_step"]:
+        return s
+    s["jlast_step"] = step
+    touch, kind = jump_contact(env, asset)
+    com_x = _com_x(asset)
+    com_z = _com_z(env, asset)
+    ok = ~s["fresh"]
+    vz = torch.where(ok, (com_z - s["prev_com_z"]) / env.step_dt, torch.zeros_like(com_z))
+    rel = com_x - s["x_near"]
+    lo, hi = geometry.TAKEOFF_WINDOW
+
+    # the first touch after a valid flight
+    was_flying = s["flight_valid"].clone()
+    land = ok & ~s["prev_touch"] & touch & s["flight_valid"]
+    s["land"] = land
+    s["first_touch_kind"] = torch.where(land, kind, s["first_touch_kind"])
+    s["clear_new"] = land & (kind == KIND_FAR) & ~s["jumped"]
+    s["jumped"] = s["jumped"] | s["clear_new"]
+    hop = land & (kind == KIND_RUNUP)
+    s["to_retract"] = torch.where(hop, s["to_pending"], torch.zeros_like(s["to_pending"]))
+    kept = land & ~hop
+    vz_clip = torch.nan_to_num(s["vz_to"], nan=0.0).clamp(0.0, geometry.VZ_CAP)
+    s["vz_kept"] = torch.where(kept, torch.maximum(s["vz_kept"], vz_clip), s["vz_kept"])
+    s["to_pending"] = torch.where(land, torch.zeros_like(s["to_pending"]), s["to_pending"])
+    s["flight_valid"] = s["flight_valid"] & ~touch
+
+    # take-off
+    takeoff = ok & s["prev_touch"] & ~touch & (rel >= lo) & (rel <= hi)
+    valid = takeoff & (vz > 0)
+    s["vz_to"] = torch.where(takeoff, vz, s["vz_to"])
+    s["takeoff_x"] = torch.where(takeoff, rel, s["takeoff_x"])
+    s["flight_valid"] = torch.where(takeoff, valid, s["flight_valid"])
+    pay = valid & ~s["jumped"]
+    units = (vz.clamp(0.0, geometry.VZ_CAP) - s["vz_kept"]).clamp(min=0.0)
+    s["to_new"] = torch.where(pay, units, torch.zeros_like(units))
+    s["to_pending"] = torch.where(pay, units, s["to_pending"])
+
+    # the flight record: v2's progress record, accruing only in a valid flight (from its
+    # take-off step up to and including the step of its first touch)
+    flying = was_flying | valid
+    p = torch.minimum(rel, s["w"] + geometry.CROSS_MARGIN).clamp(min=0.0)
+    gain = (p - s["jbest"]).clamp(min=0.0)
+    s["jgain"] = torch.where(flying, gain, torch.zeros_like(gain))
+    s["jbest"] = torch.where(flying, torch.maximum(s["jbest"], p), s["jbest"])
+
+    s["n_takeoff"] += takeoff.long()
+    s["n_valid"] += valid.long()
+    s["air_steps"] += (ok & ~touch).long()
+    s["touching"], s["airborne"], s["kind"] = touch, ~touch, kind
+    s["prev_touch"], s["prev_com_z"] = touch.clone(), com_z.clone()
+    s["fresh"] = torch.zeros_like(s["fresh"])
+    return s
+
+
+def jump_takeoff(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+    """On a valid take-off (once per flight, none after the episode has jumped): the rise of
+    clip(vz, 0, VZ_CAP) (m/s) over the episode's kept record. Weight W_VZ (units per m/s).
+
+    Numbers (leap_env_cfg): W_CLEAR = 10 units (two pit falls), W_VZ = 5 units per m/s, so a
+    0.5 m/s take-off pays 2.5 = W_CLEAR / 4 and the cap 1.5 m/s pays 7.5. A rising take-off that
+    then falls into the pit nets W_VZ vz + flight - 5: at 0.5 m/s and half a 25 cm gap about
+    +0.5, so a real attempt is never worse than a dive (-5) and roughly breaks even with stopping
+    (0), while a clean jump pays ~38 more. A flight that comes back down on the run-up (a hop)
+    has its pay retracted by jump_clawback, and the record keeps a later flight from re-earning
+    the same vz, so hopping in place near the edge nets ~0."""
+    s = _update_jump(env, env.scene[asset_cfg.name])
+    return s["to_new"] / env.step_dt
+
+
+def jump_flight(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+    """Rises of the flight record of COM x past the take-off edge, capped CROSS_MARGIN past the
+    far edge (leap_progress's pay), accruing only while airborne since a valid take-off: a dive
+    or a walk across earns nothing. One unit per X_SCALE metres."""
+    s = _update_jump(env, env.scene[asset_cfg.name])
+    return s["jgain"] / (env.step_dt * X_SCALE)
+
+
+def jump_clear(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+    """One unit, once per episode, at the first touch after a valid flight if it is the far
+    platform's top (any part): the jump cleared the gap."""
+    s = _update_jump(env, env.scene[asset_cfg.name])
+    return s["clear_new"].float() / env.step_dt
+
+
+def jump_landed(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+    """leap_landed (crossed and at rest for REST_S, once), but only after a jump."""
+    s = _update_jump(env, env.scene[asset_cfg.name])
+    new = s["landed"] & s["jumped"] & ~s["jlanded_paid"]
+    s["jlanded_paid"] = s["jlanded_paid"] | new
+    return new.float() / env.step_dt
+
+
+def jump_clawback(
+    env,
+    vz_weight: float,
+    clear_weight: float,
+    landed_weight: float,
+    asset_cfg: SceneEntityCfg = _ROBOT,
+) -> torch.Tensor:
+    """Cost (weight -1), in reward units: a hop's take-off pay, on the step it comes back down
+    on the run-up; and on the step an episode terminates (pit, NaN; not the timeout) the clear
+    and landing bonuses if paid (jumped, then fell back into the gap). The take-off and flight
+    pay stay on a pit fall (v2 kept the reach: the gradient toward an attempt). Must come after
+    jump_landed in the reward cfg (it reads jlanded_paid of the same step)."""
+    s = _update_jump(env, env.scene[asset_cfg.name])
+    term = env.termination_manager.terminated.float()
+    bonus = clear_weight * s["jumped"].float() + landed_weight * s["jlanded_paid"].float()
+    return (vz_weight * s["to_retract"] + bonus * term) / env.step_dt
 
 
 # --- terminations ----------------------------------------------------------------------------
@@ -243,6 +547,7 @@ def reset_leap_state(
     s["rest"][ids] = 0
     for key in ("landed", "landed_paid", "crossed", "crossed_ever"):
         s[key][ids] = False
+    _reset_jump_keys(s, ids)
 
 
 def _rows(x, ids):
@@ -333,14 +638,40 @@ def leap_levels(env, env_ids: torch.Tensor, explore_prob: float = 0.2) -> dict[s
     one), down one on a termination without a crossing; an explore_prob share of the resets goes
     to a harder tile and moves no level. Runs first in _reset_idx: it reads the finished
     episode."""
+    s = leap_state(env)
+    return _levels(env, env_ids, explore_prob, s["crossed_ever"])
+
+
+def leap_jump_levels(
+    env, env_ids: torch.Tensor, explore_prob: float = 0.2
+) -> dict[str, torch.Tensor]:
+    """Reward v3's curriculum: leap_levels, but up only when the finished episode JUMPED (a
+    valid flight whose first touch was the far top) and crossed; down on a termination without
+    that. Also logs, over the episodes finishing now, the share with a take-off in the window,
+    with a valid (rising) one, and that jumped."""
+    s = leap_state(env)
+    ids = env_ids.to(env.device, dtype=torch.long)
+    ran = env.episode_length_buf[ids] > 0
+    k = max(int(ran.sum()), 1)
+    rates = {
+        "takeoff": ((s["n_takeoff"][ids] > 0) & ran).sum() / k,
+        "valid_takeoff": ((s["n_valid"][ids] > 0) & ran).sum() / k,
+        "jumped": (s["jumped"][ids] & ran).sum() / k,
+    }
+    out = _levels(env, env_ids, explore_prob, s["crossed_ever"] & s["jumped"])
+    out.update({k_: v.float() for k_, v in rates.items()})
+    return out
+
+
+def _levels(env, env_ids, explore_prob, success) -> dict[str, torch.Tensor]:
     terrain = env.scene.terrain
     s = leap_state(env)
     ids = env_ids.to(env.device, dtype=torch.long)
     ran = env.episode_length_buf[ids] > 0
     counts = ran & ~s["explore"][ids]
     fell = env.termination_manager.terminated[ids]
-    up = s["crossed_ever"][ids] & counts
-    down = fell & ~s["crossed_ever"][ids] & counts
+    up = success[ids] & counts
+    down = fell & ~success[ids] & counts
     terrain.terrain_levels[ids] = s["level"][ids]
     terrain.update_env_origins(ids, up, down)
     s["level"][ids] = terrain.terrain_levels[ids]

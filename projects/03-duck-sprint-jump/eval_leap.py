@@ -9,7 +9,9 @@ grid: one row per width in leap_geometry.W_GRID, REPS envs each, the bank state 
 the switch distance (d0 = D_SWITCH) from two parts of the sprint: "top" (t in 1.3-3.0 s, top
 speed) and "mid" (t in 0.4-0.8 s, still accelerating). One episode per env (4 s, the task's):
 crossed / landed (at rest) at the end, pit falls, the COM's end point past the far edge, the
-hand-off speed. `--zero-iters` also runs those checkpoints with the distance slot zeroed (what
+hand-off speed, and reward v3's jump outcomes (mdp_leap._update_jump, on every task): a valid
+take-off, jumped (a valid flight whose first touch was the far top) and jumped & stayed (jumped,
+no pit fall). `--zero-iters` also runs those checkpoints with the distance slot zeroed (what
 the sprint was trained with: the iteration-0 baseline is iteration 0 zeroed). Writes
 <out>/summary.jsonl (one row per checkpoint x part x width).
 
@@ -37,16 +39,18 @@ sys.path.insert(0, str(HERE))
 import leap_geometry as lg  # noqa: E402
 import record_bank as rb  # noqa: E402
 
-TASKS = {  # train_leap task -> (task id, bank, amps)
-    "leap_upright_1a0": ("Rfs-Leap-Upright-MicroDuck", "upright_1a0", 1.0),
-    "leap_any_1a0": ("Rfs-Leap-Any-MicroDuck", "any_1a0", 1.0),
-    "leap_any_1a75": ("Rfs-Leap-Any-1A75-MicroDuck", "any_1a75", 1.75),
+TASKS = {  # train_leap task -> (task id, bank, amps, reward version)
+    "leap_upright_1a0": ("Rfs-Leap-Upright-MicroDuck", "upright_1a0", 1.0, "leap"),
+    "leap_any_1a0": ("Rfs-Leap-Any-MicroDuck", "any_1a0", 1.0, "leap"),
+    "leap_any_1a75": ("Rfs-Leap-Any-1A75-MicroDuck", "any_1a75", 1.75, "leap"),
+    "leapjump_1a0": ("Rfs-LeapJump-MicroDuck", "any_1a0", 1.0, "jump"),
+    "leapjump_1a75": ("Rfs-LeapJump-1A75-MicroDuck", "any_1a75", 1.75, "jump"),
 }
 PARTS = {"top": (1.3, 3.0), "mid": (0.4, 0.8)}
 REPS = 16
 
 
-def build(task_id, bank, amps, *, widths, d0, t_range, zero, envs, device):
+def build(task_id, bank, amps, *, widths, d0, t_range, zero, envs, device, reward="leap"):
     from dataclasses import asdict
 
     import mjlab_microduck.tasks  # noqa: F401
@@ -57,7 +61,8 @@ def build(task_id, bank, amps, *, widths, d0, t_range, zero, envs, device):
     from rfs_sprint_tasks.tasks import leap_env_cfg as L
 
     cfg = L.make_leap_env_cfg(play=True, max_current=amps, bank=bank, fixed_widths=tuple(widths),
-                              d0_range=(d0, d0), t_range=t_range, zero_command=zero)  # fmt: skip
+                              d0_range=(d0, d0), t_range=t_range, zero_command=zero,
+                              reward=reward)  # fmt: skip
     cfg.scene.num_envs = envs
     env = ManagerBasedRlEnv(cfg=cfg, device=device)
     terrain = env.scene.terrain
@@ -85,24 +90,33 @@ def episode(env, wrapped, policy) -> dict:
     pit = torch.zeros_like(alive)
     v0 = robot.data.root_link_lin_vel_w[:, 0].clone()
     w = s["w"].clone()
+    # v3's jump state, latched over each env's first episode (an auto-reset clears it in the
+    # step that terminates, so it is read on every step the env is still in that episode). On
+    # a v2 task nothing advances it inside the step: it is advanced here, after the step.
+    jumped = torch.zeros_like(alive)
+    valid = torch.zeros_like(alive)
     for _ in range(int(env.max_episode_length) - 1):
         with torch.no_grad():
             a = policy(obs)
         obs, _, dones, _ = wrapped.step(a)
+        mdp_leap._update_jump(env, robot)
         d = dones.bool() & alive
         pit |= d & env.termination_manager.terminated
         alive &= ~dones.bool()
+        jumped |= s["jumped"] & alive
+        valid |= (s["n_valid"] > 0) & alive
     mdp_leap._update(env, robot)
     com_x = robot.data.data.subtree_com[:, robot.indexing.root_body_id, 0]
     return dict(
         w=w, v0=v0, pit=pit, alive=alive,
         crossed=s["crossed_ever"], stayed=s["crossed_ever"] & alive, landed=s["landed"] & alive,
         past_far=torch.where(alive, com_x - s["x_far"], torch.full_like(com_x, math.nan)),
+        valid=valid, jumped=jumped, jumped_stayed=jumped & alive,
     )  # fmt: skip
 
 
 def grid(a) -> None:
-    task_id, bank, amps = TASKS[a.task]
+    task_id, bank, amps, reward = TASKS[a.task]
     a.out.mkdir(parents=True, exist_ok=True)
     jobs = [(str(it), a.run / f"model_{it}.pt", False) for it in a.iters]
     jobs += [(f"{it}z", a.run / f"model_{it}.pt", True) for it in a.zero_iters]
@@ -116,8 +130,8 @@ def grid(a) -> None:
                     continue
                 env, wrapped, runner = build(task_id, bank, amps, widths=widths,
                                              d0=lg.D_SWITCH, t_range=t_range, zero=zero,
-                                             envs=len(widths) * a.reps,
-                                             device=a.device)  # fmt: skip
+                                             envs=len(widths) * a.reps, device=a.device,
+                                             reward=reward)  # fmt: skip
                 for label, ckpt, _ in todo:
                     runner.load(str(ckpt), load_cfg={"actor": True}, strict=True,
                                 map_location=a.device)  # fmt: skip
@@ -131,21 +145,25 @@ def grid(a) -> None:
                                    stayed=int(r["stayed"][m].sum()),
                                    landed=int(r["landed"][m].sum()), pit=int(r["pit"][m].sum()),
                                    past_far_med=float(r["past_far"][m].nanmedian()),
-                                   v0_med=float(r["v0"][m].median()))  # fmt: skip
+                                   v0_med=float(r["v0"][m].median()),
+                                   valid_takeoff=int(r["valid"][m].sum()),
+                                   jumped=int(r["jumped"][m].sum()),
+                                   jumped_stayed=int(r["jumped_stayed"][m].sum()))  # fmt: skip
                         fh.write(json.dumps(row) + "\n")
-                        cells.append(f"{int(wv * 100)}:{row['crossed']}/{row['landed']}")
-                    print(f"{part:4s} {label:>6s} crossed/landed of {a.reps}: " + " ".join(cells),
-                          flush=True)  # fmt: skip
+                        cells.append(f"{int(wv * 100)}:{row['crossed']}/{row['landed']}"
+                                     f"/{row['jumped']}/{row['jumped_stayed']}")  # fmt: skip
+                    print(f"{part:4s} {label:>6s} crossed/landed/jumped/jumped&stayed of "
+                          f"{a.reps}: " + " ".join(cells), flush=True)  # fmt: skip
                 env.close()
 
 
 def handoff(a) -> None:
     from rfs_sprint_tasks.tasks import mdp_leap
 
-    task_id, bank, amps = TASKS[a.task]
+    task_id, bank, amps, reward = TASKS[a.task]
     env, wrapped, runner = build(task_id, bank, amps, widths=(0.30,), d0=1.0,
                                  t_range=PARTS["top"], zero=True, envs=a.envs,
-                                 device=a.device)  # fmt: skip
+                                 device=a.device, reward=reward)  # fmt: skip
     runner.load(str(rb.sprint_ckpt(bank)), load_cfg={"actor": True}, strict=True,
                 map_location=a.device)  # fmt: skip
     policy = runner.get_inference_policy(device=a.device)

@@ -47,6 +47,11 @@ PIT_MARGIN = 0.03
 REST_SPEED = 0.2  # m/s
 REST_S = 0.5
 
+# GPU reward v3 (the real jump): geometric touch test on the robot's collision hulls
+TOUCH_TOL = 0.005  # a hull point within this of a platform top (or below it) touches (m)
+TAKEOFF_WINDOW = (-0.35, 0.05)  # take-off counts with the COM this far from x_near (m)
+VZ_CAP = 1.5  # take-off vertical COM speed paid up to this (m/s)
+
 CMD_TERM = "head_command"
 CMD_SLOT = 51  # actor obs index of the live distance (head_command[0], mirror-invariant)
 CMD_INDEX = 3  # its index in the 13-value command vector (twist 0-2, head 3-6, body 7-12)

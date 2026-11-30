@@ -1,0 +1,342 @@
+"""Reward v3, the real jump: stopping at the edge earns 0, a dive (COM falling at take-off) earns
+no flight pay, a jump whose first touch is the pit face earns less than one that lands on the
+far top, landing on the top and resting earns the most, a 40 % attempt beats stopping, a hop back
+onto the run-up nets 0; the built env keeps the dims, swaps the leap terms for the jump terms and
+its touch test sees standing, lifted and over-the-pit states as run-up top, airborne, face/pit.
+
+The fake env runs the real touch test: one rigid "robot" geom (a box of hull points from its
+lowest plane up) placed by a fake geom_xpos / geom_xmat, the COM set separately."""
+
+import math
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+from mjlab.envs import ManagerBasedRlEnv
+from rfs_sprint_tasks.tasks import leap_env_cfg as L
+from rfs_sprint_tasks.tasks import mdp_leap as M
+from rfs_sprint_tasks.tasks.leap_terrain import geometry as G
+
+DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
+DT = 0.02
+W = 0.25  # x_near = 0, x_far = W
+HALF = 0.06  # the fake robot's half length (x)
+BOX = torch.tensor([[x, y, z] for x in (-HALF, 0.0, HALF) for y in (-0.03, 0.03)
+                    for z in (0.0, 0.15)], dtype=torch.float32)  # fmt: skip
+REST = int(round(G.REST_S / DT)) + 2
+
+
+# --- the reward terms on a fake env ------------------------------------------------------------
+class _Scene(SimpleNamespace):
+    def __getitem__(self, key):
+        return self.entities[key]
+
+
+def fake_env():
+    com = torch.zeros(1, 2, 3)
+    root = torch.zeros(1, 3)
+    vel = torch.zeros(1, 3)
+    data = SimpleNamespace(data=SimpleNamespace(subtree_com=com), root_link_pos_w=root,
+                           root_link_lin_vel_w=vel)  # fmt: skip
+    asset = SimpleNamespace(data=data, indexing=SimpleNamespace(root_body_id=1))
+    term = SimpleNamespace(terminated=torch.zeros(1, dtype=torch.bool))
+    scene = _Scene(env_origins=torch.zeros(1, 3), entities={"robot": asset})
+    gpos = torch.zeros(1, 1, 3)
+    sim = SimpleNamespace(data=SimpleNamespace(geom_xpos=gpos, geom_xmat=torch.eye(3)[None, None]))
+    env = SimpleNamespace(num_envs=1, device="cpu", common_step_counter=0, step_dt=DT,
+                          scene=scene, termination_manager=term, sim=sim)  # fmt: skip
+    env._leap_hull = {"gids": torch.tensor([0]), "pts": [BOX]}
+    s = M.leap_state(env)
+    s["x_near"][:] = 0.0
+    s["x_far"][:] = W
+    s["w"][:] = W
+    return env, com, root, vel, gpos
+
+
+TERMS = ("jump_takeoff", "jump_flight", "jump_clear", "jump_landed", "jump_clawback", "fall")
+
+
+def episode(steps, terminate_last=False):
+    """steps: (x, low_z, com_z, speed) per control step: the robot box centred at x with its
+    lowest plane at low_z, the COM at (x, com_z). Returns (total, per-term sums, state), in
+    reward units (weights applied, x dt as mjlab does)."""
+    env, com, root, vel, gpos = fake_env()
+    sums = dict.fromkeys(TERMS, 0.0)
+    for i, (x, low, cz, v) in enumerate(steps):
+        env.common_step_counter += 1
+        gpos[:, 0, 0], gpos[:, 0, 2] = x, low
+        com[:, 1, 0], com[:, 1, 2] = x, cz
+        root[:, 0], root[:, 2] = x, cz
+        vel[:, 0] = v
+        env.termination_manager.terminated[:] = terminate_last and i == len(steps) - 1
+        r = {
+            "jump_takeoff": L.W_VZ * M.jump_takeoff(env),
+            "jump_flight": L.PROGRESS_W * M.jump_flight(env),
+            "jump_clear": L.W_CLEAR * M.jump_clear(env),
+            "jump_landed": L.LANDED_W * M.jump_landed(env),
+            "jump_clawback": -M.jump_clawback(env, L.W_VZ, L.W_CLEAR, L.LANDED_W),
+            "fall": L.FALL_W * env.termination_manager.terminated.float(),
+        }
+        for k, val in r.items():
+            sums[k] += float(val) * DT
+    return sum(sums.values()), sums, M.leap_state(env)
+
+
+STAND_Z = 0.08  # COM above the lowest plane
+
+
+def run_up(x1=-0.07, n=20):
+    return [(-0.40 + (x1 + 0.40) * k / (n - 1), 0.0, STAND_Z, 0.8) for k in range(n)]
+
+
+def arc(x0, x1, z_top, n, land_z=0.0):
+    """A flight: lowest plane 0.02 -> z_top -> back, then the landing step at land_z."""
+    out = []
+    for k in range(n):
+        t = k / n
+        low = 0.02 + 4 * (z_top - 0.02) * t * (1 - t)
+        out.append((x0 + (x1 - x0) * t, low, low + STAND_Z, 0.8))
+    out.append((x1, land_z, land_z + STAND_Z, 0.8))
+    return out
+
+
+LAND_X = W + HALF + 0.01  # the box fully on the far top, COM 7 cm past x_far
+JUMP = run_up() + arc(-0.03, LAND_X, 0.07, 10)
+REST_STEPS = [(LAND_X, 0.0, STAND_Z, 0.0)] * REST
+
+
+def test_stopping_at_the_edge_earns_nothing():
+    total, sums, s = episode(run_up() + [(-0.07, 0.0, STAND_Z, 0.0)] * 60)
+    assert total == pytest.approx(0.0, abs=1e-6)
+    assert int(s["n_takeoff"]) == 0 and bool(s["touching"])
+
+
+def test_a_valid_jump_lands_on_the_far_top_and_resting_pays_most():
+    jump, js, s = episode(JUMP + [(LAND_X + 0.02 * k, 0.0, STAND_Z, 0.8) for k in range(REST)])
+    assert int(s["n_valid"]) == 1 and bool(s["jumped"])
+    assert int(s["first_touch_kind"]) == M.KIND_FAR
+    assert float(s["vz_to"]) > 0
+    assert js["jump_takeoff"] == pytest.approx(L.W_VZ * min(float(s["vz_to"]), G.VZ_CAP))
+    assert js["jump_flight"] == pytest.approx((W + G.CROSS_MARGIN) / M.X_SCALE, rel=1e-4)
+    assert js["jump_clear"] == pytest.approx(L.W_CLEAR)
+    assert js["jump_landed"] == 0.0  # still moving
+    rest, rs, _ = episode(JUMP + REST_STEPS)
+    assert rs["jump_landed"] == pytest.approx(L.LANDED_W)
+    assert rest == pytest.approx(jump + L.LANDED_W, rel=1e-4)
+
+
+def dive(land_on_top: bool):
+    """Feet lift as the body pitches forward: airborne in the take-off window with the COM
+    FALLING (vz < 0), then over the gap; either on into the pit or across onto the far top."""
+    steps = run_up() + [(-0.03, 0.01, STAND_Z - 0.02, 0.8)]  # COM down 2 cm in 0.02 s
+    if land_on_top:
+        steps += [(-0.03 + (LAND_X + 0.03) * k / 8, 0.01, STAND_Z - 0.02, 0.8) for k in range(1, 8)]
+        steps += [(LAND_X, 0.0, STAND_Z, 0.8)] + REST_STEPS
+        return episode(steps)
+    steps += [(0.10, -0.02, 0.0, 0.8), (0.14, -0.10, -0.08, 0.8)]
+    return episode(steps, terminate_last=True)
+
+
+def test_a_dive_earns_no_flight_and_less_than_a_jump():
+    jump, _, _ = episode(JUMP + REST_STEPS)
+    for top in (False, True):
+        total, sums, s = dive(top)
+        assert int(s["n_takeoff"]) == 1 and int(s["n_valid"]) == 0, top
+        assert float(s["vz_to"]) < 0
+        assert sums["jump_flight"] == 0.0 and sums["jump_takeoff"] == 0.0
+        assert not bool(s["jumped"])
+        assert total < jump
+    across, _, _ = dive(True)
+    assert across == pytest.approx(0.0, abs=1e-6)  # v2 paid this progress + the landing
+
+
+def face_then_fall():
+    """A valid take-off whose flight drops below the top plane over the gap (the far face)."""
+    steps = run_up() + arc(-0.03, 0.18, 0.04, 6, land_z=-0.02)  # box [0.12, 0.24] at z -0.02
+    steps += [(0.19, -0.12, -0.04, 0.8)]
+    return episode(steps, terminate_last=True)
+
+
+def test_a_jump_into_the_face_earns_less_than_one_onto_the_top():
+    face, fs, s = face_then_fall()
+    assert int(s["n_valid"]) == 1 and not bool(s["jumped"])
+    assert fs["jump_clear"] == 0.0 and fs["jump_takeoff"] > 0  # the take-off pay stays
+    assert fs["fall"] == pytest.approx(L.FALL_W * DT)
+    top, _, _ = episode(JUMP)
+    assert face < top
+    rest, _, _ = episode(JUMP + REST_STEPS)
+    stop, _, _ = episode(run_up() + [(-0.07, 0.0, STAND_Z, 0.0)] * 60)
+    dive_pit, _, _ = dive(False)
+    assert rest > top > face > dive_pit and rest > stop
+
+
+def test_jumped_then_fell_back_loses_the_bonuses():
+    steps = JUMP + REST_STEPS + [(W - 0.02, -0.10, -0.05, 0.8)]
+    got, gs, _ = episode(steps, terminate_last=True)
+    assert gs["jump_clawback"] == pytest.approx(-(L.W_CLEAR + L.LANDED_W))
+    rest, _, _ = episode(JUMP + REST_STEPS)
+    assert got < rest
+
+
+def test_a_40_percent_attempt_beats_stopping_at_the_edge():
+    stop, _, _ = episode(run_up() + [(-0.07, 0.0, STAND_Z, 0.0)] * 60)
+    win, _, _ = episode(JUMP + REST_STEPS)
+    lose, _, _ = face_then_fall()
+    assert 0.4 * win + 0.6 * lose > stop
+
+
+def test_hopping_on_the_run_up_nets_nothing():
+    steps = run_up(-0.30)
+    for x in (-0.30, -0.25, -0.20):  # three in-place-ish hops inside the take-off window
+        steps += arc(x, x + 0.03, 0.05, 4)
+    steps += [(-0.17, 0.0, STAND_Z, 0.0)] * 20
+    total, sums, s = episode(steps)
+    assert int(s["n_valid"]) == 3 and int(s["first_touch_kind"]) == M.KIND_RUNUP
+    assert sums["jump_takeoff"] > 0
+    assert sums["jump_clawback"] == pytest.approx(-sums["jump_takeoff"])
+    assert total == pytest.approx(0.0, abs=1e-6)
+
+
+def test_fresh_episode_fires_no_take_off_from_the_old_state():
+    env, com, root, vel, gpos = fake_env()
+    gpos[:, 0, 2] = 0.05  # a bank state mid-stride: airborne at the first step
+    com[:, 1, 2] = 0.05 + STAND_Z
+    env.common_step_counter = 1
+    M.jump_takeoff(env)
+    s = M.leap_state(env)
+    assert int(s["n_takeoff"]) == 0 and bool(s["airborne"]) and not bool(s["fresh"])
+
+
+# --- the registry ------------------------------------------------------------------------------
+def test_jump_tasks_registered():
+    import rfs_sprint_tasks.tasks  # noqa: F401
+    from mjlab.tasks.registry import list_tasks, load_rl_cfg
+
+    names = {L.TASK_JUMP: "rfs_leapjump_1a0", L.TASK_JUMP_1A75: "rfs_leapjump_1a75"}
+    for task, exp in names.items():
+        assert task in list_tasks()
+        rl = load_rl_cfg(task)
+        assert (rl.experiment_name, rl.max_iterations, rl.save_interval) == (exp, 1500, 100)
+    assert L.JUMP_TASKS[L.TASK_JUMP_1A75] == (L.BAM_DEFAULT_CURRENT_A, "any_1a75")
+    assert L.JUMP_TASKS[L.TASK_JUMP] == (L.MAX_CURRENT_A, "any_1a0")
+
+
+# --- the built env (needs the bank: record_bank.py) ---------------------------------------------
+BANK = Path(L.bank_path("any_1a75"))
+
+
+@pytest.fixture(scope="module")
+def env():
+    if not BANK.exists():
+        pytest.skip(f"no bank at {BANK} (record_bank.py)")
+    # the bank's standing spawns (t = 0): both feet down, so the touch test has a known answer
+    cfg = L.make_leap_env_cfg(max_current=L.BAM_DEFAULT_CURRENT_A, bank="any_1a75",
+                              t_range=(0.0, 0.01), reward="jump")  # fmt: skip
+    cfg.scene.num_envs = 8
+    e = ManagerBasedRlEnv(cfg=cfg, device=DEVICE)
+    yield e
+    e.close()
+
+
+def test_dims_terms(env):
+    obs, _ = env.reset()
+    assert obs["actor"].shape == (8, 61)
+    assert obs["critic"].shape == (8, 76)
+    r = set(env.reward_manager.active_terms)
+    assert {"jump_takeoff", "jump_flight", "jump_clear", "jump_landed", "jump_clawback",
+            "fall"} <= r  # fmt: skip
+    assert not ({"leap_progress", "leap_landed", "leap_clawback"} & r)
+    assert not ({"sprint_progress", "yaw_rate_l2"} & r)
+    assert "fell_in_pit" in env.termination_manager.active_terms
+    names = env.reward_manager.active_terms
+    assert names.index("jump_landed") < names.index("jump_clawback")
+
+
+def test_hull_set_and_support_points(env):
+    m = env.sim.mj_model
+    robot = env.scene["robot"]
+    h = M.robot_hull(env, robot)
+    gids = h["gids"].tolist()
+    want = [g for g in robot.indexing.geom_ids.tolist()
+            if (m.geom_contype[g] | m.geom_conaffinity[g]) & 1]  # fmt: skip
+    assert sorted(gids) == sorted(want) and len(gids) > 0
+    rng = np.random.default_rng(0)
+    q = rng.standard_normal((200, 4))
+    q /= np.linalg.norm(q, axis=1, keepdims=True)
+    w, x, y, z = q.T
+    rot = np.stack([  # rows of R(q): only the third (world z) is needed
+        2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y),
+    ], 1)  # fmt: skip
+    worst = 0.0
+    for i, g in enumerate(gids):
+        full = M.hull_vertices(m, g)
+        sup = h["pts"][i].cpu().numpy()
+        worst = max(worst, float(((sup @ rot.T).min(0) - (full @ rot.T).min(0)).max()))
+    assert worst < 1e-3, worst  # the lowest point in any orientation, to within 1 mm
+
+
+def _body_names(env) -> list[str]:
+    import mujoco
+
+    m = env.sim.mj_model
+    return [mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, int(b)) or "" for b in m.geom_bodyid]
+
+
+def test_touch_test_standing_lifted_and_over_the_pit(env):
+    env.reset()
+    for _ in range(3):  # the standing spawn hovers up to ~5 mm before the first physics step
+        env.step(torch.zeros(8, 14, device=env.device))
+    s = M.leap_state(env)
+    robot = env.scene["robot"]
+    touch, kind = M.jump_contact(env)
+    assert bool(touch.all()) and bool((kind == M.KIND_RUNUP).all()), kind.tolist()
+    # the geometric lowest point against MuJoCo's own robot-terrain contacts (signed distance)
+    import warp as wp
+
+    d = env.sim.wp_data
+    n = int(d.nacon.numpy()[0])
+    geom = wp.to_torch(d.contact.geom)[:n].long()
+    world = wp.to_torch(d.contact.worldid)[:n].long()
+    dist = wp.to_torch(d.contact.dist)[:n]
+    is_terrain = torch.as_tensor([b == "terrain" for b in _body_names(env)], device=env.device)
+    on = is_terrain[geom].any(1)
+    mind = torch.full((8,), math.inf, device=env.device).scatter_reduce(
+        0, world[on], dist[on], "amin"
+    )
+    _, z = M.hull_xz(env, robot)
+    low = z.min(1).values - env.scene.env_origins[:, 2]
+    has = torch.isfinite(mind)
+    assert bool(has.any())
+    assert float((low[has] - mind[has]).abs().max()) < 1.5e-3, (low.tolist(), mind.tolist())
+    q = env.sim.data.qpos
+    q[:, 2] = q[:, 2] + 0.05
+    env.sim.forward()
+    touch, kind = M.jump_contact(env)
+    assert not bool(touch.any()) and bool((kind == M.KIND_NONE).all()), kind.tolist()
+    # the robot's lowest point over the gap's middle, 2 cm below the platform tops
+    x, z = M.hull_xz(env, robot)
+    j = z.argmin(1, keepdim=True)
+    low_x, low = x.gather(1, j)[:, 0], z.gather(1, j)[:, 0] - env.scene.env_origins[:, 2]
+    q[:, 0] = q[:, 0] + (s["x_near"] + s["w"] / 2 - low_x)
+    q[:, 2] = q[:, 2] - (low + 0.02)
+    env.sim.forward()
+    touch, kind = M.jump_contact(env)
+    assert bool(touch.all()) and bool((kind == M.KIND_PIT).all()), kind.tolist()
+
+
+def test_reward_terms_have_their_sign_and_events_count(env):
+    env.reset()
+    names = env.reward_manager.active_terms
+    for _ in range(40):
+        env.step(0.3 * torch.randn(8, 14, device=env.device))
+        for n in names:
+            v = env.reward_manager._step_reward[:, names.index(n)]
+            assert torch.isfinite(v).all(), n
+            if n.startswith("jump_") and n != "jump_clawback":
+                assert float(v.min()) >= 0.0, n
+            elif n not in ("body_ang_vel", "angular_momentum"):
+                assert float(v.max()) <= 1e-9, (n, float(v.max()))
+    s = M.leap_state(env)
+    assert s["kind"].dtype == torch.long and not bool(s["fresh"].any())
