@@ -123,7 +123,7 @@ REST_STEPS = [(LAND_X, 0.0, STAND_Z, 0.0)] * REST
 
 def test_stopping_at_the_edge_earns_nothing():
     total, sums, s = episode(run_up() + [(-0.07, 0.0, STAND_Z, 0.0)] * 60)
-    assert total == pytest.approx(0.0, abs=1e-6)
+    assert total == pytest.approx(0.0, abs=1e-5)  # float32 sums of W_VZ-scaled terms
     assert int(s["n_takeoff"]) == 0 and bool(s["touching"])
 
 
@@ -246,7 +246,7 @@ def test_hopping_on_the_run_up_nets_nothing():
     assert int(s["n_valid"]) == 3 and int(s["first_touch_kind"]) == M.KIND_RUNUP
     assert sums["jump_takeoff"] > 0
     assert sums["jump_clawback"] == pytest.approx(-sums["jump_takeoff"])
-    assert total == pytest.approx(0.0, abs=1e-6)
+    assert total == pytest.approx(0.0, abs=1e-5)  # float32 sums of W_VZ-scaled terms
 
 
 def test_fresh_episode_fires_no_take_off_from_the_old_state():
