@@ -49,7 +49,9 @@ REST_S = 0.5
 
 # GPU reward v3 (the real jump): geometric touch test on the robot's collision hulls
 TOUCH_TOL = 0.005  # a hull point within this of a platform top (or below it) touches (m)
-TAKEOFF_WINDOW = (-0.35, 0.05)  # take-off counts with the COM this far from x_near (m)
+EDGE_SLACK = 0.001  # ... and a face / top-corner touch reaches only this far out over the gap
+FACE_DEPTH = 0.005  # a face touch needs the point this far below the platform-top plane (m)
+TAKEOFF_WINDOW = (-0.35, 0.08)  # take-off counts with the COM this far from x_near (m)
 VZ_CAP = 1.5  # take-off vertical COM speed paid up to this (m/s)
 
 CMD_TERM = "head_command"

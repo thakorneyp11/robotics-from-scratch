@@ -95,6 +95,8 @@ def episode(env, wrapped, policy) -> dict:
     # a v2 task nothing advances it inside the step: it is advanced here, after the step.
     jumped = torch.zeros_like(alive)
     valid = torch.zeros_like(alive)
+    jump_vz = torch.full_like(w, math.nan)  # the take-off vz of the flight that jumped
+    first_far = torch.zeros_like(s["far_code"])  # mdp_leap.CODE_*: far top / far face / pit
     for _ in range(int(env.max_episode_length) - 1):
         with torch.no_grad():
             a = policy(obs)
@@ -103,7 +105,10 @@ def episode(env, wrapped, policy) -> dict:
         d = dones.bool() & alive
         pit |= d & env.termination_manager.terminated
         alive &= ~dones.bool()
+        new = s["jumped"] & alive & ~jumped
+        jump_vz = torch.where(new, s["vz_to"], jump_vz)
         jumped |= s["jumped"] & alive
+        first_far = torch.where((first_far == 0) & alive, s["far_code"], first_far)
         valid |= (s["n_valid"] > 0) & alive
     mdp_leap._update(env, robot)
     com_x = robot.data.data.subtree_com[:, robot.indexing.root_body_id, 0]
@@ -111,11 +116,14 @@ def episode(env, wrapped, policy) -> dict:
         w=w, v0=v0, pit=pit, alive=alive,
         crossed=s["crossed_ever"], stayed=s["crossed_ever"] & alive, landed=s["landed"] & alive,
         past_far=torch.where(alive, com_x - s["x_far"], torch.full_like(com_x, math.nan)),
-        valid=valid, jumped=jumped, jumped_stayed=jumped & alive,
+        valid=valid, jumped=jumped, jumped_stayed=jumped & alive, jump_vz=jump_vz,
+        first_far=first_far,
     )  # fmt: skip
 
 
 def grid(a) -> None:
+    from rfs_sprint_tasks.tasks import mdp_leap
+
     task_id, bank, amps, reward = TASKS[a.task]
     a.out.mkdir(parents=True, exist_ok=True)
     jobs = [(str(it), a.run / f"model_{it}.pt", False) for it in a.iters]
@@ -148,7 +156,12 @@ def grid(a) -> None:
                                    v0_med=float(r["v0"][m].median()),
                                    valid_takeoff=int(r["valid"][m].sum()),
                                    jumped=int(r["jumped"][m].sum()),
-                                   jumped_stayed=int(r["jumped_stayed"][m].sum()))  # fmt: skip
+                                   jumped_stayed=int(r["jumped_stayed"][m].sum()),
+                                   jump_vz=[round(v, 3) for v in
+                                            r["jump_vz"][m & r["jumped"]].tolist()],
+                                   first_far={mdp_leap.CODE_NAMES[k]:
+                                              int(((r["first_far"] == k) & m).sum())
+                                              for k in (0, 3, 4, 5)})  # fmt: skip
                         fh.write(json.dumps(row) + "\n")
                         cells.append(f"{int(wv * 100)}:{row['crossed']}/{row['landed']}"
                                      f"/{row['jumped']}/{row['jumped_stayed']}")  # fmt: skip

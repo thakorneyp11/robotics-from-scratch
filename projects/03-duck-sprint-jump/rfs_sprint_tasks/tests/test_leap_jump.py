@@ -1,11 +1,14 @@
 """Reward v3, the real jump: stopping at the edge earns 0, a dive (COM falling at take-off) earns
 no flight pay, a jump whose first touch is the pit face earns less than one that lands on the
 far top, landing on the top and resting earns the most, a 40 % attempt beats stopping, a hop back
-onto the run-up nets 0; the built env keeps the dims, swaps the leap terms for the jump terms and
-its touch test sees standing, lifted and over-the-pit states as run-up top, airborne, face/pit.
+onto the run-up nets 0; only real touches count (a part below the platform plane mid-gap is in
+the air); the built env keeps the dims, swaps the leap terms for the jump terms and its touch
+test sees standing, lifted, hanging mid-gap, at the far face and on the pit floor as run-up top,
+airborne, airborne, face/pit, face/pit.
 
-The fake env runs the real touch test: one rigid "robot" geom (a box of hull points from its
-lowest plane up) placed by a fake geom_xpos / geom_xmat, the COM set separately."""
+The rewards' touch test is MuJoCo's contacts; the fake env feeds it a contact at every point of
+one rigid "robot" box (hull points from its lowest plane up, placed by a fake geom_xpos /
+geom_xmat) that lies inside a terrain box, the COM set separately."""
 
 import math
 from pathlib import Path
@@ -48,6 +51,17 @@ def fake_env():
     env = SimpleNamespace(num_envs=1, device="cpu", common_step_counter=0, step_dt=DT,
                           scene=scene, termination_manager=term, sim=sim)  # fmt: skip
     env._leap_hull = {"gids": torch.tensor([0]), "pts": [BOX]}
+    env._leap_terrain = torch.tensor([False, True])  # geom 0 the robot, geom 1 the terrain
+
+    def contacts():  # MuJoCo-like: a contact at every box point inside a terrain box
+        p = gpos[0, 0] + BOX
+        x, z = p[:, 0], p[:, 2]
+        inside = ((x <= 0.0) | (x >= W)) & (z <= 0.0) | (z <= -G.GAP_DEPTH)
+        pos = p[inside]
+        k = len(pos)
+        return torch.zeros(k, dtype=torch.long), torch.tensor([[0, 1]] * k).view(k, 2), pos
+
+    env._leap_contacts = contacts
     s = M.leap_state(env)
     s["x_near"][:] = 0.0
     s["x_far"][:] = W
@@ -152,11 +166,47 @@ def test_a_dive_earns_no_flight_and_less_than_a_jump():
     assert across == pytest.approx(0.0, abs=1e-6)  # v2 paid this progress + the landing
 
 
+FACE_X = W - HALF + 0.003  # the box's front 3 mm into the far box: at the far face
+
+
 def face_then_fall():
-    """A valid take-off whose flight drops below the top plane over the gap (the far face)."""
-    steps = run_up() + arc(-0.03, 0.18, 0.04, 6, land_z=-0.02)  # box [0.12, 0.24] at z -0.02
-    steps += [(0.19, -0.12, -0.04, 0.8)]
+    """A valid take-off whose flight drops below the top plane and strikes the far face."""
+    steps = run_up() + arc(-0.03, FACE_X, 0.04, 6, land_z=-0.02)
+    steps += [(FACE_X - 0.01, -0.12, -0.04, 0.8)]
     return episode(steps, terminate_last=True)
+
+
+def test_touch_kinds_at_the_gap():
+    """Only real touches: below the plane mid-gap is in the air; at a face it is a face touch;
+    on the pit floor it is the pit; on a top (also slightly pressed into it) it is that top."""
+    mid = W / 2
+    cases = {
+        (mid, -0.02): M.KIND_NONE,  # a part dangling below the platform plane mid-gap
+        (mid, -0.20): M.KIND_NONE,  # deep in the gap, above the pit floor
+        (mid, -G.GAP_DEPTH - 0.002): M.KIND_PIT,  # on (2 mm into) the pit floor
+        (W - HALF + 0.003, -0.02): M.KIND_PIT,  # front at the far face, below the plane
+        (W - HALF - 0.003, -0.02): M.KIND_NONE,  # front 3 mm short of the far face
+        (HALF - 0.003, -0.02): M.KIND_PIT,  # rear at the near face, below the plane
+        (W - HALF + 0.003, 0.0): M.KIND_FAR,  # front on the far corner, at the plane
+        (W + 0.2, -0.002): M.KIND_FAR,  # on the far top, pressed 2 mm in
+        (-0.2, 0.0): M.KIND_RUNUP,
+        (mid, 0.01): M.KIND_NONE,  # in the air over the gap
+    }
+    for (x, low), want in cases.items():
+        env, com, root, vel, gpos = fake_env()
+        gpos[:, 0, 0], gpos[:, 0, 2] = x, low
+        touch, kind = M.jump_contact(env)
+        assert int(kind) == want, (x, low, int(kind))
+        assert bool(touch) == (want != M.KIND_NONE)
+
+
+def test_a_foot_dangling_below_the_plane_mid_gap_is_still_a_flight():
+    steps = run_up() + arc(-0.03, W / 2, 0.04, 5)[:-1]
+    steps += [(W / 2 + 0.03, -0.02, 0.06, 0.8), (W / 2 + 0.05, -0.01, 0.07, 0.8)]
+    steps += [(LAND_X, 0.0, STAND_Z, 0.8)] + REST_STEPS
+    total, sums, s = episode(steps)
+    assert bool(s["jumped"]) and int(s["first_touch_kind"]) == M.KIND_FAR
+    assert sums["jump_clear"] == pytest.approx(L.W_CLEAR)
 
 
 def test_a_jump_into_the_face_earns_less_than_one_onto_the_top():
@@ -231,9 +281,11 @@ BANK = Path(L.bank_path("any_1a75"))
 def env():
     if not BANK.exists():
         pytest.skip(f"no bank at {BANK} (record_bank.py)")
-    # the bank's standing spawns (t = 0): both feet down, so the touch test has a known answer
+    # the bank's standing spawns (t = 0): both feet down, so the touch test has a known answer;
+    # one 30 cm gap, wide enough to hang the whole robot inside it away from the faces
     cfg = L.make_leap_env_cfg(max_current=L.BAM_DEFAULT_CURRENT_A, bank="any_1a75",
-                              t_range=(0.0, 0.01), reward="jump")  # fmt: skip
+                              t_range=(0.0, 0.01), reward="jump",
+                              fixed_widths=(0.30,))  # fmt: skip
     cfg.scene.num_envs = 8
     e = ManagerBasedRlEnv(cfg=cfg, device=DEVICE)
     yield e
@@ -315,15 +367,32 @@ def test_touch_test_standing_lifted_and_over_the_pit(env):
     env.sim.forward()
     touch, kind = M.jump_contact(env)
     assert not bool(touch.any()) and bool((kind == M.KIND_NONE).all()), kind.tolist()
-    # the robot's lowest point over the gap's middle, 2 cm below the platform tops
-    x, z = M.hull_xz(env, robot)
-    j = z.argmin(1, keepdim=True)
-    low_x, low = x.gather(1, j)[:, 0], z.gather(1, j)[:, 0] - env.scene.env_origins[:, 2]
-    q[:, 0] = q[:, 0] + (s["x_near"] + s["w"] / 2 - low_x)
-    q[:, 2] = q[:, 2] - (low + 0.02)
-    env.sim.forward()
-    touch, kind = M.jump_contact(env)
-    assert bool(touch.all()) and bool((kind == M.KIND_PIT).all()), kind.tolist()
+    # the robot's lowest point put at (x, z): mid-gap 2 cm below the platform tops is in the air;
+    # 2 mm into the far face and below the plane is a face touch; on the pit floor is the pit
+    # (short of the face: the fake-env test; here the rest of the foot reaches past the point)
+    mid = s["x_near"] + s["w"] / 2
+    # (which point, its x, its z, want): the lowest point mid-gap 2 cm below the plane is in the
+    # air; the frontmost point 2 mm into the far face with the highest 2 cm below the plane (the
+    # whole robot in the gap) is a far-face touch; the lowest point 2 mm into the pit floor is pit
+    for ref, x_at, z_at, want in (
+        ("low", mid, -0.02, M.KIND_NONE),
+        ("front", s["x_far"] + 0.002, -0.02, M.KIND_PIT),
+        ("low", mid, -G.GAP_DEPTH - 0.002, M.KIND_PIT),
+    ):
+        x, z = M.hull_xz(env, robot)
+        oz = env.scene.env_origins[:, 2]
+        if ref == "low":
+            j = z.argmin(1, keepdim=True)
+            px, pz = x.gather(1, j)[:, 0], z.gather(1, j)[:, 0] - oz
+        else:
+            px, pz = x.max(1).values, z.max(1).values - oz
+        q[:, 0] = q[:, 0] + (x_at - px)
+        q[:, 2] = q[:, 2] + (z_at - pz)
+        env.sim.forward()
+        touch, kind = M.jump_contact(env)
+        assert bool((kind == want).all()), (ref, z_at, want, kind.tolist())
+        assert bool((touch == (want != M.KIND_NONE)).all())
+    assert bool((s["code"] == M.CODE_PIT).all())
 
 
 def test_reward_terms_have_their_sign_and_events_count(env):

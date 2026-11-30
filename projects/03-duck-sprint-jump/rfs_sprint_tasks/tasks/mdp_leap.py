@@ -74,7 +74,8 @@ _JUMP_FLOAT = ("prev_com_z", "jbest", "jgain", "to_new", "to_pending", "to_retra
 _JUMP_NAN = ("vz_to", "takeoff_x")
 _JUMP_BOOL = ("touching", "airborne", "prev_touch", "flight_valid", "jumped", "clear_new",
               "jlanded_paid", "land")  # fmt: skip
-_JUMP_LONG = ("kind", "first_touch_kind", "n_takeoff", "n_valid", "air_steps")
+_JUMP_LONG = ("kind", "first_touch_kind", "n_takeoff", "n_valid", "air_steps", "prev_kind", "code",
+              "far_code")  # fmt: skip
 
 
 def _jump_keys(n: int, dev) -> dict:
@@ -184,24 +185,31 @@ def leap_clawback(
 # staying there. v2's leap_progress paid a dive (COM falling at take-off, no flight) as well as a
 # jump; v3 pays the flight only.
 #
-# Touch test: geometric, on the robot's collision hulls (the geoms that collide with the terrain:
+# The rewards' touch test is MuJoCo's own contacts (`jump_contact`, below). The hull geometry
+# here is a cross-check helper (`jump_contact_geometry`: tests, evals).
+#
+# Geometric touch test, on the robot's collision hulls (the geoms that collide with the terrain:
 # 10 meshes on the any-pose robot). Each hull is reduced on the host to its support points in
 # HULL_DIRS directions (the vertices extreme along some direction: the lowest point of a hull
 # in any orientation is one of them to within ~1 mm, test_leap_jump.py), transformed to world
 # with geom_xpos / geom_xmat each step, and tested against the tile's surfaces (env frame:
 # x relative to x_near, z relative to the env origin; tops at z = 0):
 #
-#   run-up top   x <= x_near + TOL, z <= TOL            (the corner band counts as the top)
-#   far top      x >= x_far - TOL,  z <= TOL
-#   face / pit   x strictly inside the gap and z < -TOL (below the platform-top plane over the
-#                gap: against a face, on the pit floor, or about to hit the far face), or a
-#                point inside a platform box nearer its vertical face than its top
+#   run-up top   x <= x_near + SLACK, z <= TOL          (SLACK = EDGE_SLACK, 1 mm)
+#   far top      x >= x_far - SLACK,  z <= TOL          (not a face touch, below)
+#   face         z < -TOL and x from SLACK out over the gap to TOL inside the box at x_near or
+#                at x_far (a point slightly inside the box: penetration): against a vertical face
+#   pit          x inside the gap and z < -GAP_DEPTH + TOL: on the pit floor
 #
-# An env touches if any point does; its kind is face/pit if any point is face/pit (a part below
-# the top plane is a failure whatever else touches), else far top if any point is on the far
-# top, else run-up top. This is the "lowest-clearance point decides" rule with the platform-top
-# plane as the reference: the lowest point below the plane wins, and among touches at the plane
-# the far top beats the run-up (a landing that straddles a 5 cm gap made it).
+# The gap-side band is 1 mm, not TOL: at 5 mm a toe hanging over a corner, touching nothing,
+# read as a face touch in 8 of 64 first touches at 20 cm where MuJoCo's own contacts said top.
+#
+# Only real touches count (the owner's definition, chain.jump_quality's MuJoCo contacts): a part
+# over the gap in the air, at any height above the pit floor and away from the faces, touches
+# nothing (a foot swinging below the platform plane mid-gap is still a flight). An env touches if
+# any point does; its kind is face/pit if any point is on a face or the pit floor (a failure
+# whatever else touches), else far top if any point is on the far top, else run-up top (among
+# touches at the plane the far top beats the run-up: a landing that straddles a 5 cm gap made it).
 HULL_DIRS = 512  # 3518 support points of 22687 hull vertices; lowest point within 0.66 mm
 KIND_NONE, KIND_RUNUP, KIND_FAR, KIND_PIT = 0, 1, 2, 3
 KIND_NAMES = ("none", "run-up top", "far top", "face/pit")
@@ -282,14 +290,15 @@ def hull_xz(env, asset) -> tuple[torch.Tensor, torch.Tensor]:
     return torch.cat([a for a, _ in xz], 1), torch.cat([b for _, b in xz], 1)
 
 
-def jump_contact(env, asset=None) -> tuple[torch.Tensor, torch.Tensor]:
-    """(touching (N,) bool, kind (N,) long: KIND_*) of the current sim state; no step guard
-    (tests and evals call it after writing a state and sim.forward()). One geom at a time, so
-    the temporaries stay (N, K_g)."""
+def jump_contact_geometry(env, asset=None) -> tuple[torch.Tensor, torch.Tensor]:
+    """The hull-geometry touch test: (touching (N,) bool, kind (N,) long: KIND_*) of the current
+    sim state. A cross-check helper only (tests, evals): the rewards use `jump_contact`, MuJoCo's
+    own contacts. One geom at a time, so the temporaries stay (N, K_g)."""
     asset = env.scene[_ROBOT.name] if asset is None else asset
     s = leap_state(env)
     h = robot_hull(env, asset)
-    tol = geometry.TOUCH_TOL
+    tol, slack = geometry.TOUCH_TOL, geometry.EDGE_SLACK
+    floor = -geometry.GAP_DEPTH + tol
     x_near, w = s["x_near"][:, None], s["w"][:, None]
     oz = env.scene.env_origins[:, 2:3]
     face_any = torch.zeros_like(s["touching"])
@@ -297,11 +306,10 @@ def jump_contact(env, asset=None) -> tuple[torch.Tensor, torch.Tensor]:
     for i in range(len(h["pts"])):
         x, z = _geom_xz(env, h, i)
         xr, z = x - x_near, z - oz
-        near, far = xr <= tol, xr >= w - tol
+        near, far = xr <= slack, xr >= w - slack
         plat = near | far
-        below = z < -tol
-        d_edge = torch.where(near, -xr, xr - w)  # horizontal distance to the box's face
-        face = torch.where(plat, d_edge < -z, torch.ones_like(below)) & below
+        at_face = ((xr >= -tol) & (xr <= slack)) | ((xr - w >= -slack) & (xr - w <= tol))
+        face = ((z < -geometry.FACE_DEPTH) & at_face) | (~plat & (z < floor))
         top = plat & (z <= tol) & ~face
         face_any |= face.any(1)
         far_any |= (top & far).any(1)
@@ -310,6 +318,94 @@ def jump_contact(env, asset=None) -> tuple[torch.Tensor, torch.Tensor]:
     kind = torch.where(near_any, KIND_RUNUP, kind)
     kind = torch.where(far_any, KIND_FAR, kind)
     kind = torch.where(face_any, KIND_PIT, kind)
+    return kind > KIND_NONE, kind
+
+
+# --- the touch test the rewards use: MuJoCo's own robot-terrain contacts ---------------------
+# Classified exactly like chain.probe_sample (the CPU chain, the owner's definition), per env per
+# step, from env.sim.wp_data.contact (geom, worldid, pos; nacon): a contact between a terrain geom
+# and any other geom (the robot is the only other body that reaches the terrain). Which surface:
+# from the contact position, not the geom id (a tile's three boxes are not told apart in the
+# compiled model; the position is unambiguous): env frame, x relative to x_near, z to the
+# platform tops at the env origin's z.
+#   pit floor      z < -GAP_DEPTH + PIT_Z_TOL
+#   run-up / far   the box the point is nearer: x - x_near <= w / 2 is the run-up, else the far box
+#   top / face     z >= -TOP_TOL (chain.TOP_TOL, 3 mm) is the top, below it the face
+# kind (the state machine's): face/pit if any contact is on a face (either) or the pit floor, else
+# far top if any is on the far top, else run-up top; `code` keeps the detail (CODE_*), and
+# `far_code` the first-far-side-touch kind as chain.jump_quality reads it (pit > far face > far
+# top).
+TOP_TOL = 0.003
+PIT_Z_TOL = 0.01
+CODE_NONE, CODE_RUNUP_TOP, CODE_RUNUP_FACE, CODE_FAR_TOP, CODE_FAR_FACE, CODE_PIT = range(6)
+CODE_NAMES = ("none", "run-up top", "run-up face", "far top", "far face", "pit")
+
+
+def _terrain_mask(env) -> torch.Tensor:
+    mask = getattr(env, "_leap_terrain", None)
+    if mask is None:
+        import mujoco
+
+        m = env.sim.mj_model
+        names = [mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, int(b)) or ""
+                 for b in m.geom_bodyid]  # fmt: skip
+        mask = torch.as_tensor([b == "terrain" for b in names], device=env.device)
+        env._leap_terrain = mask
+    return mask
+
+
+def _contacts(env) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """(worldid (C,), geom (C, 2), pos (C, 3)) of the current contacts. A test seam: an env with
+    `_leap_contacts` (a callable) supplies its own."""
+    fake = getattr(env, "_leap_contacts", None)
+    if fake is not None:
+        return fake()
+    import warp as wp
+
+    d = env.sim.wp_data
+    n = int(d.nacon.numpy()[0])
+    return (wp.to_torch(d.contact.worldid)[:n].long(), wp.to_torch(d.contact.geom)[:n].long(),
+            wp.to_torch(d.contact.pos)[:n])  # fmt: skip
+
+
+def contact_flags(env) -> torch.Tensor:
+    """(N, 6) bool: which CODE_* surfaces the robot touches now (column 0 unused)."""
+    s = leap_state(env)
+    world, geom, pos = _contacts(env)
+    flags = torch.zeros(env.num_envs, len(CODE_NAMES), dtype=torch.bool, device=env.device)
+    if len(world) == 0:
+        return flags
+    t = _terrain_mask(env)[geom]
+    on = t.any(1) & ~t.all(1)
+    world, pos = world[on], pos[on]
+    xr = pos[:, 0] - s["x_near"][world]
+    z = pos[:, 2] - env.scene.env_origins[world, 2]
+    near = xr <= s["w"][world] / 2
+    top = z >= -TOP_TOL
+    code = torch.where(near, torch.where(top, CODE_RUNUP_TOP, CODE_RUNUP_FACE),
+                       torch.where(top, CODE_FAR_TOP, CODE_FAR_FACE))  # fmt: skip
+    code = torch.where(z < -geometry.GAP_DEPTH + PIT_Z_TOL, CODE_PIT, code)
+    flags[world, code] = True
+    return flags
+
+
+def jump_contact(env, asset=None) -> tuple[torch.Tensor, torch.Tensor]:
+    """(touching (N,) bool, kind (N,) long: KIND_*) from MuJoCo's contacts (the rewards' test);
+    no step guard. Also leaves this step's `code` and `far_code` in leap_state."""
+    s = leap_state(env)
+    f = contact_flags(env)
+    face = f[:, CODE_RUNUP_FACE] | f[:, CODE_FAR_FACE] | f[:, CODE_PIT]
+    kind = torch.full_like(s["kind"], KIND_NONE)
+    kind = torch.where(f[:, CODE_RUNUP_TOP], KIND_RUNUP, kind)
+    kind = torch.where(f[:, CODE_FAR_TOP], KIND_FAR, kind)
+    kind = torch.where(face, KIND_PIT, kind)
+    code = torch.zeros_like(kind)
+    for c in (CODE_RUNUP_TOP, CODE_FAR_TOP, CODE_RUNUP_FACE, CODE_FAR_FACE, CODE_PIT):
+        code = torch.where(f[:, c], c, code)
+    far = torch.zeros_like(kind)
+    for c in (CODE_FAR_TOP, CODE_FAR_FACE, CODE_PIT):
+        far = torch.where(f[:, c], c, far)
+    s["code"], s["far_code"] = code, far
     return kind > KIND_NONE, kind
 
 
@@ -365,7 +461,7 @@ def _update_jump(env, asset) -> dict:
 
     # take-off
     takeoff = ok & s["prev_touch"] & ~touch & (rel >= lo) & (rel <= hi)
-    valid = takeoff & (vz > 0)
+    valid = takeoff & (vz > 0) & (s["prev_kind"] == KIND_RUNUP)  # off the top, not a face
     s["vz_to"] = torch.where(takeoff, vz, s["vz_to"])
     s["takeoff_x"] = torch.where(takeoff, rel, s["takeoff_x"])
     s["flight_valid"] = torch.where(takeoff, valid, s["flight_valid"])
@@ -387,6 +483,7 @@ def _update_jump(env, asset) -> dict:
     s["air_steps"] += (ok & ~touch).long()
     s["touching"], s["airborne"], s["kind"] = touch, ~touch, kind
     s["prev_touch"], s["prev_com_z"] = touch.clone(), com_z.clone()
+    s["prev_kind"] = kind.clone()
     s["fresh"] = torch.zeros_like(s["fresh"])
     return s
 
