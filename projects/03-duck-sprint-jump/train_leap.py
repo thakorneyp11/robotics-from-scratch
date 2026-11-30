@@ -11,6 +11,11 @@ after record_bank.py has written the task's bank:
 The leapjump_* tasks (reward v3, the real jump) warm-start from the trained v2 leap of the same
 run-up instead (rfs_leap_any_1a75 / rfs_leap_any model_1499.pt).
 
+--critic-warmup N (default off): the first N PPO updates train the critic only (the actor, its
+std and its obs normaliser frozen: rfs_sprint_tasks.tasks.warmup, the LeapSpot task's runner;
+other tasks' runners ignore it). Every --foreground run also exports the warm-start weights
+before any update as iter_init.onnx (rsl_rl saves model_0 after the first update).
+
 Each leap warm-starts from the sprint checkpoint it is chained to (record_bank.BANKS), so at
 iteration 0 it is that sprint (reading the live distance in slot 51, which the sprint never
 saw: the iteration-0 baseline proper is the sprint with that slot zeroed, eval_leap.py).
@@ -91,7 +96,73 @@ TASKS = {
     ),
 }
 DATA = HERE / "data" / "training"
+WARMUP_ENV = "RFS_CRITIC_WARMUP"  # rfs_sprint_tasks.tasks.warmup.ENV_VAR (not imported: mjlab)
+
+
+def pop_critic_warmup(argv: list[str]) -> int | None:
+    """Remove `--critic-warmup N` from argv (02's trainer does not know it); N or None."""
+    if "--critic-warmup" not in argv:
+        return None
+    i = argv.index("--critic-warmup")
+    n = int(argv[i + 1])
+    if n < 0:
+        raise SystemExit("--critic-warmup N: N >= 0")
+    del argv[i : i + 2]
+    return n
+
+
+class _SetenvSubprocess:
+    """02's launch() builds the systemd-run command itself; this adds the warm-up to the unit's
+    environment (the --foreground re-run inherits it, and so does the train subprocess)."""
+
+    def __init__(self, sub, n: int):
+        self.sub, self.n = sub, n
+
+    def __getattr__(self, k):
+        return getattr(self.sub, k)
+
+    def run(self, cmd, *a, **kw):
+        if cmd and cmd[0] == "systemd-run":
+            cmd = [cmd[0], f"--setenv={WARMUP_ENV}={self.n}", *cmd[1:]]
+        return self.sub.run(cmd, *a, **kw)
+
+
+def export_init(task: str, name: str) -> Path:
+    """The warm-start weights BEFORE any PPO update as <run data dir>/iter_init.onnx (+ probe):
+    rsl_rl saves model_0 after the first update, so iter_0000 is not the warm start."""
+    import json
+    import subprocess
+
+    t = TASKS[task]
+    out = DATA / (task if name == t["run_name"] else name)
+    out.mkdir(parents=True, exist_ok=True)
+    onnx = out / "iter_init.onnx"
+    pt = Path(t["init_checkpoint"])
+    if not onnx.exists():
+        cmd = [str(tj.PY), "scripts/export.py", t["task_id"], "--checkpoint-file", str(pt),
+               "--onnx-file", str(onnx), "--num-envs", "1"]  # fmt: skip
+        subprocess.run(cmd, cwd=tj.MICRO_RL, check=True, stdout=subprocess.DEVNULL)
+    row = {"iteration": "init", "checkpoint": str(pt), "checkpoint_sha256": tj._sha256(pt),
+           "onnx": onnx.name, "onnx_sha256": tj._sha256(onnx),
+           **tj.probe_check(pt, onnx, out / "iter_init_probe.npz")}  # fmt: skip
+    (out / "init_export.json").write_text(json.dumps(row, indent=1))
+    print(f"iter init  {onnx.name}  probe max|diff| {row['probe_max_abs_diff']:.2e}", flush=True)
+    return onnx
+
 
 if __name__ == "__main__":
     tj.configure(TASKS, DATA, Path(__file__))
+    warm = pop_critic_warmup(sys.argv)
+    if warm is not None:
+        import os
+        import subprocess
+
+        os.environ[WARMUP_ENV] = str(warm)
+        tj.subprocess = _SetenvSubprocess(subprocess, warm)
+        print(f"critic warm-up: {warm} critic-only PPO updates ({WARMUP_ENV}={warm})", flush=True)
+    if "--foreground" in sys.argv and "--dry-run" not in sys.argv:
+        task = sys.argv[sys.argv.index("--task") + 1]
+        name = (sys.argv[sys.argv.index("--run-name") + 1] if "--run-name" in sys.argv
+                else TASKS[task]["run_name"])  # fmt: skip
+        export_init(task, name)
     tj.main()

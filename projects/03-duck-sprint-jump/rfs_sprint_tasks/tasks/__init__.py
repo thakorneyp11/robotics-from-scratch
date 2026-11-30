@@ -11,6 +11,7 @@ from mjlab_microduck.tasks import MicroduckOnPolicyRunner
 
 from rfs_sprint_tasks.tasks import leap_env_cfg as _l
 from rfs_sprint_tasks.tasks import sprint_env_cfg as _s
+from rfs_sprint_tasks.tasks.warmup import CriticWarmupRunner
 
 for _task, (_amps, _upright) in _s.TASKS.items():
     register_mjlab_task(
@@ -45,5 +46,5 @@ for _task, (_amps, _bank) in _l.SPOT_TASKS.items():  # E1: v3 + the take-off spo
         env_cfg=_l.make_leap_env_cfg(max_current=_amps, bank=_bank, reward="spot"),
         play_env_cfg=_l.make_leap_env_cfg(play=True, max_current=_amps, bank=_bank, reward="spot"),
         rl_cfg=_l.RL_CFGS[_task],
-        runner_cls=MicroduckOnPolicyRunner,
+        runner_cls=CriticWarmupRunner,  # = MicroduckOnPolicyRunner unless RFS_CRITIC_WARMUP > 0
     )

@@ -21,8 +21,13 @@ mkdir -p "$OUT"
 echo "$(date '+%F %T') GPU grid over $ITERS" > "$OUT/gate.log"
 systemd-run --user --scope -q -p MemoryMax=20G "$PY" eval_leap.py grid --task "$TASK" \
   --run "$RUNDIR" --iters $ITERS --out "$OUT" >> "$OUT/gate.log" 2>&1
-for IT in "$LAST" 0; do
-  ONNX=$(printf "data/training/%s/iter_%04d.onnx" "$RUN" "$IT")
+for IT in "$LAST" 0 init; do  # init = the warm start before any update (train_leap.py)
+  if [ "$IT" = init ]; then
+    ONNX="data/training/$RUN/iter_init.onnx"
+    [ -f "$ONNX" ] || continue
+  else
+    ONNX=$(printf "data/training/%s/iter_%04d.onnx" "$RUN" "$IT")
+  fi
   echo "$(date '+%F %T') CPU phase-mixed grid at $WIDTH m, iteration $IT" >> "$OUT/gate.log"
   systemd-run --user --scope -q -p MemoryMax=10G uv run --no-sync python leap_research.py lip \
     --procs 12 --onnx "$ONNX" --width "$WIDTH" --name "spot_${RUN}_it${IT}_w${WIDTH}" \
