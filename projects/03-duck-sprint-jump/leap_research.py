@@ -323,7 +323,7 @@ _CAP: dict = {}
 
 class TuckSession:
     """The leap ONNX; while no robot geom touches any box (airborne) after the live distance
-    drops below 0.15 m, + the tuck offset on hip_pitch / knee / ankle of both legs (mirrored)."""
+    is past the edge (trunk root), + the tuck offset on hip_pitch / knee / ankle of both legs (mirrored)."""
 
     def __init__(self, base, off):
         self.base, self.row = base, np.zeros(14, np.float32)
@@ -349,7 +349,7 @@ class TuckSession:
             if (g1 in boxes and m.geom_bodyid[g2] != 0) or (g2 in boxes and m.geom_bodyid[g1] != 0):
                 touching = True
                 break
-        near = sc.edge_x - d.qpos[sim.base_q] < 0.15
+        near = d.qpos[sim.base_q] > sc.edge_x  # the trunk root past the take-off edge
         self.n_air = self.n_air + 1 if (near and not touching) else (0 if touching else self.n_air)
         if self.n_air >= 1:
             out = [out[0] + self.row[None, :]]
