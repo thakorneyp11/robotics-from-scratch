@@ -72,7 +72,8 @@ def leap_state(env) -> dict:
 
 
 # reward v3 state (the real jump, `_update_jump`); v2 never reads or advances these
-_JUMP_FLOAT = ("prev_com_z", "jbest", "jgain", "to_new", "to_pending", "to_retract", "vz_kept")
+_JUMP_FLOAT = ("prev_com_z", "jbest", "jgain", "to_new", "to_pending", "to_retract", "vz_kept",
+               "sp_to", "sp_new", "sp_pending", "sp_retract", "sp_kept", "sp_total")  # fmt: skip
 _JUMP_NAN = ("vz_to", "takeoff_x")
 _JUMP_BOOL = ("touching", "airborne", "prev_touch", "flight_valid", "jumped", "clear_new",
               "jlanded_paid", "land")  # fmt: skip
@@ -432,6 +433,11 @@ def _update_jump(env, asset) -> dict:
         fresh      set at reset: the first update only seeds prev_touch / prev_com_z (a bank
                    state may be mid-stride and airborne; the previous values are the old
                    episode's)
+        sp_*       the take-off-spot score (jump_spot), kept exactly like the vz pay: sp_to
+                   the last take-off's spot_score, sp_new / sp_pending / sp_retract / sp_kept
+                   as to_new / to_pending / to_retract / vz_kept, sp_total the episode's spot
+                   pay not yet retracted (clawed back on a termination). Only jump_spot and
+                   jump_clawback(spot_weight > 0) read them
     """
     s = _update(env, asset)
     step = int(env.common_step_counter)
@@ -459,6 +465,10 @@ def _update_jump(env, asset) -> dict:
     vz_clip = torch.nan_to_num(s["vz_to"], nan=0.0).clamp(0.0, geometry.VZ_CAP)
     s["vz_kept"] = torch.where(kept, torch.maximum(s["vz_kept"], vz_clip), s["vz_kept"])
     s["to_pending"] = torch.where(land, torch.zeros_like(s["to_pending"]), s["to_pending"])
+    s["sp_retract"] = torch.where(hop, s["sp_pending"], torch.zeros_like(s["sp_pending"]))
+    s["sp_total"] = s["sp_total"] - s["sp_retract"]
+    s["sp_kept"] = torch.where(kept, torch.maximum(s["sp_kept"], s["sp_to"]), s["sp_kept"])
+    s["sp_pending"] = torch.where(land, torch.zeros_like(s["sp_pending"]), s["sp_pending"])
     s["flight_valid"] = s["flight_valid"] & ~touch
 
     # take-off
@@ -471,6 +481,12 @@ def _update_jump(env, asset) -> dict:
     units = (vz.clamp(0.0, geometry.VZ_CAP) - s["vz_kept"]).clamp(min=0.0)
     s["to_new"] = torch.where(pay, units, torch.zeros_like(units))
     s["to_pending"] = torch.where(pay, units, s["to_pending"])
+    spot = spot_score(rel)
+    s["sp_to"] = torch.where(valid, spot, s["sp_to"])
+    sp_units = (spot - s["sp_kept"]).clamp(min=0.0)
+    s["sp_new"] = torch.where(pay, sp_units, torch.zeros_like(sp_units))
+    s["sp_pending"] = torch.where(pay, sp_units, s["sp_pending"])
+    s["sp_total"] = s["sp_total"] + s["sp_new"]
 
     # the flight record: v2's progress record, accruing only in a valid flight (from its
     # take-off step up to and including the step of its first touch)
@@ -488,6 +504,33 @@ def _update_jump(env, asset) -> dict:
     s["prev_kind"] = kind.clone()
     s["fresh"] = torch.zeros_like(s["fresh"])
     return s
+
+
+# --- the take-off spot (E1, 2026-11-30) -------------------------------------------------------
+# CPU research (leap_research.py, 70 trained-leap trials at 25 cm): upward take-offs with the
+# COM 2-5 cm past the edge (the last foot on the lip) stayed on the far platform 7/7, those
+# before 1 cm 2/40; most take-offs come one stride early. Ballistic: 1 cm later = +0.8 cm of COM
+# height at the far edge of a 25 cm gap.
+SPOT_X = 0.035  # m, COM x past the take-off edge at take-off: the score's peak
+SPOT_SIGMA = 0.015  # m: exp(-((x - SPOT_X) / SPOT_SIGMA)^2) = 0.018 at 0.5 cm and at 6.5 cm
+
+
+def spot_score(rel: torch.Tensor) -> torch.Tensor:
+    """exp(-((rel - SPOT_X) / SPOT_SIGMA)^2): 1 at 3.5 cm past the edge, ~0 below 0.5 cm and
+    above 6.5 cm."""
+    return torch.exp(-(((rel - SPOT_X) / SPOT_SIGMA) ** 2))
+
+
+def jump_spot(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+    """On a valid take-off (the same take-offs jump_takeoff pays, once per flight, none after
+    the episode has jumped): the rise of spot_score(COM x - x_near) over the episode's kept
+    record. Weight W_SPOT (leap_env_cfg: 5 units = W_CLEAR / 2 for a perfect spot). Like the vz
+    pay, a hop's spot pay is retracted when it comes back down on the run-up, and a later flight
+    pays only its rise over the kept record; unlike the vz pay, the episode's spot pay is also
+    clawed back on a termination (pit fall), so it shapes WHERE a jump that does not end in the
+    pit takes off and never pays for a dive in (jump_clawback, spot_weight)."""
+    s = _update_jump(env, env.scene[asset_cfg.name])
+    return s["sp_new"] / env.step_dt
 
 
 def jump_takeoff(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
@@ -533,17 +576,23 @@ def jump_clawback(
     vz_weight: float,
     clear_weight: float,
     landed_weight: float,
+    spot_weight: float = 0.0,
     asset_cfg: SceneEntityCfg = _ROBOT,
 ) -> torch.Tensor:
     """Cost (weight -1), in reward units: a hop's take-off pay, on the step it comes back down
     on the run-up; and on the step an episode terminates (pit, NaN; not the timeout) the clear
     and landing bonuses if paid (jumped, then fell back into the gap). The take-off and flight
     pay stay on a pit fall (v2 kept the reach: the gradient toward an attempt). Must come after
-    jump_landed in the reward cfg (it reads jlanded_paid of the same step)."""
+    jump_landed in the reward cfg (it reads jlanded_paid of the same step). spot_weight > 0
+    (the LeapSpot task, jump_spot): also a hop's spot pay, and on a termination the episode's
+    unretracted spot pay (sp_total); 0 (default) leaves the v3 tasks' cost unchanged."""
     s = _update_jump(env, env.scene[asset_cfg.name])
     term = env.termination_manager.terminated.float()
     bonus = clear_weight * s["jumped"].float() + landed_weight * s["jlanded_paid"].float()
-    return (vz_weight * s["to_retract"] + bonus * term) / env.step_dt
+    cost = vz_weight * s["to_retract"] + bonus * term
+    if spot_weight:
+        cost = cost + spot_weight * (s["sp_retract"] + s["sp_total"] * term)
+    return cost / env.step_dt
 
 
 # --- reward v3 + the imitation prior: the scripted head-throw jump ---------------------------

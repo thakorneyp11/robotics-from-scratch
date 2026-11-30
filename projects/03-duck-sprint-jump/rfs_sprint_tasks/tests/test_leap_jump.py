@@ -264,13 +264,98 @@ def test_jump_tasks_registered():
     import rfs_sprint_tasks.tasks  # noqa: F401
     from mjlab.tasks.registry import list_tasks, load_rl_cfg
 
-    names = {L.TASK_JUMP: "rfs_leapjump_1a0", L.TASK_JUMP_1A75: "rfs_leapjump_1a75"}
+    names = {L.TASK_JUMP: "rfs_leapjump_1a0", L.TASK_JUMP_1A75: "rfs_leapjump_1a75",
+             L.TASK_SPOT_1A75: "rfs_leapspot_1a75"}  # fmt: skip
     for task, exp in names.items():
         assert task in list_tasks()
         rl = load_rl_cfg(task)
         assert (rl.experiment_name, rl.max_iterations, rl.save_interval) == (exp, 1500, 100)
     assert L.JUMP_TASKS[L.TASK_JUMP_1A75] == (L.BAM_DEFAULT_CURRENT_A, "any_1a75")
     assert L.JUMP_TASKS[L.TASK_JUMP] == (L.MAX_CURRENT_A, "any_1a0")
+
+
+# --- E1: the take-off spot (Rfs-LeapSpot-1A75-MicroDuck) --------------------------------------
+def spot_episode(steps, terminate_last=False):
+    """As `episode`: the spot task's spot pay and the spot share of its clawback (weights
+    applied, reward units)."""
+    env, com, root, vel, gpos = fake_env()
+    sums = {"jump_spot": 0.0, "spot_clawback": 0.0}
+    for i, (x, low, cz, v) in enumerate(steps):
+        env.common_step_counter += 1
+        gpos[:, 0, 0], gpos[:, 0, 2] = x, low
+        com[:, 1, 0], com[:, 1, 2] = x, cz
+        root[:, 0], root[:, 2] = x, cz
+        vel[:, 0] = v
+        env.termination_manager.terminated[:] = terminate_last and i == len(steps) - 1
+        sums["jump_spot"] += float(L.W_SPOT * M.jump_spot(env)) * DT
+        both = M.jump_clawback(env, L.W_VZ, L.W_CLEAR, L.LANDED_W, spot_weight=L.W_SPOT)
+        base = M.jump_clawback(env, L.W_VZ, L.W_CLEAR, L.LANDED_W)
+        sums["spot_clawback"] -= float(both - base) * DT
+    return sums, M.leap_state(env)
+
+
+def spot_jump(x0):
+    """A valid jump whose take-off (the first airborne step) has the COM x0 past the edge."""
+    return run_up(x1=x0 - 0.04) + arc(x0, LAND_X, 0.07, 10)
+
+
+def test_spot_score_peaks_at_3_5_cm_and_vanishes_off_the_lip():
+    s = M.spot_score(torch.tensor([0.035, 0.005, 0.065, 0.0, -0.1, 0.2]))
+    assert float(s[0]) == pytest.approx(1.0)
+    assert all(float(v) < 0.02 for v in s[1:])
+
+
+def test_spot_pays_its_score_once_per_flight_and_peaks_on_the_lip():
+    pays = {}
+    for x0 in (0.0, 0.02, 0.035, 0.05):
+        sums, s = spot_episode(spot_jump(x0) + REST_STEPS)
+        assert int(s["n_valid"]) == 1 and bool(s["jumped"]), x0
+        assert float(s["takeoff_x"]) == pytest.approx(x0, abs=1e-6)
+        want = L.W_SPOT * float(M.spot_score(torch.tensor(x0)))
+        assert sums["jump_spot"] == pytest.approx(want, rel=1e-4, abs=1e-6), x0
+        assert sums["spot_clawback"] == pytest.approx(0.0, abs=1e-6)  # kept: no fall, no hop
+        pays[x0] = sums["jump_spot"]
+    assert pays[0.035] == pytest.approx(L.W_SPOT, rel=1e-4)
+    assert L.W_SPOT == L.W_CLEAR / 2
+    assert pays[0.035] > pays[0.02] > pays[0.0] and pays[0.035] > pays[0.05]
+    assert pays[0.0] < 0.02 * L.W_SPOT
+
+
+def test_spot_pay_is_clawed_back_on_a_pit_fall():
+    steps = run_up(x1=-0.005) + arc(0.035, FACE_X, 0.04, 6, land_z=-0.02)
+    steps += [(FACE_X - 0.01, -0.12, -0.04, 0.8)]
+    sums, s = spot_episode(steps, terminate_last=True)
+    assert int(s["n_valid"]) == 1 and not bool(s["jumped"])
+    assert sums["jump_spot"] == pytest.approx(L.W_SPOT, rel=1e-3)
+    assert sums["spot_clawback"] == pytest.approx(-sums["jump_spot"], rel=1e-5)
+
+
+def test_spot_hops_on_the_lip_net_nothing():
+    steps = run_up(x1=-0.01)
+    for x in (0.0, 0.02):  # hops that come back down on the run-up top (box over x <= 0)
+        steps += arc(x, x + 0.01, 0.03, 4)
+    sums, s = spot_episode(steps + [(0.03, 0.0, STAND_Z, 0.0)] * 5)
+    assert int(s["n_valid"]) == 2 and int(s["first_touch_kind"]) == M.KIND_RUNUP
+    assert sums["jump_spot"] > 0
+    assert sums["spot_clawback"] == pytest.approx(-sums["jump_spot"], rel=1e-5)
+
+
+def test_spot_task_cfg_and_the_v3_tasks_unchanged():
+    spot = L.make_leap_env_cfg(max_current=L.BAM_DEFAULT_CURRENT_A, bank="any_1a75",
+                               reward="spot")  # fmt: skip
+    jump = L.make_leap_env_cfg(max_current=L.BAM_DEFAULT_CURRENT_A, bank="any_1a75",
+                               reward="jump")  # fmt: skip
+    assert spot.rewards["jump_spot"].weight == L.W_SPOT
+    assert spot.rewards["jump_clawback"].params["spot_weight"] == L.W_SPOT
+    assert spot.rewards["jump_takeoff"].weight == L.W_VZ == 20.0
+    assert "jump_imitate" not in spot.rewards and "imit_fade" not in spot.curriculum
+    assert "t_range" not in spot.events["reset_leap"].params  # the whole bank: top speed
+    assert "leap_levels" in spot.curriculum
+    assert set(spot.rewards) == (set(jump.rewards) - {"jump_imitate"}) | {"jump_spot"}
+    assert "jump_spot" not in jump.rewards
+    assert jump.rewards["jump_clawback"].params == {
+        "vz_weight": L.W_VZ, "clear_weight": L.W_CLEAR, "landed_weight": L.LANDED_W}  # fmt: skip
+    assert L.SPOT_TASKS[L.TASK_SPOT_1A75] == (L.BAM_DEFAULT_CURRENT_A, "any_1a75")
 
 
 # --- the built env (needs the bank: record_bank.py) ---------------------------------------------

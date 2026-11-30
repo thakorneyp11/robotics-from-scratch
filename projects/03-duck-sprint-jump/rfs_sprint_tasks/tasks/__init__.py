@@ -38,3 +38,12 @@ for _task, (_amps, _bank) in _l.JUMP_TASKS.items():  # reward v3: the real jump
         rl_cfg=_l.RL_CFGS[_task],
         runner_cls=MicroduckOnPolicyRunner,
     )
+
+for _task, (_amps, _bank) in _l.SPOT_TASKS.items():  # E1: v3 + the take-off spot
+    register_mjlab_task(
+        task_id=_task,
+        env_cfg=_l.make_leap_env_cfg(max_current=_amps, bank=_bank, reward="spot"),
+        play_env_cfg=_l.make_leap_env_cfg(play=True, max_current=_amps, bank=_bank, reward="spot"),
+        rl_cfg=_l.RL_CFGS[_task],
+        runner_cls=MicroduckOnPolicyRunner,
+    )

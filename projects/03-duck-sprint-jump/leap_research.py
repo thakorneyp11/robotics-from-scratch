@@ -322,8 +322,8 @@ _CAP: dict = {}
 
 
 class TuckSession:
-    """The leap ONNX; while no robot geom touches any box (airborne) after the live distance
-    is past the edge (trunk root), + the tuck offset on hip_pitch / knee / ankle of both legs (mirrored)."""
+    """The leap ONNX; while no robot geom touches any box (airborne) once the trunk root is past
+    the take-off edge, + the tuck offset on hip_pitch / knee / ankle of both legs (mirrored)."""
 
     def __init__(self, base, off):
         self.base, self.row = base, np.zeros(14, np.float32)
@@ -436,12 +436,16 @@ LIP_R = tuple(round(1.20 + 0.005 * i, 3) for i in range(13))  # 1.200 .. 1.260 m
 
 
 def _lip_one(job) -> dict:
-    runup, seed = job
+    runup, seed, onnx, width = job
     cfg = {**CONFIGS["leap_v2_R1.2"], "runup": runup}
-    t = _trial_of(cfg, 0.25, seed)
+    if onnx:
+        cfg["leap"] = onnx
+    t = _trial_of(cfg, width, seed)
     out = chain.run(t)
     s = out["summary"]
-    row = dict(runup=runup, seed=seed, width=0.25)
+    row = dict(runup=runup, seed=seed, width=width)
+    if onnx:
+        row["onnx"] = onnx
     for k in KEYS:
         v = s.get(k)
         row[k] = v.item() if isinstance(v, np.generic) else v
@@ -450,15 +454,20 @@ def _lip_one(job) -> dict:
     return row
 
 
-def lip(procs: int) -> None:
-    jobs = [(r, s) for r in LIP_R for s in SEEDS[:5]]
+def lip(procs: int, onnx: str | None = None, width: float = 0.25, seed0: int = 300,
+        name: str = "lip") -> None:  # fmt: skip
+    """The phase-mixed grid (E1 / E2 gates): run-up LIP_R x seeds seed0..seed0+4, one width.
+    Defaults = the leap_v2 research run (data/research/lip.jsonl); `onnx` swaps the leap."""
+    seeds = tuple(range(seed0, seed0 + 5))
+    jobs = [(r, s, onnx, width) for r in LIP_R for s in seeds]
     with mp.get_context("spawn").Pool(procs, maxtasksperchild=8) as pool:
         rows = pool.map(_lip_one, jobs)
-    (OUT / "lip.jsonl").write_text("".join(json.dumps(r, default=str) + "\n" for r in rows))
+    (OUT / f"{name}.jsonl").write_text("".join(json.dumps(r, default=str) + "\n" for r in rows))
     rr = [r for r in rows if "to_com_x" in r and r.get("jq_takeoff_top")]
+    who = onnx or "leap_v2"
     print(
-        f"leap_v2 at 25 cm, run-up {LIP_R[0]}-{LIP_R[-1]} m x 5 seeds ({len(rows)} trials): "
-        "stayed share by take-off COM x past the edge"
+        f"{who} at {width * 100:g} cm, run-up {LIP_R[0]}-{LIP_R[-1]} m x seeds {seeds[0]}-"
+        f"{seeds[-1]} ({len(rows)} trials): stayed share by take-off COM x past the edge"
     )
     for lo, hi in ((-1, 0.01), (0.01, 0.02), (0.02, 0.03), (0.03, 0.04), (0.04, 0.05),
                    (0.05, 0.06), (0.06, 1)):  # fmt: skip
@@ -471,6 +480,17 @@ def lip(procs: int) -> None:
                 f"{n}/{len(g)}, median vz {vz:+.2f}"
             )
     print(f"  all: stayed {sum(classify(r)[0] == 'j' for r in rows)}/{len(rows)}")
+    spot = sum(0.02 <= r["to_com_x"] < 0.05 and r["to_vz"] > 0 for r in rr)
+    vz = [r["jq_vz_to"] for r in rows if r.get("jq_vz_to") is not None]
+    rise = [r["jq_rise"] for r in rows if r.get("jq_rise") is not None]
+    nan = sum(not math.isfinite(v) for v in vz + rise)
+    vz, rise = [v for v in vz if math.isfinite(v)], [v for v in rise if math.isfinite(v)]
+    print(
+        f"  GATE stayed {sum(classify(r)[0] == 'j' for r in rows)}/{len(rows)}, up take-offs "
+        f"with x0 in [2, 5) cm {spot}/{len(rows)}, median take-off vz "
+        f"{np.median(vz) if vz else math.nan:+.3f} m/s, median rise "
+        f"{np.median(rise) * 100 if rise else math.nan:.2f} cm, non-finite vz/rise {nan}"
+    )
 
 
 # --- the backlash-searched standing program at a real gap edge --------------------------------
@@ -521,6 +541,10 @@ def main() -> None:
     ap.add_argument("mode", choices=("decompose", "table", "budget", "standbl", "tuck",
                                      "standgap_bl", "lip"))  # fmt: skip
     ap.add_argument("--procs", type=int, default=16)
+    ap.add_argument("--onnx", help="lip: the leap ONNX (default the v2 leap any_1a75 1499)")
+    ap.add_argument("--width", type=float, default=0.25, help="lip: gap width (m)")
+    ap.add_argument("--seed0", type=int, default=300, help="lip: first of 5 seeds")
+    ap.add_argument("--name", default="lip", help="lip: output data/research/<name>.jsonl")
     a = ap.parse_args()
     if a.mode == "decompose":
         decompose(a.procs)
@@ -533,7 +557,7 @@ def main() -> None:
     elif a.mode == "standgap_bl":
         standgap_bl(a.procs)
     elif a.mode == "lip":
-        lip(a.procs)
+        lip(a.procs, a.onnx, a.width, a.seed0, a.name)
     else:
         standbl(a.procs)
 

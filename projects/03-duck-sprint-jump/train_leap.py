@@ -72,6 +72,15 @@ TASKS = {
         run_name="leapjump_1a75_s42",
         init_checkpoint=leap_ckpt("rfs_leap_any_1a75"),
     ),
+    # E1 (2026-11-30): v3 (pilot-3 config, no imitation) + the take-off spot reward
+    "leapspot_1a75": dict(
+        _LEAP,
+        task_id="Rfs-LeapSpot-1A75-MicroDuck",
+        experiment="rfs_leapspot_1a75",
+        unit="duck-leapspot-1a75",
+        run_name="leapspot_1a75_s42",
+        init_checkpoint=leap_ckpt("rfs_leap_any_1a75"),
+    ),
     "leapjump_1a0": dict(
         _LEAP,
         task_id="Rfs-LeapJump-MicroDuck",
