@@ -97,6 +97,10 @@ class Trial:
     ff: str | None = None
     d_ff: float = 0.0
     res_scale: float = 1.0  # "residual": the weight of the POLICY's action (1 = full policy)
+    # per-leg running take-off (takeoff_search.py): the sprint + takeoff_search.takeoff_table
+    # (params), keyed to the foot whose touchdown fired the switch (trigger "touchdown", at
+    # d <= d_switch). None = off (default)
+    takeoff: tuple | None = None
 
 
 class ResidualSession:
@@ -409,7 +413,14 @@ def run(t: Trial) -> dict:
     sprint_sess = _session(t.sprint)
     leap_sess = None
     assert t.ff is None or (t.leap is None and t.residual is None), "ff replaces the leap"
-    if t.residual is not None:
+    if t.takeoff is not None:
+        assert t.leap is None and t.residual is None and t.ff is None, "takeoff is the leap"
+        assert t.trigger == "touchdown", "takeoff is keyed to a touchdown"
+    if t.takeoff is not None:
+        import takeoff_search  # imports chain: lazily
+
+        leap_sess = takeoff_search.TakeoffSession(_session(t.sprint), t.takeoff)
+    elif t.residual is not None:
         leap_sess = ResidualSession(_session(t.sprint), t.residual)
     elif t.leap == "02":
         leap_sess = _session(GAP02_ONNX[float(t.max_current)])
@@ -522,6 +533,10 @@ def run(t: Trial) -> dict:
             if leap_sess is not None and trig:
                 phase, t_phase, t_switch = "leap", 0.0, time
                 freeze("leap", leap_sess)
+                if t.takeoff is not None:  # the foot that just touched down pushes
+                    pairs = zip(lf_now, lf_prev, strict=True)
+                    leap_sess.push = next(i for i, (n, p) in enumerate(pairs)
+                                          if n and not p)  # fmt: skip
                 if t.leap == "02":
                     leap_cmd = np.asarray(
                         gp.gap_command(t.width, float(np.clip(gs.true_d(scene, d), 0.005, 0.04))),
@@ -539,7 +554,7 @@ def run(t: Trial) -> dict:
         if phase == "sprint":
             sk.command = sprint_cmd.copy()
         elif phase == "leap":
-            if t.residual is not None or t.ff is not None:
+            if t.residual is not None or t.ff is not None or t.takeoff is not None:
                 sk.command = sprint_cmd.copy()  # the sprint never saw the distance slot
             elif t.leap == "02":
                 sk.command = leap_cmd.copy()
