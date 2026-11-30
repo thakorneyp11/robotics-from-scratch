@@ -97,7 +97,10 @@ FALL_W = -250.0  # x dt (0.02) = -5 units per fall
 NCONMAX = 128  # a tumbling robot against box edges
 # reward v3 (mdp_leap.jump_takeoff's docstring has the reasoning)
 W_CLEAR = 10.0  # units, once: first touch after a valid flight on the far top (= 2 pit falls)
-W_VZ = 5.0  # units per m/s of take-off vz (capped VZ_CAP): 0.5 m/s pays W_CLEAR / 4
+# units per m/s of take-off vz (capped VZ_CAP): 0.5 m/s pays W_CLEAR. Was 5 (pilots 1-2): the
+# warm-started policy kept its 0.15-0.2 m/s running take-off (~0.9 units against a -5 fall),
+# CPU rise 0.1-0.3 cm, and jumped&stayed at 25 cm did not move (2/64 at it0 and it299)
+W_VZ = 20.0
 
 
 def bank_path(name: str) -> str:
