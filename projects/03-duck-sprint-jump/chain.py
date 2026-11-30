@@ -90,6 +90,13 @@ class Trial:
     probe: bool = False  # per physics step contacts + lowest robot point (jump_quality)
     trigger: str = "distance"  # leap switch: "distance" (d <= d_switch) or "touchdown" (the
     # first left-foot touchdown at d <= d_switch: an open-loop program keeps its gait phase)
+    # scripted take-off (FeedforwardSession): at live d <= d_ff during the sprint, the head-throw
+    # program from program time 0. None = off (default); "replace" = the program's targets
+    # alone, the policy no longer runs; "residual" = the policy's action + res_scale x the
+    # program's offset from HOME, for the program's duration, then the policy alone
+    ff: str | None = None
+    d_ff: float = 0.0
+    res_scale: float = 1.0  # "residual": the weight of the POLICY's action (1 = full policy)
 
 
 class ResidualSession:
@@ -112,6 +119,89 @@ class ResidualSession:
             out = [out[0] + self.table[self.k][None, :].astype(np.float32)]
         self.k += 1
         return out
+
+
+_FF_PROGRAMS: dict[float, object] = {}
+FF_LAST = slice(34, 48)  # the last_action slice of the 61-value actor obs (md.OBS_SLICES)
+
+
+def ff_program(max_current: float):
+    """The scripted standing head-throw jump (jump_ceiling.best_stand("distance_feet", lim,
+    "head"), 02's ceiling.Jump + head) as a HeadJump: .targets(t) (14, the CPU actuator order),
+    .p["t_crouch"], .end (landing switch + 0.3 s; the landing pose from s_land on), plus .S
+    (02's STANCE, the pose the program ramps from). Cached per current limit."""
+    if max_current not in _FF_PROGRAMS:
+        import jump_ceiling as jc  # imports chain: lazily
+
+        C, HeadJump = jc._head_jump_cls()
+        if C.Program.lo is None:
+            C.make_bench()  # the joint ranges Program.pose clips to
+        _FF_PROGRAMS[max_current] = HeadJump(jc.best_stand("distance_feet", max_current,
+                                                           "head")["params"])  # fmt: skip
+    return _FF_PROGRAMS[max_current]
+
+
+def ff_targets(prog, t: float, q0: np.ndarray) -> np.ndarray:
+    """The program's targets at program time t >= 0, its crouch ramp starting from q0 instead of
+    STANCE: targets(t) + (1 - a) (q0 - STANCE), a = min(t / t_crouch, 1). Exact (the program's
+    own ramp, re-anchored) while no push / landing step has begun before t_crouch (the 1.75 A
+    program: t_crouch 0.06 s, push 0.255 s); from t_crouch on it is the program's target. Past
+    prog.end it holds the landing pose (targets(t) is constant from s_land + 20 ms)."""
+    a = min(t / prog.p["t_crouch"], 1.0)
+    return prog.targets(min(t, prog.end)) + (1.0 - a) * (np.asarray(q0, float) - prog.S)
+
+
+class FeedforwardSession:
+    """The scripted take-off (Trial.ff), from the step it is built (program time 0) on: looks
+    like an onnxruntime session to MicroduckSim.control, which sets the joint targets to
+    default_pose + action * scale (scale 1, no low-pass: asserted), so the action returned is
+    (target - default_pose) and the as-trained command delay still applies.
+
+      replace   target = ff_targets(t, q0), q0 = the last policy targets; the policy is not run
+      residual  target = default + res_scale * policy action + (ff_targets(t, HOME) - HOME):
+                the program's offset from HOME (its crouch ramped from HOME, so 0 at t = 0) on
+                top of the policy, until prog.end, then the policy alone. The policy sees its
+                own previous action in the obs's last_action slot (as the GPU action term's
+                raw action), not the summed one MicroduckSim.control stores."""
+
+    def __init__(self, base, sim, mode: str, max_current: float, res_scale: float = 1.0):
+        cfg = sim.cfg
+        assert mode in ("replace", "residual"), mode
+        assert cfg.get("lowpass") is None and not cfg.get("voltage_adapt")
+        assert float(cfg.get("action_scale")) == 1.0
+        self.base, self.mode, self.res_scale, self.k = base, mode, float(res_scale), 0
+        self.prog = ff_program(max_current)
+        self.dt = sim.control_dt
+        self.default = np.asarray(sim.default_pose, float)
+        self.last_raw = np.asarray(sim.last_action, np.float32).copy()
+        self.q0 = self.default + self.last_raw  # the policy's last targets (scale 1)
+        self.t_end = self.prog.end
+
+    def get_inputs(self):
+        return self.base.get_inputs()
+
+    def get_outputs(self):
+        return self.base.get_outputs()
+
+    def offset(self, t: float) -> np.ndarray:
+        """residual: the program's offset from HOME at program time t (0 past prog.end)."""
+        if t >= self.t_end:
+            return np.zeros_like(self.default)
+        return ff_targets(self.prog, t, self.default) - self.default
+
+    def run(self, names, feeds):
+        t = self.k * self.dt
+        self.k += 1
+        if self.mode == "replace":
+            act = ff_targets(self.prog, t, self.q0) - self.default
+            return [act[None, :].astype(np.float32)]
+        (key,) = feeds
+        obs = np.array(feeds[key], np.float32, copy=True)
+        obs[0, FF_LAST] = self.last_raw
+        raw = self.base.run(names, {key: obs})[0][0].astype(np.float32)
+        self.last_raw = raw.copy()
+        act = self.res_scale * raw + self.offset(t)
+        return [act[None, :].astype(np.float32)]
 
 
 RES_STEPS = 45  # residual horizon after the switch (control steps, 0.9 s)
@@ -318,6 +408,7 @@ def run(t: Trial) -> dict:
     dt = sim.control_dt
     sprint_sess = _session(t.sprint)
     leap_sess = None
+    assert t.ff is None or (t.leap is None and t.residual is None), "ff replaces the leap"
     if t.residual is not None:
         leap_sess = ResidualSession(_session(t.sprint), t.residual)
     elif t.leap == "02":
@@ -414,6 +505,13 @@ def run(t: Trial) -> dict:
         elif phase == "settle" and t_phase >= SETTLE_S:
             phase, t_phase = "sprint", 0.0
             freeze("sprint", sprint_sess)
+        elif phase == "sprint" and t.ff is not None:  # the scripted take-off (Trial.ff)
+            if dl <= t.d_ff:
+                phase, t_phase, t_switch = "leap", 0.0, time
+                freeze("ff", FeedforwardSession(sprint_sess, sim, t.ff, t.max_current,
+                                                t.res_scale))  # fmt: skip
+            elif t_phase >= SPRINT_MAX_S:
+                break
         elif phase == "sprint":
             trig = dl <= t.d_switch
             if t.trigger == "touchdown":  # gait-locked: the first foot touchdown after it (the
@@ -441,7 +539,7 @@ def run(t: Trial) -> dict:
         if phase == "sprint":
             sk.command = sprint_cmd.copy()
         elif phase == "leap":
-            if t.residual is not None:
+            if t.residual is not None or t.ff is not None:
                 sk.command = sprint_cmd.copy()  # the sprint never saw the distance slot
             elif t.leap == "02":
                 sk.command = leap_cmd.copy()
