@@ -87,6 +87,9 @@ class Trial:
     full: bool = False  # per control step obs / action / command (hand-off checks)
     label: str = ""
     residual: tuple | None = None  # leap = the sprint + this open-loop residual (leap_ceiling)
+    probe: bool = False  # per physics step contacts + lowest robot point (jump_quality)
+    trigger: str = "distance"  # leap switch: "distance" (d <= d_switch) or "touchdown" (the
+    # first left-foot touchdown at d <= d_switch: an open-loop program keeps its gait phase)
 
 
 class ResidualSession:
@@ -115,9 +118,18 @@ RES_STEPS = 45  # residual horizon after the switch (control steps, 0.9 s)
 RES_MAX = 0.8  # rad, per joint offset bound
 
 
+HEAD_MAX = 1.2  # rad, neck_pitch / head_pitch offset bound (v2)
+NECK, HEAD = 5, 6  # action indices of neck_pitch and head_pitch
+RES_V2 = 19
+RES_STEPS_V2 = 75  # 1.5 s: k0 <= 25 plus three phases <= 16 steps each
+
+
 def residual_table(params) -> np.ndarray:
     """(RES_STEPS, 14) offsets from 11 params in [-1, 1]: start step, two phase lengths, then
-    per phase (hip_pitch, knee, ankle) of both legs (right = -left, as HOME), neck_pitch."""
+    per phase (hip_pitch, knee, ankle) of both legs (right = -left, as HOME), neck_pitch.
+    19 params: residual_table_v2."""
+    if len(params) == RES_V2:
+        return residual_table_v2(params)
     p = np.clip(np.asarray(params, float), -1, 1)
     k0 = int(round((p[0] + 1) * 12.5))  # 0..25 (the edge is ~23 steps after the switch)
     d1 = 1 + int(round((p[1] + 1) * 4.5))  # 1..10
@@ -131,6 +143,140 @@ def residual_table(params) -> np.ndarray:
         row[5] = neck
         tab[a : min(b, RES_STEPS)] = row
     return tab
+
+
+def residual_table_v2(params) -> np.ndarray:
+    """The body program (jump_ceiling.py): 19 params in [-1, 1]. Start step k0 (0..25 after the
+    switch; the edge is ~23 steps after it at 1.0 A), three phase lengths (1..16 control steps
+    each: gather, push, flight; the standing jump with a head gathers ~0.9 s), then per phase
+    hip_pitch, knee, ankle (both legs, mirrored, +/-RES_MAX) and neck_pitch, head_pitch
+    (+/-HEAD_MAX). Head-locked runs pass zeros for the head entries (the sprint's own head
+    actions stay, nothing is added)."""
+    p = np.clip(np.asarray(params, float), -1, 1)
+    k0 = int(round((p[0] + 1) * 12.5))
+    lens = [1 + int(round((p[i] + 1) * 7.5)) for i in (1, 2, 3)]
+    tab = np.zeros((RES_STEPS_V2, 14))
+    a = k0
+    for phase, n in enumerate(lens):
+        hip, knee, ankle = RES_MAX * p[4 + 5 * phase : 7 + 5 * phase]
+        neck, head = HEAD_MAX * p[7 + 5 * phase : 9 + 5 * phase]
+        row = np.zeros(14)
+        row[[2, 3, 4]] = hip, knee, ankle
+        row[[11, 12, 13]] = -hip, -knee, -ankle
+        row[NECK], row[HEAD] = neck, head
+        tab[a : min(a + n, RES_STEPS_V2)] = row
+        a += n
+    return tab
+
+
+# --- the jump probe (per physics step) --------------------------------------------------------
+TOP_TOL = 0.003  # a contact this close to a box top (z = 0) is on the top, lower is the face
+NEAR_EDGE = 0.35  # lowest-point tracking starts when the trunk root is this close to the edge
+
+
+def hull_points(m) -> dict[int, np.ndarray]:
+    """Per robot geom that collides with the scene boxes: its collision points in the geom frame
+    (a mesh's convex-hull vertices, as ceiling.make_bench; a primitive's bounding-box corners)."""
+    out = {}
+    for g in range(m.ngeom):
+        if m.geom_bodyid[g] == 0 or not ((m.geom_contype[g] | m.geom_conaffinity[g]) & 1):
+            continue
+        if m.geom_type[g] == 7:  # mjGEOM_MESH
+            mid = m.geom_dataid[g]
+            a, n = m.mesh_vertadr[mid], m.mesh_vertnum[mid]
+            v = m.mesh_vert[a : a + n].astype(float)
+            ga = m.mesh_graphadr[mid]
+            if ga >= 0:
+                nv = m.mesh_graph[ga]
+                v = v[m.mesh_graph[ga + 2 + nv : ga + 2 + 2 * nv]]
+        else:
+            c, h = m.geom_aabb[g, :3], m.geom_aabb[g, 3:]
+            s = np.array([[i, j, k] for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)], float)
+            v = c + s * h
+        out[g] = v
+    return out
+
+
+PROBE_KEYS = ("t", "com", "to_top", "to_face", "land_top", "land_face", "pit", "land_x", "low_x",
+              "low_z")  # fmt: skip
+
+
+def probe_sample(m, d, box: dict, robot, hulls: dict, track_low: bool) -> dict:
+    """One physics step of the jump probe: which box faces the robot touches (box: geom id ->
+    "takeoff" / "landing" / "pit"), the landing contacts' smallest x, and (track_low) the
+    robot's lowest collision point (x, z). No "t" / "com": the caller adds them."""
+    c = {"to_top": False, "to_face": False, "land_top": False, "land_face": False, "pit": False}
+    lx = math.inf
+    for i in range(d.ncon):
+        con = d.contact[i]
+        for a, b in ((con.geom1, con.geom2), (con.geom2, con.geom1)):
+            if a in box and robot[b]:
+                kind = box[a]
+                if kind == "pit":
+                    c["pit"] = True
+                    continue
+                top = con.pos[2] >= -TOP_TOL
+                c[("to_" if kind == "takeoff" else "land_") + ("top" if top else "face")] = True
+                if kind == "landing":
+                    lx = min(lx, float(con.pos[0]))
+    c["land_x"] = lx if math.isfinite(lx) else math.nan
+    c["low_x"] = c["low_z"] = math.nan
+    if track_low:
+        best = math.inf
+        for g, v in hulls.items():
+            w = v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g]
+            j = int(np.argmin(w[:, 2]))
+            if w[j, 2] < best:
+                best, c["low_x"] = float(w[j, 2]), float(w[j, 0])
+        c["low_z"] = best
+    return c
+
+
+def jump_quality(ph: dict, edge_x: float, far_x: float, dt: float) -> dict:
+    """The owner's jump (2026-11-30): up at take-off, both feet (every robot part) off the
+    ground, first touch on the far platform's top, any part, not a fall that strikes the near
+    or far face of the pit and gets across.
+
+    From per-physics-step arrays (chain.run with Trial.probe): take-off = the last step a robot
+    geom touches the run-up box before the first landing-box / pit contact; it must be on the
+    top (a near-face touch is a fall into the gap). vz_to = the COM's vertical speed there
+    (central difference), flight = contact-free time after it, first = what the first contact
+    after it touches. x_clear = how far past the edge the robot's first point to drop below the
+    platform-top plane is (the widest gap whose far top it would touch first; on a wide probe
+    gap this is the ceiling search's score)."""
+    n = len(ph["t"])
+    far = ph["land_top"] | ph["land_face"] | ph["pit"]
+    first = int(np.argmax(far)) if far.any() else None
+    end = first if first is not None else n
+    near = np.nonzero((ph["to_top"] | ph["to_face"])[:end])[0]
+    out = dict(jq_takeoff=False, jq_up=False, jq_flight_s=0.0, jq_first="none",
+               jq_vz_to=math.nan, jq_rise=math.nan, jq_x_clear=math.nan, jq_valid=False,
+               jq_clean=False)  # fmt: skip
+    if not len(near):
+        return out
+    i = int(near[-1])
+    z = ph["com"][:, 2]
+    vz = (z[min(i + 1, n - 1)] - z[max(i - 1, 0)]) / (2 * dt)
+    out["jq_takeoff"] = True
+    out["jq_takeoff_top"] = bool(ph["to_top"][i])
+    out["jq_vz_to"] = float(vz)
+    out["jq_vx_to"] = float((ph["com"][min(i + 1, n - 1), 0] - ph["com"][max(i - 1, 0), 0])
+                            / (2 * dt))  # fmt: skip
+    out["jq_takeoff_x"] = float(ph["com"][i, 0] - edge_x)
+    out["jq_up"] = bool(vz > 0)
+    if first is not None:
+        out["jq_flight_s"] = float((first - i - 1) * dt)
+        f = "pit" if ph["pit"][first] else ("face" if ph["land_face"][first] else "top")
+        out["jq_first"] = f
+        out["jq_rise"] = float(z[i : first + 1].max() - z[i])
+        out["jq_first_x"] = float(ph["land_x"][first] - edge_x) if f != "pit" else math.nan
+    low = np.nonzero((np.arange(n) > i) & (ph["low_z"] < -TOP_TOL))[0]
+    if len(low):
+        out["jq_x_clear"] = float(ph["low_x"][low[0]] - edge_x)
+    out["jq_valid"] = bool(out["jq_up"] and out["jq_takeoff_top"]
+                           and out["jq_flight_s"] >= 0.01 - 1e-9)  # fmt: skip
+    out["jq_clean"] = bool(out["jq_valid"] and out["jq_first"] == "top")
+    return out
 
 
 def _session(path: str) -> ort.InferenceSession:
@@ -189,10 +335,63 @@ def run(t: Trial) -> dict:
         sk._last_joystick = np.asarray(joy, dtype=np.float64).copy()
 
     qpos_phys: list[np.ndarray] = []
+    hulls = hull_points(m) if t.probe else {}
+    ph: dict[str, list] = {
+        k: []
+        for k in (
+            "t",
+            "com",
+            "to_top",
+            "to_face",
+            "land_top",
+            "land_face",
+            "pit",
+            "land_x",
+            "low_x",
+            "low_z",
+        )
+    }
+    n_phys = [0]
+
+    def probe_step() -> None:
+        c = {"to_top": False, "to_face": False, "land_top": False, "land_face": False,
+             "pit": False}  # fmt: skip
+        lx = math.inf
+        for i in range(d.ncon):
+            con = d.contact[i]
+            for a, b in ((con.geom1, con.geom2), (con.geom2, con.geom1)):
+                if a in box and robot[b]:
+                    kind = box[a]
+                    if kind == "pit":
+                        c["pit"] = True
+                        continue
+                    top = con.pos[2] >= -TOP_TOL
+                    c[("to_" if kind == "takeoff" else "land_") + ("top" if top else "face")] = True
+                    if kind == "landing":
+                        lx = min(lx, float(con.pos[0]))
+        low_x = low_z = math.nan
+        if scene.edge_x - d.qpos[sim.base_q] <= NEAR_EDGE:
+            best = math.inf
+            for g, v in hulls.items():
+                w = v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g]
+                j = int(np.argmin(w[:, 2]))
+                if w[j, 2] < best:
+                    best, low_x = float(w[j, 2]), float(w[j, 0])
+            low_z = best
+        n_phys[0] += 1
+        ph["t"].append(n_phys[0] * md.SIM_DT)
+        ph["com"].append(d.subtree_com[sim.trunk_id].copy())
+        for k, v in c.items():
+            ph[k].append(v)
+        ph["land_x"].append(lx if math.isfinite(lx) else math.nan)
+        ph["low_x"].append(low_x)
+        ph["low_z"].append(low_z)
 
     def on_phys(s):
         if t.record:
             qpos_phys.append(s.data.qpos.copy())
+        if t.probe:
+            probe_step()
 
     phase = "walkback" if t.start == "walk" else "settle"
     t_phase = 0.0
@@ -200,6 +399,8 @@ def run(t: Trial) -> dict:
     sprint_cmd[0] = CMD_VX
     leap_cmd = None
     t_switch = t_pit = None
+    feet = list(sim.foot_geoms)
+    lf_prev = lf_now = (False, False)
     steps = []
     k = 0
     n_max = round((WALKBACK_MAX_S + SETTLE_S + SPRINT_MAX_S + END_S + 1.0) / dt)
@@ -215,6 +416,9 @@ def run(t: Trial) -> dict:
             freeze("sprint", sprint_sess)
         elif phase == "sprint":
             trig = dl <= t.d_switch
+            if t.trigger == "touchdown":  # gait-locked: the first foot touchdown after it (the
+                # body program is symmetric, so either foot; half a stride of distance spread)
+                trig = trig and any(n and not p for n, p in zip(lf_now, lf_prev, strict=True))
             if t.leap == "02":  # 02's own trigger: the toe within its trained d range
                 trig = gs.true_d(scene, d) <= GAP02_TRIGGER_TOE
             if leap_sess is not None and trig:
@@ -248,11 +452,14 @@ def run(t: Trial) -> dict:
         r = sim.run(dt, on_physics=on_phys, stop_on_fall=False)[0]
         contacts = {"takeoff": False, "landing": False, "pit": False}
         land_x = []
+        lf_prev, on = lf_now, [False, False]
         for i in range(d.ncon):
             c = d.contact[i]
             for a, b in ((c.geom1, c.geom2), (c.geom2, c.geom1)):
                 if a in box and robot[b]:
                     contacts[box[a]] = True
+                    if b in feet:
+                        on[feet.index(b)] = True
                     if box[a] == "landing":
                         land_x.append(float(c.pos[0]))
         com = d.subtree_com[sim.trunk_id].copy()
@@ -264,6 +471,7 @@ def run(t: Trial) -> dict:
             for key in ("obs", "action", "command"):
                 row[key] = np.asarray(r[key], float)
         steps.append(row)
+        lf_now = tuple(on)
         trunk_z = float(d.qpos[sim.base_q + 2])
         if t_pit is None and trunk_z < -lg.PIT_MARGIN:
             t_pit = time
@@ -275,6 +483,22 @@ def run(t: Trial) -> dict:
             break
     out = {"trial": asdict(t), "summary": summarise(steps, scene, dt, t_switch, t_pit),
            "scene": dict(edge_x=scene.edge_x, far_x=scene.far_x, width=scene.width)}  # fmt: skip
+    if t.probe:
+        arr = {k: np.asarray(v) for k, v in ph.items()}
+        out["summary"].update(jump_quality(arr, scene.edge_x, scene.far_x, md.SIM_DT))
+        s = out["summary"]
+        # where the trunk first went below the tops: into the gap (x within 10 cm of it, on the
+        # platforms' width) or off a platform's side / end (a duck that crossed, then kept
+        # sprinting: the open-loop programs hand back to the sprint, which runs on and drifts)
+        s["fell_in_gap"] = s["fell_off_side"] = False
+        if t_pit is not None:
+            b = next(r["base"] for r in steps if r["t"] >= t_pit)
+            in_gap = (scene.edge_x - 0.1 <= b[0] <= scene.far_x + 0.1
+                      and abs(b[1]) < lg.PLATFORM_WIDTH / 2)  # fmt: skip
+            s["fell_in_gap"], s["fell_off_side"] = bool(in_gap), not in_gap
+        s["jq_crossed"] = bool(s["jq_clean"] and s["crossed"])
+        s["jq_stayed"] = bool(s["jq_clean"] and s["crossed"] and not s["fell_in_gap"])
+        s["jq_stayed_strict"] = bool(s["jq_clean"] and s["stayed"])  # never below the tops
     out["steps"] = steps
     if t.record:
         out["qpos"] = np.asarray(qpos_phys)
