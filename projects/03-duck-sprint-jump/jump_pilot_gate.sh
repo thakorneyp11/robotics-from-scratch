@@ -5,7 +5,7 @@
 # standing at R 1.2 m, the owner's jump definition: chain probe) at 20 cm, 5 fresh seeds.
 #   projects/03-duck-sprint-jump/jump_pilot_gate.sh leapjump_1a75_pilot leapjump_1a75 any_1a75
 set -u
-RUN=$1 TASK=$2 SPRINT=$3
+RUN=$1 TASK=$2 SPRINT=$3 RUNUP=${4:-1.2}
 export PATH="$HOME/.local/bin:$PATH"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="$HERE/../01-duck-brain/vendor/microduck_rl/.venv/bin/python"
@@ -22,20 +22,21 @@ systemd-run --user --scope -q -p MemoryMax=20G "$PY" eval_leap.py grid --task "$
   --run "$RUNDIR" --iters $ITERS --out "$OUT" >> "$OUT/gate.log" 2>&1
 echo "$(date '+%F %T') CPU chain at 20 cm, iteration $LAST" >> "$OUT/gate.log"
 ONNX=$(printf "data/training/%s/iter_%04d.onnx" "$RUN" "$LAST")
-systemd-run --user --scope -q -p MemoryMax=8G uv run --no-sync python - "$SPRINT" "$ONNX" \
+systemd-run --user --scope -q -p MemoryMax=8G uv run --no-sync python - "$SPRINT" "$ONNX" "$RUNUP" \
   >> "$OUT/gate.log" 2>&1 <<'EOF'
 import sys
 import chain
 import jump_ceiling as J
-sprint, onnx = sys.argv[1], sys.argv[2]
+sprint, onnx, runup = sys.argv[1], sys.argv[2], float(sys.argv[3])
 path, amps = J.SPRINTS[sprint]
 for w in (0.20, 0.25, 0.30):
     rows = []
     for s in J.CHECK_SEEDS:
-        r = chain.run(chain.Trial(w, 1.2, path, onnx, "stand", amps, s, probe=True))["summary"]
+        r = chain.run(chain.Trial(w, runup, path, onnx, "stand", amps, s, probe=True))["summary"]
         rows.append(r)
     k = lambda key: sum(bool(r.get(key)) for r in rows)  # noqa: E731
-    print(f"CPU {int(w * 100)} cm ({onnx}): crossed {k('crossed')}/5, jump up {k('jq_up')}, "
+    med = sorted(r.get("jq_rise") or 0 for r in rows)[2]
+    print(f"CPU R {runup} m, {int(w * 100)} cm ({onnx}): median rise {med * 100:.2f} cm, crossed {k('crossed')}/5, jump up {k('jq_up')}, "
           f"clean {k('jq_clean')}, jq_crossed {k('jq_crossed')}, jq_stayed {k('jq_stayed')}, "
           f"rise {[round(r.get('jq_rise') or 0, 3) for r in rows]}", flush=True)
 EOF

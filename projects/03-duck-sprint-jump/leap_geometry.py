@@ -54,6 +54,20 @@ FACE_DEPTH = 0.005  # a face touch needs the point this far below the platform-t
 TAKEOFF_WINDOW = (-0.35, 0.08)  # take-off counts with the COM this far from x_near (m)
 VZ_CAP = 1.5  # take-off vertical COM speed paid up to this (m/s)
 
+# GPU reward v3 + imitation prior (jump_imitate): the reference (imit_reference.py, the scripted
+# standing head-throw jump) takes t_takeoff (0.465 s at 1.75 A, 0.410 s at 1.0 A) from its
+# start to take-off. Its phase clock starts the first step the live distance d satisfies
+#     d <= IMIT_D_OFFSET + clip(root vx, 0, IMIT_V_CAP) * t_takeoff
+# i.e. when a duck holding its speed would reach take-off with the root IMIT_D_OFFSET before
+# the edge. IMIT_D_OFFSET: standing with the toe at the edge the root is 3.2 cm behind it (the
+# HOME toe, imit_reference toe0) and the program then moves the root 4.1 cm forward by take-off
+# (1.75 A; 4.9 cm at 1.0 A), so at v = 0 the clock starts where the CPU program stood and the
+# take-off lands ~1 cm past the edge, as on the CPU. IMIT_V_CAP keeps the start inside the CPU
+# chain's hand-off distance D_SWITCH (0.03 + 0.8 x 0.465 = 0.40 m): a faster duck starts at
+# 0.40 m and must slow down (or compress the program) to take off before the edge.
+IMIT_D_OFFSET = 0.03
+IMIT_V_CAP = 0.8  # m/s
+
 CMD_TERM = "head_command"
 CMD_SLOT = 51  # actor obs index of the live distance (head_command[0], mirror-invariant)
 CMD_INDEX = 3  # its index in the 13-value command vector (twist 0-2, head 3-6, body 7-12)

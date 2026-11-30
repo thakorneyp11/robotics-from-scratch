@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -66,6 +67,7 @@ def leap_state(env) -> dict:
             "last_step": -1,
         }  # fmt: skip
         env._leap.update(_jump_keys(n, dev))
+        env._leap.update(_imit_keys(n, dev))
     return env._leap
 
 
@@ -544,6 +546,137 @@ def jump_clawback(
     return (vz_weight * s["to_retract"] + bonus * term) / env.step_dt
 
 
+# --- reward v3 + the imitation prior: the scripted head-throw jump ---------------------------
+# Three 300-iteration pilots of v3 learned no lift (the warm-started policy kept a low running
+# take-off), while an open-loop CPU program (jump_ceiling.py stand, objective distance_feet)
+# clears 22.5 cm at 1.75 A from standing: crouch, throw neck and head, push with the feet.
+# jump_imitate pays for joint angles near that program's, on a per-env phase clock that starts
+# once per episode near the edge (leap_geometry: IMIT_D_OFFSET, IMIT_V_CAP), and is faded out by
+# the imit_fade curriculum so the jump terms decide in the end.
+#
+# The reference is the program's SIMULATED joint positions (imit_reference.py q_actual), not its
+# servo targets: the targets are steps the servos lag by 0.6-0.9 rad on hip / knee / ankle /
+# neck (mean |actual - target|), so the CPU program's own joints score 0.105 against its targets
+# at SIGMA 0.5 and a target reference would be out of reach.
+IMIT_JOINTS = ("left_hip_pitch", "left_knee", "left_ankle", "right_hip_pitch", "right_knee",
+               "right_ankle", "neck_pitch", "head_pitch")  # fmt: skip
+REF_KEY = "q_actual"
+
+
+def _imit_keys(n: int, dev) -> dict:
+    return {
+        "iphase": torch.full((n,), -1, dtype=torch.long, device=dev),  # -1: not started
+        "imit": torch.zeros(n, device=dev),  # this step's tracking score (0 outside the window)
+        "isum": torch.zeros(n, device=dev),  # episode sums of the score and of in-window steps
+        "icount": torch.zeros(n, dtype=torch.long, device=dev),
+        "ilast_step": -1,
+    }
+
+
+def _reset_imit_keys(s: dict, ids: torch.Tensor) -> None:
+    s["iphase"][ids] = -1
+    s["imit"][ids] = 0.0
+    s["isum"][ids] = 0.0
+    s["icount"][ids] = 0
+
+
+def load_reference(path: str, key: str = REF_KEY, joints=IMIT_JOINTS) -> dict:
+    """A reference npz (imit_reference.py) as {q (K, J) float32 in `joints` order, t_takeoff,
+    names}: columns picked BY NAME from the file's own joint-name list."""
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"imitation reference {p}: run imit_reference.py (CPU) first")
+    z = np.load(p)
+    names = [str(n) for n in z["names"]]
+    missing = [j for j in joints if j not in names]
+    if missing:
+        raise KeyError(f"{p}: joints {missing} not in {names}")
+    cols = [names.index(j) for j in joints]
+    return {"q": np.asarray(z[key], np.float32)[:, cols], "t_takeoff": float(z["t_takeoff"]),
+            "names": names}  # fmt: skip
+
+
+def imit_reference(env, asset, path: str) -> dict:
+    """load_reference on the env's device, cached, with `ids`: the robot's joint index of each
+    IMIT_JOINTS entry (by name: the GPU model interleaves passive backlash joints)."""
+    ref = getattr(env, "_leap_ref", None)
+    if ref is not None and ref["path"] == path:
+        return ref
+    r = load_reference(path)
+    names = list(asset.joint_names)
+    ids = [names.index(j) for j in IMIT_JOINTS]
+    env._leap_ref = {"path": path, "q": torch.as_tensor(r["q"], device=env.device),
+                     "t_takeoff": r["t_takeoff"],
+                     "ids": torch.as_tensor(ids, dtype=torch.long, device=env.device)}  # fmt: skip
+    return env._leap_ref
+
+
+def imit_start_distance(vx: torch.Tensor, t_takeoff: float) -> torch.Tensor:
+    """The live distance at which the phase clock starts, for root speed vx (m/s)."""
+    v = torch.nan_to_num(vx, nan=0.0).clamp(0.0, geometry.IMIT_V_CAP)
+    return geometry.IMIT_D_OFFSET + v * t_takeoff
+
+
+def _update_imit(env, asset, ref_path: str, sigma: float) -> dict:
+    """Advance the phase clock once per control step (own step guard) and score this step:
+    exp(-sum_j (q_j - q_ref_j(phase))^2 / sigma^2) over IMIT_JOINTS while 0 <= phase < K."""
+    s = leap_state(env)
+    step = int(env.common_step_counter)
+    if step == s["ilast_step"]:
+        return s
+    s["ilast_step"] = step
+    ref = imit_reference(env, asset, ref_path)
+    k = ref["q"].shape[0]
+    started = s["iphase"] >= 0
+    d = live_distance(env, asset)
+    start = ~started & (d <= imit_start_distance(asset.data.root_link_lin_vel_w[:, 0],
+                                                 ref["t_takeoff"]))  # fmt: skip
+    s["iphase"] = torch.where(started, s["iphase"] + 1, torch.where(start, 0, s["iphase"]))
+    ph = s["iphase"]
+    window = (ph >= 0) & (ph < k)
+    q = asset.data.joint_pos[:, ref["ids"]]
+    err = ((q - ref["q"][ph.clamp(0, k - 1)]) ** 2).sum(-1)
+    score = torch.nan_to_num(torch.exp(-err / sigma**2), nan=0.0) * window.float()
+    s["imit"] = score
+    s["isum"] += score
+    s["icount"] += window.long()
+    return s
+
+
+def jump_imitate(env, ref_path: str, sigma: float, asset_cfg: SceneEntityCfg = _ROBOT):
+    """The imitation prior: this step's tracking score in [0, 1] (0 before the phase clock
+    starts and after the reference ends). Weight W_IMIT, faded by imit_fade."""
+    return _update_imit(env, env.scene[asset_cfg.name], ref_path, sigma)["imit"]
+
+
+def imit_fade(
+    env,
+    env_ids: torch.Tensor,
+    weight: float,
+    fade_steps: tuple[int, int],
+    reward_name: str = "jump_imitate",
+) -> dict[str, torch.Tensor]:
+    """Curriculum: jump_imitate's weight, `weight` up to env step fade_steps[0], then linearly
+    to 0 at fade_steps[1] (mjlab's reward_curriculum is a step function). Also logs, over the
+    episodes finishing now, the share whose phase clock started and their mean in-window
+    score. At weight 0 the reward manager skips the term: nothing else reads its state."""
+    cfg = env.reward_manager.get_term_cfg(reward_name)
+    a, b = fade_steps
+    scale = min(max((b - int(env.common_step_counter)) / max(b - a, 1), 0.0), 1.0)
+    cfg.weight = float(weight) * scale
+    s = leap_state(env)
+    ids = env_ids.to(env.device, dtype=torch.long)
+    ran = env.episode_length_buf[ids] > 0
+    n = s["icount"][ids]
+    got = ran & (n > 0)
+    mean = (s["isum"][ids] / n.clamp(min=1))[got]
+    return {
+        "weight": torch.tensor(cfg.weight),
+        "started": (((s["iphase"][ids] >= 0) & ran).sum() / max(int(ran.sum()), 1)).float(),
+        "score": mean.mean() if len(mean) else torch.tensor(0.0, device=env.device),
+    }
+
+
 # --- terminations ----------------------------------------------------------------------------
 def fell_in_pit(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
     return _trunk_z(env, env.scene[asset_cfg.name]) < -geometry.PIT_MARGIN
@@ -645,6 +778,7 @@ def reset_leap_state(
     for key in ("landed", "landed_paid", "crossed", "crossed_ever"):
         s[key][ids] = False
     _reset_jump_keys(s, ids)
+    _reset_imit_keys(s, ids)
 
 
 def _rows(x, ids):

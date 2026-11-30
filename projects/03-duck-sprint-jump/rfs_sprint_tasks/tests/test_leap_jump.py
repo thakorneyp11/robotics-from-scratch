@@ -409,3 +409,180 @@ def test_reward_terms_have_their_sign_and_events_count(env):
                 assert float(v.max()) <= 1e-9, (n, float(v.max()))
     s = M.leap_state(env)
     assert s["kind"].dtype == torch.long and not bool(s["fresh"].any())
+
+
+def test_imitation_term_built_and_its_clock_resets(env):
+    names = env.reward_manager.active_terms
+    assert "jump_imitate" in names
+    assert env.reward_manager.get_term_cfg("jump_imitate").weight == L.W_IMIT
+    robot = env.scene["robot"]
+    ref = M.imit_reference(env, robot, L.reference_path("any_1a75"))
+    assert [robot.joint_names[i] for i in ref["ids"].tolist()] == list(M.IMIT_JOINTS)
+    # the CPU HOME and the GPU default pose agree by name on the tracked joints
+    z = np.load(L.reference_path("any_1a75"))
+    cpu = [str(n) for n in z["names"]]
+    home = torch.as_tensor([z["home"][cpu.index(j)] for j in M.IMIT_JOINTS], dtype=torch.float32)
+    default = robot.data.default_joint_pos[0, ref["ids"]].cpu()
+    assert torch.allclose(home, default, atol=1e-3), (home, default)
+    # the sprint's running poses (bank t in [0.4, 0.8] s, held through the window) score far
+    # below tracking (1) and below standing at HOME: qpos = 7 free-joint values, then the joints
+    bank = M.load_bank(env, str(BANK))
+    run = (bank["t"] >= 0.4) & (bank["t"] <= 0.8)
+    q_run = bank["qpos"][run][::16][:, 7 + ref["ids"]]
+    q_ref = ref["q"]
+
+    def held(q):  # (S, J) poses held through the window -> mean score
+        err = ((q[:, None, :] - q_ref[None]) ** 2).sum(-1)
+        return float(torch.exp(-err / L.IMIT_SIGMA**2).mean())
+
+    s_run, s_home = held(q_run), held(default.to(env.device)[None])
+    assert s_run < 0.1 and s_run < s_home < 0.4, (s_run, s_home)
+    env.reset()
+    s = M.leap_state(env)
+    s["x_near"][:] = robot.data.root_link_pos_w[:, 0]  # at the edge: the clock starts at once
+    env.step(torch.zeros(8, 14, device=env.device))
+    assert bool((s["iphase"] >= 0).all())
+    v = env.reward_manager._step_reward[:, names.index("jump_imitate")]
+    assert bool(torch.isfinite(v).all()) and float(v.min()) >= 0.0 and float(v.max()) <= L.W_IMIT
+    env.reset()
+    assert bool((s["iphase"] == -1).all()) and float(s["isum"].abs().max()) == 0.0
+
+
+# --- the imitation prior (jump_imitate) ---------------------------------------------------------
+CPU_NAMES = ["left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle",
+             "neck_pitch", "head_pitch", "head_yaw", "head_roll", "right_hip_yaw",
+             "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"]  # fmt: skip
+GPU_NAMES = [n for c in CPU_NAMES for n in (c, f"passive_{c}_backlash")]  # interleaved: mjlab's
+K_REF, T_TO = 12, 0.2
+SIGMA = L.IMIT_SIGMA
+REAL_REF = Path(L.reference_path("any_1a75"))
+
+
+def write_ref(path, perm=None) -> np.ndarray:
+    """A fake reference (K_REF, 14) in CPU order (or permuted columns + names); returns it."""
+    q = np.random.default_rng(0).uniform(-1, 1, (K_REF, 14))
+    names = list(CPU_NAMES)
+    if perm is not None:
+        q, names = q[:, perm], [names[i] for i in perm]
+    np.savez(path, names=np.array(names), q_actual=q, q_target=q + 0.5, t_takeoff=T_TO)
+    return q if perm is None else q[:, np.argsort(perm)]
+
+
+def imit_env(ref_path):
+    env, com, root, vel, gpos = fake_env()
+    asset = env.scene["robot"]
+    asset.joint_names = tuple(GPU_NAMES)
+    asset.data.joint_pos = torch.zeros(1, len(GPU_NAMES))
+    ref = M.load_reference(str(ref_path))
+    return env, asset, root, vel, ref
+
+
+def imit_step(env, ref_path) -> float:
+    env.common_step_counter += 1
+    return float(M.jump_imitate(env, str(ref_path), SIGMA))
+
+
+def set_q(asset, q_imit):
+    """Put the IMIT_JOINTS at q_imit (J,), by name into the interleaved GPU layout."""
+    for j, name in enumerate(M.IMIT_JOINTS):
+        asset.data.joint_pos[0, GPU_NAMES.index(name)] = float(q_imit[j])
+
+
+def test_reference_maps_joints_by_name(tmp_path):
+    q = write_ref(tmp_path / "a.npz")
+    perm = list(np.random.default_rng(1).permutation(14))
+    assert write_ref(tmp_path / "b.npz", perm) == pytest.approx(q)
+    a = M.load_reference(str(tmp_path / "a.npz"))
+    b = M.load_reference(str(tmp_path / "b.npz"))
+    np.testing.assert_allclose(a["q"], b["q"])
+    np.testing.assert_allclose(a["q"], q[:, [CPU_NAMES.index(j) for j in M.IMIT_JOINTS]])
+    env, asset, *_ = imit_env(tmp_path / "b.npz")
+    r = M.imit_reference(env, asset, str(tmp_path / "b.npz"))
+    assert [GPU_NAMES[i] for i in r["ids"].tolist()] == list(M.IMIT_JOINTS)
+
+
+def test_imitation_zero_before_the_clock_and_after_the_window_one_on_the_reference(tmp_path):
+    path = tmp_path / "r.npz"
+    write_ref(path)
+    env, asset, root, vel, ref = imit_env(path)
+    root[:, 0] = -0.5  # live distance 0.5 m, standing: the clock starts at IMIT_D_OFFSET
+    set_q(asset, ref["q"][0])  # even exactly on the reference's first pose
+    for _ in range(3):
+        assert imit_step(env, path) == 0.0
+    assert int(M.leap_state(env)["iphase"]) == -1
+    root[:, 0] = -(G.IMIT_D_OFFSET - 0.001)
+    got = []
+    for k in range(K_REF + 3):
+        set_q(asset, ref["q"][min(k, K_REF - 1)])
+        got.append(imit_step(env, path))
+    assert all(abs(g - 1.0) < 1e-6 for g in got[:K_REF]), got
+    assert got[K_REF:] == [0.0, 0.0, 0.0]
+    s = M.leap_state(env)
+    assert int(s["icount"]) == K_REF and abs(float(s["isum"]) - K_REF) < 1e-4
+    # off the reference (every tracked joint 0.3 rad out) scores less, still in the window
+    env, asset, root, vel, ref = imit_env(path)
+    root[:, 0] = 0.0
+    set_q(asset, ref["q"][0] + 0.3)
+    assert imit_step(env, path) == pytest.approx(math.exp(-8 * 0.09 / SIGMA**2), rel=1e-5)
+
+
+def test_the_clock_starts_earlier_when_faster_capped(tmp_path):
+    path = tmp_path / "r.npz"
+    write_ref(path)
+    for v, d, starts in ((0.5, G.IMIT_D_OFFSET + 0.5 * T_TO - 0.002, True),
+                         (0.5, G.IMIT_D_OFFSET + 0.5 * T_TO + 0.002, False),
+                         (5.0, G.IMIT_D_OFFSET + G.IMIT_V_CAP * T_TO + 0.002, False),
+                         (5.0, G.IMIT_D_OFFSET + G.IMIT_V_CAP * T_TO - 0.002, True)):  # fmt: skip
+        env, asset, root, vel, ref = imit_env(path)
+        root[:, 0], vel[:, 0] = -d, v
+        imit_step(env, path)
+        assert (int(M.leap_state(env)["iphase"]) == 0) == starts, (v, d)
+    # latched: once started the clock runs on, even back out past the threshold
+    root[:, 0] = -1.0
+    imit_step(env, path)
+    assert int(M.leap_state(env)["iphase"]) == 1
+
+
+@pytest.mark.skipif(not REAL_REF.exists(), reason="no reference (imit_reference.py)")
+def test_the_head_throw_reference_pays_tracking_over_holding_home():
+    z = np.load(REAL_REF)
+    ref = M.load_reference(str(REAL_REF))
+    names = [str(n) for n in z["names"]]
+    home = z["home"][[names.index(j) for j in M.IMIT_JOINTS]]
+
+    def score(q):
+        return float(np.mean(np.exp(-((q - ref["q"]) ** 2).sum(-1) / SIGMA**2)))
+
+    assert score(ref["q"]) == pytest.approx(1.0)
+    assert score(np.broadcast_to(home, ref["q"].shape)) < 0.4  # 0.318 at SIGMA 1.2
+    assert len(ref["q"]) == int(round((ref["t_takeoff"] + 0.2) / DT)) + 1
+
+
+def test_imitation_only_in_the_jump_tasks_and_slow_hand_off():
+    jump = L.make_leap_env_cfg(max_current=L.BAM_DEFAULT_CURRENT_A, bank="any_1a75",
+                               reward="jump")  # fmt: skip
+    leap = L.make_leap_env_cfg(max_current=L.BAM_DEFAULT_CURRENT_A, bank="any_1a75")
+    assert "jump_imitate" in jump.rewards and "imit_fade" in jump.curriculum
+    assert jump.rewards["jump_imitate"].weight == L.W_IMIT > 0
+    assert jump.rewards["jump_imitate"].params["ref_path"].endswith("headthrow_1a75.npz")
+    assert jump.events["reset_leap"].params["t_range"] == L.JUMP_T_RANGE == (0.0, 0.4)
+    assert jump.curriculum["imit_fade"].params["fade_steps"] == (600 * 24, 1200 * 24)
+    assert "jump_imitate" not in leap.rewards and "imit_fade" not in leap.curriculum
+    assert "t_range" not in leap.events["reset_leap"].params
+    j0 = L.make_leap_env_cfg(bank="any_1a0", reward="jump")
+    assert j0.rewards["jump_imitate"].params["ref_path"].endswith("headthrow_1a0.npz")
+    # an explicit t_range (the eval grid) wins
+    ev = L.make_leap_env_cfg(bank="any_1a0", reward="jump", t_range=(1.3, 3.0), play=True)
+    assert ev.events["reset_leap"].params["t_range"] == (1.3, 3.0)
+
+
+def test_imit_fade_is_linear_between_the_iterations():
+    term = SimpleNamespace(weight=L.W_IMIT)
+    env, *_ = fake_env()
+    env.reward_manager = SimpleNamespace(get_term_cfg=lambda name: term)
+    env.episode_length_buf = torch.ones(1, dtype=torch.long)
+    a, b = 600 * 24, 1200 * 24
+    for step, want in ((0, 1.0), (a, 1.0), ((a + b) // 2, 0.5), (b, 0.0), (b + 99, 0.0)):
+        env.common_step_counter = step
+        M.imit_fade(env, torch.tensor([0]), L.W_IMIT, (a, b))
+        assert term.weight == pytest.approx(L.W_IMIT * want), step

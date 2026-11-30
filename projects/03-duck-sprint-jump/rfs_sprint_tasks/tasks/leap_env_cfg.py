@@ -49,6 +49,12 @@ replaced (mdp_leap's "reward v3" section; a geometric touch test on the collisio
   jump_clawback  the hop retraction; on a termination, the clear and landing bonuses if paid
   fall           FALL_W x is_terminated, as v2
   curriculum     leap_jump_levels: up a row only when the episode jumped and crossed
+The imitation prior (pilots 1-3 of v3 learned no lift):
+  jump_imitate   +W_IMIT x exp(-|q - q_ref(phase)|^2 / IMIT_SIGMA^2) over 8 sagittal joints,
+                 q_ref the scripted standing head-throw jump (imit_reference.py), its phase clock
+                 started near the edge (leap_geometry IMIT_D_OFFSET / IMIT_V_CAP)
+  imit_fade      curriculum: W_IMIT to 0 linearly over iterations IMIT_FADE
+  spawn          bank t in JUMP_T_RANGE (slower run-up states) unless t_range is given
 """
 
 from __future__ import annotations
@@ -101,10 +107,40 @@ W_CLEAR = 10.0  # units, once: first touch after a valid flight on the far top (
 # warm-started policy kept its 0.15-0.2 m/s running take-off (~0.9 units against a -5 fall),
 # CPU rise 0.1-0.3 cm, and jumped&stayed at 25 cm did not move (2/64 at it0 and it299)
 W_VZ = 20.0
+# the imitation prior (mdp_leap.jump_imitate; pilots 1-3 of v3 learned no lift). The reference
+# window is K control steps (t = 0 .. t_takeoff + 0.2 s: K = 34 at 1.75 A, 32 at 1.0 A), so a
+# perfect track pays W_IMIT x K x dt = 15 x 34 x 0.02 = 10.2 units at 1.75 A (9.6 at 1.0 A),
+# about the clear bonus W_CLEAR
+W_IMIT = 15.0
+# rad, over the sum of 8 joints (hip_pitch, knee, ankle both sides, neck_pitch, head_pitch):
+# 0.42 rad RMS per joint. Mean window score on the 1.75 A reference, held poses vs tracking (1):
+#   SIGMA                                0.5     1.0     1.2     1.5
+#   bank running poses, t in [0, 0.8] s  0.011   0.029   0.048   0.099
+#   ... t in [0.4, 0.8] s (fast)         0.000   0.006   0.024   0.079
+#   halfway from those to the reference  0.029   0.224   0.333   0.477
+#   HOME (bank t = 0)                    0.145   0.258   0.318   0.412
+# 0.5 left no gradient: the 64-env smoke at 0.5 scored 0.0000-0.0002 in-window (the warm-started
+# policy runs through the window). 1.2 keeps the running pose clearly lower (0.05 vs 1) and pays
+# a partial move (halfway 0.33). The CPU program's own joints against its servo targets score
+# 0.105 at 0.5 (why the reference is the joints, mdp_leap)
+IMIT_SIGMA = 1.2
+STEPS_PER_IT = 24  # env steps per PPO iteration (the sprint rl cfg's num_steps_per_env)
+IMIT_FADE = (600, 1200)  # iterations: W_IMIT at full weight up to the first, linearly 0 at the 2nd
+# the jump tasks hand over from slower run-up states: bank t in [0, 0.8] s (standing to still
+# accelerating; v2 used the whole bank, t in [0, 3] s). At 1.75 A the bank's root vx is 0 at
+# t = 0, mean 0.14 m/s over [0, 0.2] s, 0.61 over [0.2, 0.4], 0.98 over [0.4, 0.6], 1.14 over
+# [0.6, 0.8] (vs 1.12-1.16 later)
+JUMP_T_RANGE = (0.0, 0.4)  # owner option C: 0 to ~0.6 m/s at 1.75 A (0.4-0.8 s is ~1.0-1.1)
+REF_DIR = Path(__file__).resolve().parents[2] / "data/reference"
 
 
 def bank_path(name: str) -> str:
     return str(BANK_DIR / f"{name}.pt")
+
+
+def reference_path(bank: str) -> str:
+    """The head-throw reference of a bank's current: any_1a75 -> headthrow_1a75.npz."""
+    return str(REF_DIR / f"headthrow_{bank.rsplit('_', 1)[-1]}.npz")
 
 
 def make_leap_env_cfg(
@@ -161,6 +197,12 @@ def make_leap_env_cfg(
             func=mdp_leap.jump_clawback, weight=-1.0,
             params={"vz_weight": W_VZ, "clear_weight": W_CLEAR, "landed_weight": LANDED_W},
         )  # fmt: skip
+        cfg.rewards["jump_imitate"] = RewardTermCfg(
+            func=mdp_leap.jump_imitate, weight=W_IMIT,
+            params={"ref_path": reference_path(bank), "sigma": IMIT_SIGMA},
+        )  # fmt: skip
+        if t_range is None:
+            t_range = JUMP_T_RANGE
     cfg.rewards["fall"] = RewardTermCfg(func=mj_rewards.is_terminated, weight=FALL_W)
 
     # --- terminations ----------------------------------------------------------------------------
@@ -190,6 +232,11 @@ def make_leap_env_cfg(
         cfg.curriculum["leap_levels"] = CurriculumTermCfg(
             func=levels, params={"explore_prob": EXPLORE_PROB}
         )
+        if reward == "jump":
+            fade = (IMIT_FADE[0] * STEPS_PER_IT, IMIT_FADE[1] * STEPS_PER_IT)
+            cfg.curriculum["imit_fade"] = CurriculumTermCfg(
+                func=mdp_leap.imit_fade, params={"weight": W_IMIT, "fade_steps": fade}
+            )
     return cfg
 
 
