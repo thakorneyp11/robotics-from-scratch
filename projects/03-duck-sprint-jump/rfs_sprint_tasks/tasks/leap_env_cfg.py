@@ -99,6 +99,12 @@ TASK_SPOT_1A75 = "Rfs-LeapSpot-1A75-MicroDuck"
 SPOT_TASKS = {TASK_SPOT_1A75: (BAM_DEFAULT_CURRENT_A, "any_1a75")}  # reward "spot" (E1)
 TASK_SPOT2_1A75 = "Rfs-LeapSpot2-1A75-MicroDuck"
 SPOT2_TASKS = {TASK_SPOT2_1A75: (BAM_DEFAULT_CURRENT_A, "any_1a75")}  # E3: leapspot v2
+# DEMO ONLY (owner 2026-12-01: "raise the motor current limit to 2.5 A just for this demo
+# experiment"; the real XL330 may not take it): leapspot v2 with the GPU servos limited to 2.5 A,
+# the hand-off bank still the 1.75 A sprint's (the run-up policy is not retrained)
+DEMO_CURRENT_A = 2.5
+TASK_SPOT2_2A5_DEMO = "Rfs-LeapSpot2-2A5-Demo-MicroDuck"
+SPOT2_DEMO_TASKS = {TASK_SPOT2_2A5_DEMO: (DEMO_CURRENT_A, "any_1a75")}
 TASK_JUMP = "Rfs-LeapJump-MicroDuck"
 TASK_JUMP_1A75 = "Rfs-LeapJump-1A75-MicroDuck"
 JUMP_TASKS = {  # reward v3 (the real jump): task id -> (max current A, bank name)
@@ -285,4 +291,5 @@ RL_CFGS = {
     TASK_JUMP_1A75: _leap_rl_cfg("rfs_leapjump_1a75"),
     TASK_SPOT_1A75: _leap_rl_cfg("rfs_leapspot_1a75"),
     TASK_SPOT2_1A75: _leap_rl_cfg("rfs_leapspot2_1a75"),
+    TASK_SPOT2_2A5_DEMO: _leap_rl_cfg("rfs_leapspot2_2a5_demo"),
 }

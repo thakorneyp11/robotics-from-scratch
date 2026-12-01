@@ -106,6 +106,22 @@ TASKS = {
     ),
 }
 DATA = HERE / "data" / "training"
+# DEMO ONLY (2.5 A, owner 2026-12-01): warm-started from the E3 best leapspot2_1a75 checkpoint,
+# chosen by jump_spot_select.sh and recorded in data/eval/leapspot2_1a75/best.json (the task is
+# listed only once that file exists)
+E3_BEST = HERE / "data/eval/leapspot2_1a75/best.json"
+if E3_BEST.exists():
+    import json as _json
+
+    _best = _json.loads(E3_BEST.read_text())["iteration"]
+    TASKS["leapspot2_2a5_demo"] = dict(
+        _LEAP,
+        task_id="Rfs-LeapSpot2-2A5-Demo-MicroDuck",
+        experiment="rfs_leapspot2_2a5_demo",
+        unit="duck-leapspot2-2a5-demo",
+        run_name="leapspot2_2a5_demo_s42",
+        init_checkpoint=leap_ckpt("rfs_leapspot2_1a75", _best, "_leapspot2_1a75_s42"),
+    )
 WARMUP_ENV = "RFS_CRITIC_WARMUP"  # rfs_sprint_tasks.tasks.warmup.ENV_VAR (not imported: mjlab)
 
 

@@ -27,6 +27,9 @@ ap.add_argument("--pre", type=float, default=0.25, help="s before take-off")
 ap.add_argument("--post", type=float, default=0.6, help="s after take-off")
 ap.add_argument("--speed", type=float, default=0.25, help="0.25 = 4x slow motion")
 ap.add_argument("--name", help="GIF name (default leap25_seed<SEED>)")
+ap.add_argument("--track", action="store_true", help="a camera following the trunk")
+ap.add_argument("--gif-width", type=int, default=720)
+ap.add_argument("--gif-fps", type=float, default=20)
 a = ap.parse_args()
 
 cfg = {**L.CONFIGS["leap_v2_R1.2"], "runup": a.runup}
@@ -43,14 +46,22 @@ edge = out["scene"]["edge_x"]
 t_to = next(r["t"] for r in out["steps"] if r["com"][0] >= edge + row["to_com_x"])
 size = (960, 540)
 far = out["scene"]["far_x"]
-back = max(0.35, 1.3 * a.pre)  # m of run-up in view (about the distance covered in `pre`)
-cam = lm.view_cam(edge - back, far + 0.35, 0.02, size, elevation=-12.0)
-frames = list(film.frames(max(t_to - a.pre, 0.0), t_to + a.post, size, cam, speed=a.speed))
+t0, t1 = max(t_to - a.pre, 0.0), t_to + a.post
+if a.track:  # a side camera following the trunk (leap_media's), stopping past the far edge
+    cam = dict(lookat=(edge, 0.0, 0.07), distance=1.0, azimuth=90.0, elevation=-8.0,
+               track_max=far + 0.15)  # fmt: skip
+    frames = list(lm.tracked_frames({**themed, "film": film}, t0, t1, size, cam, a.speed,
+                                    lambda i: [], True))  # fmt: skip
+else:
+    back = max(0.35, 1.3 * a.pre)  # m of run-up in view (about the distance covered in `pre`)
+    cam = lm.view_cam(edge - back, far + 0.35, 0.02, size, elevation=-12.0)
+    frames = list(film.frames(t0, t1, size, cam, speed=a.speed))
 slow = f"{1 / a.speed:g}x slow" if a.speed < 1 else "real time"
 cap = (f"{a.width * 100:g} cm gap, seed {a.seed}: take-off vz {s['jq_vz_to']:+.2f} m/s, rise "
        f"{s['jq_rise'] * 100:.1f} cm, {slow}")  # fmt: skip
 frames = compose.label_clip(frames, cap)
 name = a.name or f"leap25_seed{a.seed}"
-p = video.write_gif(f"data/research/{name}.gif", frames, fps=30, gif_fps=20, width=720)
+p = video.write_gif(f"data/research/{name}.gif", frames, fps=30, gif_fps=a.gif_fps,
+                    width=a.gif_width)  # fmt: skip
 print(p, p.stat().st_size // 1024, "kB", "stayed", s.get("jq_stayed"), "at_rest", s.get("at_rest"),
       "vz", s.get("jq_vz_to"), "rise", s.get("jq_rise"))  # fmt: skip

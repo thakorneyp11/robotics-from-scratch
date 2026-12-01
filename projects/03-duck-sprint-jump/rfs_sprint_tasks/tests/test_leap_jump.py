@@ -409,6 +409,29 @@ def test_spot2_task_registered_with_the_warmup_runner():
     assert load_runner_cls(L.TASK_SPOT2_1A75) is CriticWarmupRunner
 
 
+def _amps(cfg) -> float:
+    (act,) = cfg.scene.entities["robot"].articulation.actuators
+    return float(act.max_current)
+
+
+def test_spot2_demo_task_is_2_5_a_and_the_others_keep_their_current():
+    import rfs_sprint_tasks.tasks  # noqa: F401
+    from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg
+
+    assert L.DEMO_CURRENT_A == 2.5
+    assert L.SPOT2_DEMO_TASKS == {L.TASK_SPOT2_2A5_DEMO: (2.5, "any_1a75")}
+    assert "Demo" in L.TASK_SPOT2_2A5_DEMO  # labelled demo-only everywhere
+    assert L.TASK_SPOT2_2A5_DEMO in list_tasks()
+    demo = load_env_cfg(L.TASK_SPOT2_2A5_DEMO)
+    assert _amps(demo) == 2.5
+    assert demo.events["reset_leap"].params["bank_path"].endswith("any_1a75.pt")  # 1.75 A sprint
+    assert demo.rewards["jump_spot"].weight == L.W_SPOT2
+    assert load_rl_cfg(L.TASK_SPOT2_2A5_DEMO).experiment_name == "rfs_leapspot2_2a5_demo"
+    assert _amps(load_env_cfg(L.TASK_SPOT2_1A75)) == L.BAM_DEFAULT_CURRENT_A == 1.75
+    assert _amps(load_env_cfg(L.TASK_JUMP_1A75)) == 1.75
+    assert _amps(load_env_cfg(L.TASK_JUMP)) == L.MAX_CURRENT_A
+
+
 # --- the built env (needs the bank: record_bank.py) ---------------------------------------------
 BANK = Path(L.bank_path("any_1a75"))
 
