@@ -30,11 +30,16 @@ ap.add_argument("--name", help="GIF name (default leap25_seed<SEED>)")
 ap.add_argument("--track", action="store_true", help="a camera following the trunk")
 ap.add_argument("--gif-width", type=int, default=720)
 ap.add_argument("--gif-fps", type=float, default=20)
+ap.add_argument("--current", type=float, default=None,
+                help="servo current limit A (default 1.75; 2.5 = E4, demo only: the real XL330 "
+                "may not take it)")  # fmt: skip
 a = ap.parse_args()
 
 cfg = {**L.CONFIGS["leap_v2_R1.2"], "runup": a.runup}
 if a.onnx:
     cfg["leap"] = a.onnx
+if a.current is not None:
+    cfg["max_current"] = a.current
 t = L._trial_of(cfg, a.width, a.seed)
 out = chain.run(t)
 s = out["summary"]
@@ -59,6 +64,8 @@ else:
 slow = f"{1 / a.speed:g}x slow" if a.speed < 1 else "real time"
 cap = (f"{a.width * 100:g} cm gap, seed {a.seed}: take-off vz {s['jq_vz_to']:+.2f} m/s, rise "
        f"{s['jq_rise'] * 100:.1f} cm, {slow}")  # fmt: skip
+if a.current is not None:
+    cap += f", {a.current:g} A demo only"
 frames = compose.label_clip(frames, cap)
 name = a.name or f"leap25_seed{a.seed}"
 p = video.write_gif(f"data/research/{name}.gif", frames, fps=30, gif_fps=a.gif_fps,
