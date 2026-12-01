@@ -358,6 +358,57 @@ def test_spot_task_cfg_and_the_v3_tasks_unchanged():
     assert L.SPOT_TASKS[L.TASK_SPOT_1A75] == (L.BAM_DEFAULT_CURRENT_A, "any_1a75")
 
 
+# --- E3: leapspot v2 (Rfs-LeapSpot2-1A75-MicroDuck) -------------------------------------------
+def _spot2_cfg(**kw):
+    return L.make_leap_env_cfg(max_current=L.BAM_DEFAULT_CURRENT_A, bank="any_1a75",
+                               reward="spot", w_spot=L.W_SPOT2, width_range=L.SPOT2_WIDTHS,
+                               **kw)  # fmt: skip
+
+
+def test_spot2_widths_span_20_to_30_cm_with_25_the_centre():
+    gen = _spot2_cfg().scene.terrain.terrain_generator
+    assert gen.num_rows == L.NUM_LEVELS and gen.curriculum
+    for sub in gen.sub_terrains.values():
+        assert (sub.w_min, sub.w_max) == L.SPOT2_WIDTHS == (0.20, 0.30)
+        assert sub.width(0.0) == pytest.approx(0.20) and sub.width(1.0) == pytest.approx(0.30)
+        assert sub.width(0.5) == pytest.approx(0.25)
+        # one row per cm: row k spans [20 + k, 21 + k) cm
+        rows = [sub.width(k / L.NUM_LEVELS) for k in range(L.NUM_LEVELS)]
+        assert rows == pytest.approx([0.20 + 0.01 * k for k in range(L.NUM_LEVELS)])
+    # eval (fixed widths) still wins over the training range
+    ev = _spot2_cfg(fixed_widths=(0.25, 0.40), play=True).scene.terrain.terrain_generator
+    assert [s.width(0.75) for s in ev.sub_terrains.values()] == [0.40]
+
+
+def test_spot2_weight_is_the_clear_bonus_and_other_tasks_keep_theirs():
+    s2 = _spot2_cfg()
+    assert L.W_SPOT2 == L.W_CLEAR == 10.0
+    assert s2.rewards["jump_spot"].weight == L.W_SPOT2
+    assert s2.rewards["jump_clawback"].params["spot_weight"] == L.W_SPOT2
+    assert "jump_imitate" not in s2.rewards and "t_range" not in s2.events["reset_leap"].params
+    s1 = L.make_leap_env_cfg(max_current=L.BAM_DEFAULT_CURRENT_A, bank="any_1a75", reward="spot")
+    assert s1.rewards["jump_spot"].weight == L.W_SPOT == 5.0
+    for cfg in (s1, L.make_leap_env_cfg(bank="any_1a0", reward="jump"), L.make_leap_env_cfg()):
+        for sub in cfg.scene.terrain.terrain_generator.sub_terrains.values():
+            assert (sub.w_min, sub.w_max) == (G.W_MIN, G.W_MAX)
+    # the spot task's per-flight pay at the peak: W_SPOT2 units
+    sums, _ = spot_episode(spot_jump(0.035) + REST_STEPS)
+    assert sums["jump_spot"] * L.W_SPOT2 / L.W_SPOT == pytest.approx(L.W_CLEAR, rel=1e-4)
+    assert L.SPOT2_TASKS[L.TASK_SPOT2_1A75] == (L.BAM_DEFAULT_CURRENT_A, "any_1a75")
+
+
+def test_spot2_task_registered_with_the_warmup_runner():
+    import rfs_sprint_tasks.tasks  # noqa: F401
+    from mjlab.tasks.registry import list_tasks, load_rl_cfg, load_runner_cls
+    from rfs_sprint_tasks.tasks.warmup import CriticWarmupRunner
+
+    assert L.TASK_SPOT2_1A75 in list_tasks()
+    rl = load_rl_cfg(L.TASK_SPOT2_1A75)
+    assert (rl.experiment_name, rl.max_iterations, rl.save_interval) == (
+        "rfs_leapspot2_1a75", 1500, 100)  # fmt: skip
+    assert load_runner_cls(L.TASK_SPOT2_1A75) is CriticWarmupRunner
+
+
 # --- the built env (needs the bank: record_bank.py) ---------------------------------------------
 BANK = Path(L.bank_path("any_1a75"))
 

@@ -46,6 +46,7 @@ TASKS = {  # train_leap task -> (task id, bank, amps, reward version)
     "leapjump_1a0": ("Rfs-LeapJump-MicroDuck", "any_1a0", 1.0, "jump"),
     "leapjump_1a75": ("Rfs-LeapJump-1A75-MicroDuck", "any_1a75", 1.75, "jump"),
     "leapspot_1a75": ("Rfs-LeapSpot-1A75-MicroDuck", "any_1a75", 1.75, "spot"),
+    "leapspot2_1a75": ("Rfs-LeapSpot2-1A75-MicroDuck", "any_1a75", 1.75, "spot"),
 }
 PARTS = {"top": (1.3, 3.0), "mid": (0.4, 0.8), "slow": (0.0, 0.4)}
 REPS = 16

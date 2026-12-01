@@ -58,13 +58,14 @@ CONFIGS = {
 
 
 def _trial_of(cfg: dict, width: float, seed: int) -> chain.Trial:
-    kw = {k: v for k, v in cfg.items() if k not in ("runup", "sprint", "partb")}
+    kw = {k: v for k, v in cfg.items() if k not in ("runup", "sprint", "partb", "max_current")}
     if "partb" in cfg:
         import jump_ceiling as J
 
         best = J.best_run(cfg["partb"], "head")["best"]
         kw.update(residual=tuple(best["params"]), trigger=J.TRIGGER)
-    return chain.Trial(width, cfg["runup"], cfg["sprint"], max_current=1.75, seed=seed,
+    amps = cfg.get("max_current", 1.75)  # E4 (demo-only 2.5 A) passes it; default unchanged
+    return chain.Trial(width, cfg["runup"], cfg["sprint"], max_current=amps, seed=seed,
                        probe=True, record=True, **kw)  # fmt: skip
 
 
@@ -433,33 +434,43 @@ def pool_rows(procs: int, jobs: list) -> list[dict]:
 
 # --- where the last foot lands: the trained leap, run-up start shifted in 5 mm steps ----------
 LIP_R = tuple(round(1.20 + 0.005 * i, 3) for i in range(13))  # 1.200 .. 1.260 m
+RUNUP_FALL_DEG = 60.0  # trunk tilt while sprinting counted as a run-up fall (E3 report)
 
 
 def _lip_one(job) -> dict:
-    runup, seed, onnx, width = job
+    runup, seed, onnx, width, *amps = job
     cfg = {**CONFIGS["leap_v2_R1.2"], "runup": runup}
     if onnx:
         cfg["leap"] = onnx
+    if amps:  # --current (E4, demo-only): the motor current limit, A
+        cfg["max_current"] = amps[0]
     t = _trial_of(cfg, width, seed)
     out = chain.run(t)
     s = out["summary"]
     row = dict(runup=runup, seed=seed, width=width)
     if onnx:
         row["onnx"] = onnx
+    if amps:
+        row["max_current"] = amps[0]
     for k in KEYS:
         v = s.get(k)
         row[k] = v.item() if isinstance(v, np.generic) else v
+    # E3 report extras: at rest after landing, and the run-up before the switch (a fall there =
+    # never switched, or the trunk tilted past RUNUP_FALL_DEG while sprinting)
+    run = [st["tilt"] for st in out["steps"] if st["phase"] == "sprint"]
+    row.update(at_rest=bool(s.get("at_rest")), switched=bool(s.get("switched")),
+               runup_max_tilt=float(max(run)) if run else math.nan)  # fmt: skip
     row.update(replay(out, t))
     gc.collect()
     return row
 
 
 def lip(procs: int, onnx: str | None = None, width: float = 0.25, seed0: int = 300,
-        name: str = "lip") -> None:  # fmt: skip
+        name: str = "lip", current: float | None = None) -> None:  # fmt: skip
     """The phase-mixed grid (E1 / E2 gates): run-up LIP_R x seeds seed0..seed0+4, one width.
     Defaults = the leap_v2 research run (data/research/lip.jsonl); `onnx` swaps the leap."""
     seeds = tuple(range(seed0, seed0 + 5))
-    jobs = [(r, s, onnx, width) for r in LIP_R for s in seeds]
+    jobs = [(r, s, onnx, width) + ((current,) if current else ()) for r in LIP_R for s in seeds]
     with mp.get_context("spawn").Pool(procs, maxtasksperchild=8) as pool:
         rows = pool.map(_lip_one, jobs)
     (OUT / f"{name}.jsonl").write_text("".join(json.dumps(r, default=str) + "\n" for r in rows))
@@ -491,6 +502,12 @@ def lip(procs: int, onnx: str | None = None, width: float = 0.25, seed0: int = 3
         f"{np.median(vz) if vz else math.nan:+.3f} m/s, median rise "
         f"{np.median(rise) * 100 if rise else math.nan:.2f} cm, non-finite vz/rise {nan}"
     )
+    fall = sum(not r.get("switched", True) or r.get("runup_max_tilt", 0.0) > RUNUP_FALL_DEG
+               for r in rows)  # fmt: skip
+    cls = collections.Counter(classify(r)[0] for r in rows)
+    print(f"  at rest {sum(bool(r.get('at_rest')) for r in rows)}/{len(rows)}, run-up falls "
+          f"(no switch or tilt > {RUNUP_FALL_DEG:g} deg before it) {fall}/{len(rows)}; first "
+          "failed condition " + " ".join(f"{k}:{cls.get(k, 0)}" for k in "abcdefghij"))  # fmt: skip
 
 
 # --- the backlash-searched standing program at a real gap edge --------------------------------
@@ -545,6 +562,7 @@ def main() -> None:
     ap.add_argument("--width", type=float, default=0.25, help="lip: gap width (m)")
     ap.add_argument("--seed0", type=int, default=300, help="lip: first of 5 seeds")
     ap.add_argument("--name", default="lip", help="lip: output data/research/<name>.jsonl")
+    ap.add_argument("--current", type=float, help="lip: motor current limit, A (default 1.75)")
     a = ap.parse_args()
     if a.mode == "decompose":
         decompose(a.procs)
@@ -557,7 +575,7 @@ def main() -> None:
     elif a.mode == "standgap_bl":
         standgap_bl(a.procs)
     elif a.mode == "lip":
-        lip(a.procs, a.onnx, a.width, a.seed0, a.name)
+        lip(a.procs, a.onnx, a.width, a.seed0, a.name, a.current)
     else:
         standbl(a.procs)
 

@@ -35,9 +35,9 @@ import train_jumps as tj  # noqa: E402
 _LEAP = dict(num_envs=4096, iterations=1500, every=100, warm_start=True)
 
 
-def leap_ckpt(experiment: str, it: int = 1499) -> Path:
-    """The one trained v2 leap checkpoint logs/rsl_rl/<experiment>/*/model_<it>.pt."""
-    hits = sorted((rb.LOGS / experiment).glob(f"*/model_{it}.pt"))
+def leap_ckpt(experiment: str, it: int = 1499, run: str = "") -> Path:
+    """The one trained leap checkpoint logs/rsl_rl/<experiment>/*<run>/model_<it>.pt."""
+    hits = sorted((rb.LOGS / experiment).glob(f"*{run}/model_{it}.pt"))
     if len(hits) != 1:
         raise FileNotFoundError(f"{experiment} model_{it}.pt: {hits}")
     return hits[0]
@@ -85,6 +85,16 @@ TASKS = {
         unit="duck-leapspot-1a75",
         run_name="leapspot_1a75_s42",
         init_checkpoint=leap_ckpt("rfs_leap_any_1a75"),
+    ),
+    # E3 (owner 2026-12-01): leapspot v2 (20-30 cm rows, W_SPOT2 10), warm-started from spot
+    # pilot 2's last checkpoint (13/65 stayed at 25 cm on the CPU grid)
+    "leapspot2_1a75": dict(
+        _LEAP,
+        task_id="Rfs-LeapSpot2-1A75-MicroDuck",
+        experiment="rfs_leapspot2_1a75",
+        unit="duck-leapspot2-1a75",
+        run_name="leapspot2_1a75_s42",
+        init_checkpoint=leap_ckpt("rfs_leapspot_1a75", 349, "_leapspot_1a75_pilot2"),
     ),
     "leapjump_1a0": dict(
         _LEAP,

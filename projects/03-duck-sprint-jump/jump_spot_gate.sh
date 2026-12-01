@@ -13,7 +13,8 @@ PY="$HERE/../01-duck-brain/vendor/microduck_rl/.venv/bin/python"
 cd "$HERE" || exit 1
 while systemctl --user list-units --type=service --state=active --plain --no-legend 'duck-leap*' \
     | grep -q .; do sleep 30; done
-RUNDIR=$(ls -d "$HERE"/../01-duck-brain/vendor/microduck_rl/logs/rsl_rl/rfs_leapspot_*/*_"$RUN" | tail -1)
+RUNDIR=$(ls -d "$HERE"/../01-duck-brain/vendor/microduck_rl/logs/rsl_rl/rfs_leapspot*/*_"$RUN" | tail -1)
+[ -n "$RUNDIR" ] || { echo "no run dir for $RUN" >&2; exit 1; }
 ITERS=$(ls "$RUNDIR" | sed -n 's/^model_\([0-9]*\)\.pt$/\1/p' | sort -n | tr '\n' ' ')
 LAST=$(echo $ITERS | awk '{print $NF}')
 OUT=data/eval/$RUN

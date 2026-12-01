@@ -59,6 +59,10 @@ The take-off spot (E1, Rfs-LeapSpot-1A75-MicroDuck, reward="spot"): the v3 terms
 ran them (W_VZ 20, no imitation, the whole bank: top-speed hand-off) plus
   jump_spot      +W_SPOT x exp(-((x0 - 3.5 cm) / 1.5 cm)^2) on a valid take-off, x0 = COM x past
                  the edge (the last foot on the lip); retracted on a hop and on a pit fall
+Leapspot v2 (E3, Rfs-LeapSpot2-1A75-MicroDuck, owner 2026-12-01 "make the lunge reliable at
+25 cm"): the spot task with W_SPOT2 = 10 (= W_CLEAR) and the curriculum's gap widths held to
+SPOT2_WIDTHS (20-30 cm, 1 cm per row, 25 cm the centre); E1's pilots stalled at 10-14 cm rows,
+where the take-off spot hardly matters. Warm-started from spot pilot 2's last checkpoint.
 """
 
 from __future__ import annotations
@@ -93,6 +97,8 @@ TASKS = {  # task id -> (max current A, bank name = the sprint run-up it is chai
 }
 TASK_SPOT_1A75 = "Rfs-LeapSpot-1A75-MicroDuck"
 SPOT_TASKS = {TASK_SPOT_1A75: (BAM_DEFAULT_CURRENT_A, "any_1a75")}  # reward "spot" (E1)
+TASK_SPOT2_1A75 = "Rfs-LeapSpot2-1A75-MicroDuck"
+SPOT2_TASKS = {TASK_SPOT2_1A75: (BAM_DEFAULT_CURRENT_A, "any_1a75")}  # E3: leapspot v2
 TASK_JUMP = "Rfs-LeapJump-MicroDuck"
 TASK_JUMP_1A75 = "Rfs-LeapJump-1A75-MicroDuck"
 JUMP_TASKS = {  # reward v3 (the real jump): task id -> (max current A, bank name)
@@ -116,6 +122,12 @@ W_VZ = 20.0
 # units per unit of mdp_leap.spot_score (1 at x0 = 3.5 cm): a perfect take-off spot pays 5 =
 # W_CLEAR / 2, a spot 1.5 cm off pays 5 / e = 1.8, a take-off at the edge (x0 = 0) 0.02
 W_SPOT = 5.0
+# leapspot v2 (E3): a perfect take-off spot pays 10 = W_CLEAR (the clear bonus), 1.5 cm off
+# 10 / e = 3.7, a take-off at the edge (x0 = 0) 0.04. E1's pilots at W_SPOT 5 earned 0.12-0.15
+# spot units per episode (flat over 300 iterations)
+W_SPOT2 = 10.0
+# leapspot v2 (E3): the curriculum's gap widths (m): NUM_LEVELS rows, 1 cm per row, centre 25 cm
+SPOT2_WIDTHS = (0.20, 0.30)
 # the imitation prior (mdp_leap.jump_imitate; pilots 1-3 of v3 learned no lift). The reference
 # window is K control steps (t = 0 .. t_takeoff + 0.2 s: K = 34 at 1.75 A, 32 at 1.0 A), so a
 # perfect track pays W_IMIT x K x dt = 15 x 34 x 0.02 = 10.2 units at 1.75 A (9.6 at 1.0 A),
@@ -161,12 +173,16 @@ def make_leap_env_cfg(
     t_range: tuple[float, float] | None = None,
     zero_command: bool = False,
     reward: str = "leap",
+    w_spot: float = W_SPOT,
+    width_range: tuple[float, float] | None = None,
 ) -> ManagerBasedRlEnvCfg:
     """`fixed_widths` (eval): one row per width, one column, no curriculum. `d0_range` and
     `t_range` (eval) narrow the spawn; `zero_command` feeds the sprint's all-zero head command
     (the iteration-0 baseline and the hand-off check). `reward`: "leap" (v2, the Rfs-Leap-*
     tasks), "jump" (v3, the Rfs-LeapJump-* tasks: the real jump) or "spot" (E1, the
-    Rfs-LeapSpot-* task: v3 without the imitation prior or JUMP_T_RANGE, plus jump_spot)."""
+    Rfs-LeapSpot-* task: v3 without the imitation prior or JUMP_T_RANGE, plus jump_spot).
+    `w_spot`: jump_spot's weight ("spot" only). `width_range` (training): the curriculum rows
+    span these gap widths instead of geometry W_MIN..W_MAX (fixed_widths, eval, wins)."""
     if reward not in ("leap", "jump", "spot"):
         raise ValueError(f"reward {reward!r}: 'leap', 'jump' or 'spot'")
     spot = reward == "spot"
@@ -179,10 +195,11 @@ def make_leap_env_cfg(
     cols = 1 if fixed_widths else NUM_COLS
     terrain = cfg.scene.terrain
     terrain.terrain_type = "generator"
+    span = {} if width_range is None else {"w_min": width_range[0], "w_max": width_range[1]}
     terrain.terrain_generator = TerrainGeneratorCfg(
         size=TILE_SIZE, curriculum=True, num_rows=rows, num_cols=cols, border_width=0.0,
         difficulty_range=(0.0, 1.0),
-        sub_terrains={f"leap_{c}": RunupGapTerrainCfg(fixed_widths=fixed_widths)
+        sub_terrains={f"leap_{c}": RunupGapTerrainCfg(fixed_widths=fixed_widths, **span)
                       for c in range(cols)},
         seed=0,
     )  # fmt: skip
@@ -205,10 +222,10 @@ def make_leap_env_cfg(
         cfg.rewards["jump_clear"] = RewardTermCfg(func=mdp_leap.jump_clear, weight=W_CLEAR)
         cfg.rewards["jump_landed"] = RewardTermCfg(func=mdp_leap.jump_landed, weight=LANDED_W)
         if spot:
-            cfg.rewards["jump_spot"] = RewardTermCfg(func=mdp_leap.jump_spot, weight=W_SPOT)
+            cfg.rewards["jump_spot"] = RewardTermCfg(func=mdp_leap.jump_spot, weight=w_spot)
         claw = {"vz_weight": W_VZ, "clear_weight": W_CLEAR, "landed_weight": LANDED_W}
         if spot:
-            claw["spot_weight"] = W_SPOT
+            claw["spot_weight"] = w_spot
         cfg.rewards["jump_clawback"] = RewardTermCfg(  # after jump_landed: reads its latch
             func=mdp_leap.jump_clawback, weight=-1.0, params=claw
         )  # fmt: skip
@@ -267,4 +284,5 @@ RL_CFGS = {
     TASK_JUMP: _leap_rl_cfg("rfs_leapjump_1a0"),
     TASK_JUMP_1A75: _leap_rl_cfg("rfs_leapjump_1a75"),
     TASK_SPOT_1A75: _leap_rl_cfg("rfs_leapspot_1a75"),
+    TASK_SPOT2_1A75: _leap_rl_cfg("rfs_leapspot2_1a75"),
 }
