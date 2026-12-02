@@ -116,20 +116,29 @@ def true_d(scene: GapScene, data: mujoco.MjData) -> float:
 
 # --- the scene ---------------------------------------------------------------------------------
 def gap_spec(
-    width: float, edge_x: float, takeoff_len: float, themed: bool = False, backlash: bool = False
+    width: float,
+    edge_x: float,
+    takeoff_len: float,
+    themed: bool = False,
+    backlash: bool = False,
+    *,
+    landing_len: float = PLATFORM_LEN,
+    platform_width: float = PLATFORM_WIDTH,
 ):
-    """01's groundcontact scene spec with the floor lowered into a pit and the two boxes."""
+    """01's groundcontact scene spec with the floor lowered into a pit and the two boxes.
+    `landing_len` and `platform_width` default to gap_geometry's (03's bigger leap tile sets
+    both)."""
     spec = md.scene_spec("groundcontact", backlash=backlash)
     if themed:
         md._theme(spec)  # 01's colour-only edits (floor, sky, light)
     floor = next(g for g in spec.worldbody.geoms if g.name == "floor")
     floor.pos = [0.0, 0.0, -GAP_DEPTH]
     hz = GAP_DEPTH / 2
-    hy = PLATFORM_WIDTH / 2
+    hy = platform_width / 2
     rgba = theme.rgba01(theme.MUTED) if themed else [0.55, 0.55, 0.6, 1.0]
     for name, x0, length in (
         (TAKEOFF_GEOM, edge_x - takeoff_len, takeoff_len),
-        (LANDING_GEOM, edge_x + width, PLATFORM_LEN),
+        (LANDING_GEOM, edge_x + width, landing_len),
     ):
         spec.worldbody.add_geom(
             name=name, type=mujoco.mjtGeom.mjGEOM_BOX, size=[length / 2, hy, hz],
@@ -146,13 +155,18 @@ def build(
     themed: bool = False,
     vin: float = 7.4,
     backlash: bool = False,
+    landing_len: float = PLATFORM_LEN,
+    platform_width: float = PLATFORM_WIDTH,
 ) -> GapScene:
     """The gap scene with the duck's toe `d` behind the take-off edge (BAM, 5 ms steps)."""
     toe0, verts = _home_toe()
     edge_x = toe0 + float(d)
     if takeoff_len is None:
         takeoff_len = max(PLATFORM_LEN, edge_x + BACK_MARGIN)
-    spec = gap_spec(float(width), edge_x, float(takeoff_len), themed=themed, backlash=backlash)
+    spec = gap_spec(
+        float(width), edge_x, float(takeoff_len), themed=themed, backlash=backlash,
+        landing_len=float(landing_len), platform_width=float(platform_width),
+    )  # fmt: skip
     md.bam_convert(spec, vin)
     model = spec.compile()
     model.opt.timestep = md.SIM_DT

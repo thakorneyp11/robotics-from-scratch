@@ -76,6 +76,102 @@
 
 Compute: three runs of 1500 PPO iterations (4096 envs) at 3289–3340 s each on an RTX 4080, plus a 300-iteration pilot (657 s).
 
+## Part 2 · the leap
+
+![the 1.75 A leap across 20 cm](media/leap/hero.gif)
+
+**Question:** chained to that sprint, how wide a gap can a trained leap cross, landing in any pose and staying on the far platform? And can the duck know its own limit: walk back to the run-up it needs, or refuse?
+
+**Build:**
+- **The stunt** (`chain.py`, 01's CPU sim):
+  1. walk back from the edge with 01's walk policy at −0.4 m/s, with a heading hold;
+  2. settle for 1 s;
+  3. sprint;
+  4. 0.4 m before the edge, switch to the leap, which reads the live distance to the edge.
+  - The run-up is 1.6 m, the gap 5–50 cm, the landing platform 1.2 m wide, and the pit 30 cm deep.
+- **The leap tasks** (`rfs_sprint_tasks`, `Rfs-Leap-*`): one per sprint it chains to.
+  - 1.0 A after the upright sprint (iteration 800).
+  - 1.0 A after the any-pose sprint (iteration 700).
+  - 1.75 A after the 1.75 A sprint (iteration 1499).
+  - Each warm-starts from its sprint and trains for 1500 iterations.
+- **How an episode starts:** from a bank of 153k states of the frozen sprint, recorded from a standing start (`record_bank.py`). The state is placed 0.25–0.6 m before the edge, with its last action and the servo command-delay history restored.
+  - Restoring the delay history is what makes the hand-off work. Without it, mjlab clears the buffer on reset, and 19 of 256 top-speed upright states tipped over within 0.5 s. With it, 1 of 256 did, against none in the upright sprint's own episodes.
+- **Reward:**
+  - reach past the edge while the COM is still 5 cm above the platform tops;
+  - +20 for crossing and coming to rest;
+  - a pit fall costs 5 and takes back the landing bonus.
+- **Knowing its limit** (`feasibility.py`):
+  - A table of the chain, measured from walk-back starts: gap width × run-up, 3 trials per cell, 15 where any crossed.
+  - The planner jumps from the shortest run-up whose cell at w + 2 cm crossed and stayed on in ≥ 80 % of runs; otherwise it refuses (02's rule).
+- **The physics ceiling** (`leap_ceiling.py`): CMA-ES over an open-loop take-off (crouch, push, neck, timing) added to the frozen sprint at the switch, with no learning.
+
+**Result:** in the training-like CPU sim the duck crosses and stays on 15 cm gaps at its real 1.0 A limit and 20 cm at 1.75 A, and its planner refuses what it can't do. Every number is from `leap_results.py` (`data/leap/report.txt`), `feasibility.py`, `leap_ceiling.py` and `eval_leap.py`.
+
+| | 1.0 A, upright run-up | 1.0 A, any-pose run-up | 1.75 A |
+|---|---|---|---|
+| widest gap crossed and stayed on in ≥ 80 % (table, best run-up) | 12.5 cm (R 0.6 m) | 15 cm (12/15, R 0.6 m) | 20 cm (12/15, R 0.3 m) |
+| the planner jumps up to | 10 cm | 12.5 cm | 15 cm |
+| planner trials at that width, crossed and stayed | 12/15 | 10/15 (1 in the pit) | 12/15 (3 in the pit) |
+| GPU, top-speed hand-off, crossed of 64 at 15 cm (1.75 A: 25 cm): leap / sprint alone | 41 / 7 | 32 / 13 | 45 / 10 |
+| the sprint alone, standing at 1.2 m, widest crossed in ≥ 2 of 3 | 10 cm | 10 cm | 20 cm |
+| open-loop ceiling, crossed of 5 on fresh seeds | 15 cm 4/5, 20 cm 0/5 | not run | 20 cm 5/5, 25 cm 1/5 |
+
+![crossed and stayed on, by gap width](media/leap/chart.png)
+
+![the feasibility tables the planner reads](media/leap/feasibility.png)
+
+**Surprise:** the leap doesn't jump. In the median crossing of each run (CPU, standing at 1.2 m), the COM doesn't rise after the edge (0.0 cm), and its vertical speed at the edge is negative (−0.02 to −0.35 m/s). The duck launches its body forward and lands on its front (the hero). The ceiling explains why:
+- at 1.0 A the best scripted take-off reaches 19.5 cm against 15.2 cm for the sprint alone, so lift adds about 4 cm;
+- at 1.75 A it is 28.2 against 25.8 cm.
+
+The run-up matters less than expected. At 1.75 A the best run-up is the shortest (0.3 m), where the leap policy does its own approach.
+
+**What didn't work, and what changed:**
+- **Two pilots failed their gates.** Each was 300 iterations, with the gate fixed before the run.
+  - v1 crossed 15 cm 1/16 on the GPU and 1/5 on the CPU, with no lift.
+  - v2 started paying reach on a miss, not only on a cross. It had no measurable effect, but it was kept.
+  - The full runs then kept climbing slowly, which the pilots were too short to show.
+- **The first CPU "crossed" was wrong.** A duck that crossed and then ran off the landing box was scored as a pit fall. It is now latched, with "stayed" as a separate test.
+- **The planner's first table was measured from standing starts.** Its 10 cm jumps then crossed 11/15 where the table said 15/15. The table now starts from the walk-back, the way the stunt does.
+- **The leap inherits the sprint's latency dependence.** In the reference CPU sim (no servo delay) it crosses at most 10 cm once in 3 runs.
+
+**Not done:** the landing pose and the get-up (next), the real robot's servo latency, and perception (the gap width and distance here are ground truth).
+
+Compute: three leap runs of 1500 PPO iterations (4096 envs) on an RTX 4080, plus two 300-iteration pilots.
+
+## Part 3 · the jump at 25 cm
+
+![the 2.5 A demo (sim only) jumping 25 cm](media/jump/hero.gif)
+
+**Question:** Part 2's leap crosses by diving. Can the duck really jump 25 cm: rise at take-off, leave the ground with both feet, and land on the far side without its body striking the far edge and sliding across?
+
+**Build:**
+- **A jump metric** (`chain.jump_quality`, `leap_research.classify`): take-off with upward speed, flight of at least 10 ms, first touch on the far platform top, centre of mass across, and staying there. A body landing counts; hitting the far face or falling in does not.
+- **Research first** (`leap_research.py`): it found that staying depends mostly on where the duck takes off. With the Part 2 leap at 25 cm, the duck stayed in 7 of 7 trials that took off 2–5 cm past the edge, and 2 of 40 that took off less than 1 cm past it.
+- **The take-off spot reward** (`mdp_leap.jump_spot`, `Rfs-LeapSpot2-*`): a one-off payment for take-offs 3.5 ± 1.5 cm past the edge, trained on 20–30 cm gaps.
+  - A critic warm-up keeps the first PPO update from damaging the warm start (`warmup.py`).
+- **A 2.5 A demo** (`Rfs-LeapSpot2-2A5-Demo-MicroDuck`): the same task with the servo current limit raised from 1.75 A to 2.5 A. **Sim only; the real XL330 may not take it.**
+
+**Result:** at 25 cm the duck jumps and stays in 57 of 130 trials at 1.75 A, and in 91 of 130 with the 2.5 A demo. The trials are fresh seeds, never used for selection: 13 run-ups from 1.200 to 1.260 m × 10 seeds.
+
+| jumped and stayed, of 130 | 20 cm | 25 cm | 30 cm |
+|---|---|---|---|
+| Part 2 leap, 1.75 A | 68 | 12 | 0 |
+| take-off spot, 1.75 A (iteration 1500) | 100 | 57 | 6 |
+| take-off spot, 2.5 A demo, sim only (iteration 700) | 112 | 91 | 51 |
+
+![jumped and stayed at 25 cm](media/jump/chart.png)
+
+**Surprise:** the landing.
+- None of the 417 trials that jumped and stayed lands upright. The test is a foot touching first, then the body staying within 45° of upright for the next 2 s; the lowest maximum tilt in any trial is 66° (`landing_rank.py`).
+- The policy was rewarded only for getting across and staying, so it lands and tips over: the 2.5 A hero comes down on its hip and ends nose-down, and the 1.75 A one (`media/jump/hero_1a75.gif`) rocks onto its back.
+
+**What didn't work:**
+- **A tuck after take-off:** the best version stayed 4 of 10 times, against 3 of 10 without it.
+- **A scripted running take-off** (`takeoff_search.py`): it stayed 0 of 65 times at 25 cm. The push leg's hip was at its current limit for 75 % of the push.
+
+**Not done:** an upright landing (the next stage), the real robot, and the real servo's tolerance of 2.5 A.
+
 ```bash
 make demo P=03-duck-sprint-jump
 ```
