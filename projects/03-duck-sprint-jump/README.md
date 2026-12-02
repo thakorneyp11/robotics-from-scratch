@@ -139,11 +139,46 @@ The run-up matters less than expected. At 1.75 A the best run-up is the shortest
 
 Compute: three leap runs of 1500 PPO iterations (4096 envs) on an RTX 4080, plus two 300-iteration pilots.
 
+### The standing head-throw jump: where the head comes in
+
+![the 1.75 A standing head-throw leap over 22.5 cm, on 02's bench without backlash, 0.25x](media/jump0/standing_leap_1a75.gif)
+
+**Question:** the leap above crosses without rising. The head (the neck and everything on it) is 0.280 kg of the duck's 0.737 kg, 38 %. Can swinging it give the duck the lift its legs don't? Part 2's ceiling search already moved the neck at the end of the sprint. This study isolates the head: standing still, no run-up, no learning (`jump_ceiling.py`).
+
+**Build:**
+- **The program:** 02's open-loop standing jump (crouch, push, land), searched by CMA-ES on 02's bench (BAM XL330 servos, no backlash). Seven head parameters are added: the neck and head pitch in the crouch, push and landing poses, and when the head swings relative to the hip push.
+- **Two arms with the same budget**, 6 CMA-ES seeds each:
+  - **head free** searches the head parameters with the legs;
+  - **head locked** holds the neck and head at stance.
+- **Feet only:** any contact other than the feet before take-off scores −5 cm. The first searches found programs that knelt, with the jaw and both shins on the floor, and pushed off them; at a gap edge the head then rested on the far side.
+- **Two objectives:**
+  - rise: how far the COM climbs after take-off;
+  - distance: how far the trunk flies, counted only when the take-off is upward.
+- **The edge test:** each distance program at a real gap, with the toes 0, 1 and 2 cm behind the edge. A width counts if the duck stays on the far side in 2 of the 3.
+
+**Result:** on 02's bench the head adds lift at both currents, and distance at 1.75 A.
+
+| standing jump, feet only, 02's bench (best of 6 seeds) | 1.0 A head locked | 1.0 A head free | 1.75 A head locked | 1.75 A head free |
+|---|---|---|---|---|
+| rise | 0.64 cm | 1.06 cm | 2.07 cm | 3.34 cm |
+| trunk distance | 13.0 cm | 13.2 cm | 17.3 cm | **22.0 cm** |
+| widest gap stayed on, edge test | 0 cm | 5 cm | 15 cm | **22.5 cm** |
+
+- **The same legs with the head held still** (`jump_ceiling.py headstill`) lose most of the jump. The 1.75 A distance program drops from 22.0 cm to 0.8 cm, and its flight from 190 ms to 10 ms. The rise programs drop from 1.06 to 0.66 cm (1.0 A) and from 3.34 to 1.71 cm (1.75 A).
+  - These legs were tuned around the swing, so this overstates what the head alone is worth. The fair comparison is against the head-locked search in the table.
+- **On the training robot** (±1° backlash), the 1.75 A program from 02's bench reaches only 13.8 cm. Searched again on that robot (`leap_research.py standbl`, head free only, 3 seeds), it reaches 23.0 cm, and 12.4 cm at 1.0 A. Held still, that 1.75 A program drops to 1.5 cm.
+  - At a real edge, in the CPU reference setting (no servo delay), it stays on 15 cm 3 of 3 times and 20 cm 1 of 3.
+  - There is no head-locked search on this robot, so the head-against-locked comparison holds for 02's bench only.
+  - The edge test in the training-like setting is broken (the same outcome at both currents), so it isn't reported.
+- **The film** is the 1.75 A head-free program over 22.5 cm on 02's bench, without backlash.
+
+**What this led to:** a duck standing still can use its head to jump. Part 3 tries to carry that onto the run.
+
 ## Part 3 · the jump at 25 cm
 
 ![the 2.5 A demo (sim only) jumping 25 cm](media/jump/hero.gif)
 
-**Question:** Part 2's leap crosses by diving. Can the duck really jump 25 cm: rise at take-off, leave the ground with both feet, and land on the far side without its body striking the far edge and sliding across?
+**Question:** Part 3 puts the pieces together: Part 1's sprint for speed, Part 2's leap for the hand-off at the edge, and the standing head throw for lift. Part 2's leap crosses by diving. With all three, can the duck really jump 25 cm: rise at take-off, leave the ground with both feet, and land on the far side without its body striking the far edge and sliding across?
 
 **Build:**
 - **A jump metric** (`chain.jump_quality`, `leap_research.classify`): take-off with upward speed, flight of at least 10 ms, first touch on the far platform top, centre of mass across, and staying there. A body landing counts; hitting the far face or falling in does not.
@@ -166,9 +201,18 @@ Compute: three leap runs of 1500 PPO iterations (4096 envs) on an RTX 4080, plus
 - None of the 417 trials that jumped and stayed lands upright. The test is a foot touching first, then the body staying within 45° of upright for the next 2 s; the lowest maximum tilt in any trial is 66° (`landing_rank.py`).
 - The policy was rewarded only for getting across and staying, so it lands and tips over: the 2.5 A hero comes down on its hip and ends nose-down, and the 1.75 A one (`media/jump/hero_1a75.gif`) rocks onto its back.
 
-**What didn't work:**
+**How the pieces combined:** the sprint and the leap carried over, and the head throw did not. Every attempt to put the standing head throw on the run failed. What took the duck over 25 cm was the take-off spot and, for the demo, more current.
+- **An open-loop take-off fired from the sprint**, searched head free and head locked (`jump_ceiling.py run`, `check`):
+  - at 1.75 A both arms reach 20 cm, so the head added nothing;
+  - at 1.0 A neither arm jumps and stays in 3 of 5 trials at any width.
+- **An imitation reward toward the standing program** (`imit_reference.py`, `mdp_leap`): in a 300-iteration pilot the policy never moved toward it, and the pilot failed its gate.
+- **The standing program played after a short run-up**, alone or with the policy adding to it (`chain.py`, `FeedforwardSession`): it failed its gate at 20 cm.
+- Both of these used the program found on 02's bench, which reaches only 13.8 cm on the training robot (see Part 2). The program re-searched on that robot came later; the running take-off search below starts from its joint directions.
+- **A scripted running take-off with a head throw** (`takeoff_search.py`): it stayed 0 of 65 times at 25 cm. The push leg's hip was at its current limit for 75 % of the push.
+- **Not measured:** whether the trained jump throws its head.
+
+**What didn't work, besides the head throw:**
 - **A tuck after take-off:** the best version stayed 4 of 10 times, against 3 of 10 without it.
-- **A scripted running take-off** (`takeoff_search.py`): it stayed 0 of 65 times at 25 cm. The push leg's hip was at its current limit for 75 % of the push.
 
 **Not done:** an upright landing (the next stage), the real robot, and the real servo's tolerance of 2.5 A.
 
