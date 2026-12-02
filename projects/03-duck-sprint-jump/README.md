@@ -139,6 +139,39 @@ The run-up matters less than expected. At 1.75 A the best run-up is the shortest
 
 Compute: three leap runs of 1500 PPO iterations (4096 envs) on an RTX 4080, plus two 300-iteration pilots.
 
+## Part 3 · the jump at 25 cm
+
+![the 2.5 A demo (sim only) jumping 25 cm](media/jump/hero.gif)
+
+**Question:** Part 2's leap crosses by diving. Can the duck really jump 25 cm: rise at take-off, leave the ground with both feet, and land on the far side without its body striking the far edge and sliding across?
+
+**Build:**
+- **A jump metric** (`chain.jump_quality`, `leap_research.classify`): take-off with upward speed, flight of at least 10 ms, first touch on the far platform top, centre of mass across, and staying there. A body landing counts; hitting the far face or falling in does not.
+- **Research first** (`leap_research.py`): it found that staying depends mostly on where the duck takes off. With the Part 2 leap at 25 cm, the duck stayed in 7 of 7 trials that took off 2–5 cm past the edge, and 2 of 40 that took off less than 1 cm past it.
+- **The take-off spot reward** (`mdp_leap.jump_spot`, `Rfs-LeapSpot2-*`): a one-off payment for take-offs 3.5 ± 1.5 cm past the edge, trained on 20–30 cm gaps.
+  - A critic warm-up keeps the first PPO update from damaging the warm start (`warmup.py`).
+- **A 2.5 A demo** (`Rfs-LeapSpot2-2A5-Demo-MicroDuck`): the same task with the servo current limit raised from 1.75 A to 2.5 A. **Sim only; the real XL330 may not take it.**
+
+**Result:** at 25 cm the duck jumps and stays in 57 of 130 trials at 1.75 A, and in 91 of 130 with the 2.5 A demo. The trials are fresh seeds, never used for selection: 13 run-ups from 1.200 to 1.260 m × 10 seeds.
+
+| jumped and stayed, of 130 | 20 cm | 25 cm | 30 cm |
+|---|---|---|---|
+| Part 2 leap, 1.75 A | 68 | 12 | 0 |
+| take-off spot, 1.75 A (iteration 1500) | 100 | 57 | 6 |
+| take-off spot, 2.5 A demo, sim only (iteration 700) | 112 | 91 | 51 |
+
+![jumped and stayed at 25 cm](media/jump/chart.png)
+
+**Surprise:** the landing.
+- None of the 417 trials that jumped and stayed lands upright. The test is a foot touching first, then the body staying within 45° of upright for the next 2 s; the lowest maximum tilt in any trial is 66° (`landing_rank.py`).
+- The policy was rewarded only for getting across and staying, so it lands and tips over: the 2.5 A hero comes down on its hip and ends nose-down, and the 1.75 A one (`media/jump/hero_1a75.gif`) rocks onto its back.
+
+**What didn't work:**
+- **A tuck after take-off:** the best version stayed 4 of 10 times, against 3 of 10 without it.
+- **A scripted running take-off** (`takeoff_search.py`): it stayed 0 of 65 times at 25 cm. The push leg's hip was at its current limit for 75 % of the push.
+
+**Not done:** an upright landing (the next stage), the real robot, and the real servo's tolerance of 2.5 A.
+
 ```bash
 make demo P=03-duck-sprint-jump
 ```
