@@ -3,6 +3,10 @@
 take 2.5 A). Every number drawn here is read from a log / jsonl under data/ (the fresh-seed
 reports and checkpoint selections of jump_spot_select.sh, leap_research.py's research logs) or
 from the code, or measured by the trial that is being filmed (chain.py, CPU as-trained sim).
+The filmed trials are the landing rank's winners (landing_rank.py -> data/package/
+landing_rank.json: per current and gap, the stayed fresh-seed trial with the least trunk tilt in
+the 2 s after the first far touch); every close or tracked shot runs from the last run-up stride
+to at least 2 s after that touch, with the whole duck checked in frame on every physics step.
 
 Outputs, media/jump/ (part 1 media/ and part 2 media/leap/ are never touched):
   hero.gif, hero_1a75.gif, long.mp4, chart.png, stills/   (artifacts)
@@ -13,7 +17,8 @@ Outputs, media/jump/ (part 1 media/ and part 2 media/leap/ are never touched):
 then the zips data/package/rfs-03-duck-sprint-jump-jump-<theme>.zip, each < 30 MB.
 
   uv run --no-sync python jump_media.py [--only hero,long,chart,stills,training,how,explainer,
-                                          stack,package]
+                                          stack,package,sheets]
+(sheets: contact sheets of every film, data/package/sheets/, for review; not packaged)
 """
 
 from __future__ import annotations
@@ -210,38 +215,191 @@ def trial(key: str, w: float, runup: float, seed: int, it: int | None = None,
     return o
 
 
-def times(o: dict) -> tuple[float, float, float]:
-    """(take-off, first far touch, end) for filming; the end shows the at-rest test passing."""
-    t_to = o["t_to"] if o["t_to"] is not None else lm.t_first(o, lambda s: s["phase"] == "leap")
+POST = 2.0  # every film runs at least this long past the first far touch (owner 2026-12-02)
+TAIL = 0.25
+
+
+def times(o: dict) -> tuple[float, float, float, float]:
+    """(leap switch = the last run-up stride, take-off, first far touch, end) for filming; the
+    end is POST + TAIL after the first touch (or the trial's own end, e.g. a fall into the pit)."""
+    t_sw = lm.t_first(o, lambda s: s["phase"] == "leap", o["t_sprint"])
+    t_to = o["t_to"] if o["t_to"] is not None else t_sw
     t_touch = o["t_touch"] if o["t_touch"] is not None else t_to + 0.3
-    end = (o["t_rest"] + lg.REST_S + 0.3) if o["t_rest"] is not None else t_touch + 1.8
-    return t_to, t_touch, min(end, lm.t_last(o))
+    return t_sw, t_to, t_touch, min(t_touch + POST + TAIL, lm.t_last(o))
 
 
-def cams(o: dict, size, t_from: float) -> tuple[dict, dict, dict]:
-    """Fixed side cameras (no tracking: the duck never leaves the frame): wide = the run-up and
-    the gap, close = the gap, tail = the gap and wherever the duck ends up after t_from."""
-    sc = o["scene"]
-    x_end = max(max(float(s["base"][0]), float(s["com"][0])) for s in o["steps"]
-                if s["t"] >= t_from)  # fmt: skip
-    wide = lm.view_cam(sc["edge_x"] - o["runup"] - 0.15, sc["far_x"] + 0.45, 0.08, size, 1.15)
-    close = lm.view_cam(sc["edge_x"] - 0.45, sc["far_x"] + 0.45, 0.09, size)
-    tail = lm.view_cam(sc["edge_x"] - 0.45, max(sc["far_x"] + 0.45, x_end + 0.3), 0.09, size)
-    return wide, close, tail
+# --- the landing rank (landing_rank.py): each current's best landing per width ---------------
+RANK = PKG / "landing_rank.json"
+RULE = "landing rule: first touch a foot, trunk tilt < 45° for 2 s"
 
 
-def pick(key: str, w: float = 0.25, seed0: int = FRESH[0], also: str | None = None) -> dict:
-    """The first fresh-seed grid trial (seed, then run-up order) that jumped, stayed and came to
-    rest; with `also`, the first such trial where that run did the same."""
-    for r in rows(key, w, seed0):
-        if not (L.classify(r)[0] == "j" and r["at_rest"]):
-            continue
-        if also is None:
-            return r
-        r2 = grid_row(also, w, r["runup"], r["seed"])
-        if L.classify(r2)[0] == "j" and r2["at_rest"]:
-            return r
-    raise SystemExit(f"no stayed + at-rest trial for {key} at {w}")
+@lru_cache
+def ranking() -> dict:
+    if not RANK.exists():
+        raise SystemExit("missing data/package/landing_rank.json (uv run python landing_rank.py)")
+    return json.loads(RANK.read_text())["groups"]
+
+
+def best(key: str, w: float) -> dict:
+    """The ranked winner of one current and width, with its group's rule outcome."""
+    g = ranking()[f"{key}_w{w:.2f}"]
+    return dict(g["winner"], met_rule=g["met_rule"], n_stayed=g["candidates"])
+
+
+def landing_lines(b: dict) -> tuple[str, str]:
+    a = f"first touch {b['first_body']} · max tilt {b['max_tilt']:.0f}° in 2 s"
+    if b["met_rule"]:
+        return a, f"best landing of {b['n_stayed']} stayed trials"
+    return a, f"rule not met by any of {b['n_stayed']} stayed; lowest tilt"
+
+
+def ranked_trial(key: str, b: dict) -> dict:
+    """The filmed run of a ranked trial: it must be the trial landing_rank.py measured."""
+    o = trial(key, b["width"], b["runup"], b["seed"])
+    assert o["row"].get("first_body") == b["first_body"], (key, b["seed"], b["runup"])
+    assert abs(o["summary"]["jq_rise"] - b["rise"]) < 1e-9, (key, b["seed"], b["runup"])
+    assert times(o)[3] - times(o)[2] >= POST, (key, b["seed"], b["runup"])
+    return o
+
+
+# --- cameras: the whole duck stays in frame (checked on every physics step a shot shows) -----
+MARGIN = 0.05  # of the frame height: every robot geom centre stays this far inside the frame
+CAM_Z = 0.09
+
+
+def gpos(o: dict) -> np.ndarray:
+    """World positions of the robot's geoms at every recorded physics step."""
+    if "gpos" not in o:
+        import mujoco
+
+        m = o["film"].model
+        d = mujoco.MjData(m)
+        ids = np.nonzero(m.geom_bodyid != 0)[0]
+        g = np.empty((len(o["film"].qpos), len(ids), 3))
+        for i, q in enumerate(o["film"].qpos):
+            d.qpos[:] = q
+            mujoco.mj_kinematics(m, d)
+            g[i] = d.geom_xpos[ids]
+        o["gpos"] = g
+    return o["gpos"]
+
+
+def project(fovy: float, cam: dict, pts: np.ndarray, size) -> np.ndarray:
+    """Pixel (u, v) of world points in MuJoCo's free camera (mjv_updateCamera's frame)."""
+    az, el = np.radians(cam["azimuth"]), np.radians(cam["elevation"])
+    fwd = np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)])
+    up = np.array([-np.sin(el) * np.cos(az), -np.sin(el) * np.sin(az), np.cos(el)])
+    right = np.cross(fwd, up)
+    v = pts - (np.asarray(cam["lookat"], float) - cam["distance"] * fwd)
+    z = v @ fwd
+    f = size[0] / 2 / np.tan(np.radians(fovy) / 2)
+    return np.stack([size[1] / 2 + (v @ right) / z * f, size[0] / 2 - (v @ up) / z * f], -1)
+
+
+def cam_at(cam: dict, i: int) -> dict:
+    """The camera at physics step i (a tracked camera's lookat follows the smoothed trunk)."""
+    if "xs" not in cam:
+        return cam
+    from ducks import microduck as md
+
+    k = min(i // md.DECIMATION, len(cam["xs"]) - 1)
+    return dict(cam["base"], lookat=(cam["xs"][k], cam["ys"][k], cam["base"]["lookat"][2]))
+
+
+def fits(o: dict, cam: dict, t0: float, t1: float, size) -> bool:
+    from ducks import microduck as md
+
+    g = gpos(o)
+    fovy = float(o["film"].model.vis.global_.fovy)
+    i0, i1 = max(int(t0 / md.SIM_DT), 0), min(int(np.ceil(t1 / md.SIM_DT)) + 1, len(g))
+    mx = MARGIN * size[0]
+    for i in range(i0, i1):
+        uv = project(fovy, cam_at(cam, i), g[i], size)
+        if (uv[:, 0].min() < mx or uv[:, 0].max() > size[1] - mx or uv[:, 1].min() < mx
+                or uv[:, 1].max() > size[0] - mx):  # fmt: skip
+            return False
+    return True
+
+
+def fixed_cam(o: dict, t0: float, t1: float, size, x0: float | None = None,
+              x1: float | None = None) -> dict:  # fmt: skip
+    """A fixed side camera over [x0, x1] and the duck's own x range in [t0, t1], at the duck's
+    mean y, widened until the whole duck stays in frame through the shot."""
+    from ducks import microduck as md
+
+    g = gpos(o)[max(int(t0 / md.SIM_DT), 0) : int(np.ceil(t1 / md.SIM_DT)) + 1]
+    lo, hi = float(g[..., 0].min()), float(g[..., 0].max())
+    lo, hi = min(lo, x0) if x0 is not None else lo, max(hi, x1) if x1 is not None else hi
+    y = float(g[..., 1].mean())
+    for pad in np.arange(0.25, 2.0, 0.05):
+        cam = lm.view_cam(lo - pad, hi + pad, CAM_Z, size)
+        cam["lookat"] = (cam["lookat"][0], y, CAM_Z)
+        if fits(o, cam, t0, t1, size):
+            return cam
+    raise SystemExit(f"no fixed camera holds the duck in [{t0:.2f}, {t1:.2f}] s")
+
+
+def track_cam(o: dict, t0: float, t1: float, size, span: float = 0.8) -> dict:
+    """A side camera following the trunk (0.4 s moving average of the 20 ms steps' base x and
+    y), widened until the whole duck stays in frame through [t0, t1]."""
+    b = np.array([s["base"][:2] for s in o["steps"]], float)
+    k = max(1, round(0.4 / lm.DT))
+    pad = np.pad(b, ((k // 2, k - k // 2 - 1), (0, 0)), mode="edge")
+    xy = np.stack([np.convolve(pad[:, j], np.ones(k) / k, "valid") for j in (0, 1)], -1)
+    for sp in span * 1.1 ** np.arange(12):
+        cam = dict(base=lm.view_cam(0.0, float(sp), CAM_Z, size), xs=xy[:, 0], ys=xy[:, 1])
+        if fits(o, cam, t0, t1, size):
+            return cam
+    raise SystemExit(f"no tracked camera holds the duck in [{t0:.2f}, {t1:.2f}] s")
+
+
+def frames(o: dict, t0: float, t1: float, size, cam: dict, speed: float = 1.0,
+           attrib: bool = True):  # fmt: skip
+    """Frames of sim time [t0, t1) at `speed` (true slow motion: denser physics states) from a
+    fixed or tracked camera; the camera must hold the duck (fits) over the shot."""
+    assert fits(o, cam, t0, t1, size), (o["key"], o["seed"], t0, t1)
+    film, ov = o["film"], lm.edge_marks(o["scene"])
+    if "xs" not in cam:
+        yield from film.frames(t0, t1, size, cam, speed=speed, overlay=ov, attrib=attrib)
+        return
+    from common import render
+
+    import mujoco
+
+    d = mujoco.MjData(film.model)
+    c = render.free_camera(**cam["base"])
+    with render.Renderer(film.model, size, camera=c) as r:
+        for i in phys_of(o, t0, t1, speed):
+            d.qpos[:] = film.qpos[i]
+            mujoco.mj_forward(film.model, d)
+            c.lookat[:] = cam_at(cam, i)["lookat"]
+            r.update(d)
+            img = m02.draw2d(r._r.render().copy(), r.scene, ov(i), size)
+            yield m02.attribute(img) if attrib else img
+
+
+def phys_of(o: dict, t0: float, t1: float, speed: float) -> list[int]:
+    from ducks import microduck as md
+
+    n = max(1, round((t1 - t0) / speed * FPS))
+    last = len(o["film"].qpos) - 1
+    return [min(max(int(round((t0 + j * speed / FPS) / md.SIM_DT)), 0), last) for j in range(n)]
+
+
+def clip(o: dict, t0: float, t1: float, cam: dict, speed: float, size=None) -> st.Clip:
+    """A story chapter's duck side (st.film_clip, with the in-frame check and tracking)."""
+    size = size or st.DUCK
+    idx = phys_of(o, t0, t1, speed)
+    tag = "real time" if speed == 1 else f"slow motion {speed:g}x"
+    return st.Clip(frames(o, t0, t1, size, cam, speed), len(idx),
+                   lambda j: idx[min(j, len(idx) - 1)], tag)  # fmt: skip
+
+
+def seg_frames(o: dict, segs: list, size, text):
+    """(t0, t1, speed, cam) shots of one trial; text(frame, t, speed) labels each frame."""
+    for t0, t1, sp, cam in segs:
+        for j, f in enumerate(frames(o, t0, t1, size, cam, sp)):
+            yield text(f, t0 + j * sp / FPS, sp)
 
 
 # --- hero ------------------------------------------------------------------------------------
@@ -249,22 +407,24 @@ HERO = lm.HERO_SIZE
 HT = lm.HERO_TEXT
 
 
-def hero(key: str, r: dict, name: str) -> Path:
-    o = trial(key, r["width"], r["runup"], r["seed"])
-    t_to, t_touch, t_end = times(o)
-    wide, close, tail = cams(o, HERO, t_touch)
-    segs = [(o["t_sprint"], t_to - 0.15, 1.0, wide), (t_to - 0.15, t_touch + 0.3, SLOW, close),
-            (t_touch + 0.3, t_end, 1.0, tail)]  # fmt: skip
-    if lm.seconds_of(segs) < 6.0:
-        segs.append((t_end, t_end + 6.0 - lm.seconds_of(segs), 1.0, tail))
-    print(
-        f"  {name}: {key} seed {r['seed']} R {r['runup']} {lm.seconds_of(segs):.1f} s", flush=True
-    )
-    head = f"{RUNS[key]['name']} · gap {r['width'] * 100:g} cm · run-up {r['runup']:g} m · " \
-           f"it {RUNS[key]['it']}"  # fmt: skip
-    row = o["row"]
-    end_txt = (f"jumped · stayed · at rest\ntake-off vz {row['to_vz']:+.2f} m/s · rise "
-               f"{o['summary']['jq_rise'] * 100:.1f} cm")  # fmt: skip
+def hero(key: str, b: dict, name: str) -> Path:
+    """The whole run-jump in real time on a fixed wide camera (start to touch + 2 s), then the
+    last stride to touch + 2 s again in 4x slow motion on a tracked camera."""
+    o = ranked_trial(key, b)
+    t_sw, t_to, t_touch, t_end = times(o)
+    sc = o["scene"]
+    wide = fixed_cam(o, o["t_sprint"], t_end, HERO, sc["edge_x"] - o["runup"] - 0.1,
+                     sc["far_x"] + 0.45)  # fmt: skip
+    close = track_cam(o, t_sw, t_end, HERO)
+    segs = [(o["t_sprint"], t_end, 1.0, wide), (t_sw, t_end, SLOW, close)]
+    print(f"  {name}: {key} seed {b['seed']} R {b['runup']} {lm.seconds_of(segs):.1f} s",
+          flush=True)  # fmt: skip
+    head = f"{RUNS[key]['name']} · gap {b['width'] * 100:g} cm · run-up {b['runup']:g} m · " \
+           f"seed {b['seed']}"  # fmt: skip
+    s_ = o["summary"]
+    done = (f"jumped · stayed{' · at rest' if s_['at_rest'] else ''} · rise "
+            f"{s_['jq_rise'] * 100:.1f} cm")  # fmt: skip
+    l1, l2 = landing_lines(b)
 
     def text(f, t, sp):
         s = lm.step_at(o, t)
@@ -274,76 +434,94 @@ def hero(key: str, r: dict, name: str) -> Path:
             f = compose.label(f, DEMO, pos=(12, y), size=HT, caps=True, color=theme.MUTED)
             y += HT * 2
         slow = "" if sp == 1.0 else f" · {sp:g}x"
-        live = (f"{lm.PHASE[s['phase']]}{slow}   d {s['d']:+.2f} m   vx {s['vx']:+.2f} m/s   "
-                f"COM z {s['com'][2] * 100:.1f} cm")  # fmt: skip
+        live = (f"{lm.PHASE[s['phase']]}{slow}  vx {s['vx']:+.2f} m/s  COM z "
+                f"{s['com'][2] * 100:4.1f} cm  tilt {s['tilt']:3.0f}°")  # fmt: skip
         f = compose.label(f, live, pos=(12, y), size=HT + 1, mono=True)
-        if t >= t_touch + 0.3:
-            f = compose.label(f, end_txt, pos=(12, HERO[0] - 3 * HT - 20), size=HT, caps=True,
-                              color=theme.ACCENT)  # fmt: skip
+        if t >= t_touch:
+            f = compose.label(f, f"touch {t - t_touch:+.2f} s", pos=(12, y + HT * 2),
+                              size=HT + 1, mono=True, color=theme.MUTED)  # fmt: skip
+            yb = HERO[0] - 12 - HT
+            # over the light platform: backed, else unreadable
+            f = compose.label(f, l2, pos=(12, yb), size=HT, color=theme.MUTED, backing=True)
+            f = compose.label(f, l1, pos=(12, yb - HT * 2), size=HT, mono=True, backing=True)
+            f = compose.label(f, done, pos=(12, yb - HT * 4), size=HT, caps=True,
+                              color=theme.ACCENT, backing=True)  # fmt: skip
         return f
 
     OUT.mkdir(parents=True, exist_ok=True)
-    return st.write_gif(OUT / name, lambda: lm.segment_frames(o, segs, HERO, text),
-                        width=HERO[1], gif_fps=12)  # fmt: skip
+    return st.write_gif(OUT / name, lambda: seg_frames(o, segs, HERO, text), width=HERO[1],
+                        gif_fps=12)  # fmt: skip
 
 
-# --- long: 1.75 A | 2.5 A demo, same seeds ---------------------------------------------------
+# --- long: each current's best landing at 20 / 25 / 30 cm ------------------------------------
 TILE = (540, 639)
 LONG = (720, 1280)
-LONG_TRIALS = ((1.2, 315), (1.2, 316))  # the first two trials of the fresh grid (seed order)
+LT = 18  # >= 1/40 of the 720 px frame
 
 
-def tile_frames(o: dict, t0: float, t1: float, cam: dict, speed: float, sec: float) -> list:
+def tile_frames(o: dict, b: dict, shots: list, sec: float) -> list:
+    """One tile: (t0, t1, speed, cam) shots padded to `sec`, the verdict and landing labelled."""
+    fr = [f for t0, t1, sp, cam in shots for f in frames(o, t0, t1, TILE, cam, sp)]
     n = round(sec * FPS)
-    fr = list(o["film"].frames(t0, t1, TILE, cam, speed=speed, overlay=lm.edge_marks(o["scene"])))
     fr = fr[:n] + [fr[-1]] * max(0, n - len(fr))
     r = grid_row(o["key"], o["w"], o["runup"], o["seed"])
     assert L.classify(r) == L.classify({**o["summary"], **o["row"]}), (o["key"], r["seed"])
     txt, col = verdict(r)
-    return [compose.label(f, txt, pos=(12, 44), size=16, caps=True, color=col) for f in fr]
+    l1, l2 = landing_lines(b)
+    out = []
+    for f in fr:
+        f = compose.label(f, txt, pos=(12, 44), size=LT, caps=True, color=col)
+        # above the bottom-right attribution, backed over the light platform
+        f = compose.label(f, l1, pos=(12, TILE[0] - 40 - 3 * LT), size=LT, mono=True,
+                          backing=True)  # fmt: skip
+        out.append(compose.label(f, l2, pos=(12, TILE[0] - 40 - LT), size=LT, color=theme.MUTED,
+                                 backing=True))  # fmt: skip
+    return out
 
 
 def long_mp4() -> Path:
     def gen():
-        yield from st.cards.title_card(st.NN, "1.75 A against the 2.5 A demo",
-                                       f"Same seeds, same run-up. {DEMO}.", size=LONG, fps=FPS,
-                                       seconds=2.5)  # fmt: skip
+        yield from st.cards.title_card(st.NN, "each current's best landing",
+                                       "Fresh seeds; per gap, the stayed trial with the least "
+                                       f"trunk tilt in the 2 s after touch. {DEMO}.", size=LONG,
+                                       fps=FPS, seconds=3.0)  # fmt: skip
         for w in WIDTHS:
-            for runup, seed in LONG_TRIALS:
-                a, b = trial("e3", w, runup, seed), trial("e4", w, runup, seed)
-                ta, tb = times(a), times(b)
-                _, close, _ = cams(a, TILE, ta[1])
-                x_end = max(float(s["base"][0]) for o, t in ((a, ta), (b, tb))
-                            for s in o["steps"] if s["t"] >= t[1])  # fmt: skip
-                sc = a["scene"]
-                tail = lm.view_cam(sc["edge_x"] - runup - 0.15, max(sc["far_x"] + 0.45,
-                                   x_end + 0.3), 0.08, TILE, 1.15)  # fmt: skip
-                real = max(ta[2] - a["t_sprint"], tb[2] - b["t_sprint"])
-                slow_sec = max((ta[1] + 0.3 - ta[0] + 0.15), (tb[1] + 0.3 - tb[0] + 0.15)) / SLOW
-                for mode in ("real", "slow"):
-                    if mode == "real":
-                        fa = tile_frames(a, a["t_sprint"], a["t_sprint"] + real, tail, 1.0, real)
-                        fb = tile_frames(b, b["t_sprint"], b["t_sprint"] + real, tail, 1.0, real)
-                        how = "real time, run-up to rest"
-                    else:
-                        fa = tile_frames(a, ta[0] - 0.15, ta[1] + 0.3, close, SLOW, slow_sec)
-                        fb = tile_frames(b, tb[0] - 0.15, tb[1] + 0.3, close, SLOW, slow_sec)
-                        how = f"{1 / SLOW:g}x slow, take-off to first touch"
-                    labels = [f"{tag('e3')}", f"{tag('e4')}"]
-                    head = f"gap {w * 100:g} cm · run-up {runup:g} m · seed {seed} · {how}"
-                    sa, na = pooled("e3", w)
-                    sb, nb = pooled("e4", w)
-                    foot = (f"fresh-seed grid at {w * 100:g} cm: 1.75 A stayed {sa}/{na}, 2.5 A "
-                            f"demo stayed {sb}/{nb}")  # fmt: skip
-                    for f in compose.side_by_side([fa, fb], labels=labels):
-                        c = compose.letterbox(f, LONG)
-                        c = compose.label(c, head, pos=(24, 28), size=20, caps=True)
-                        c = compose.label(c, DEMO, pos=(24, 62), size=18, caps=True,
-                                          color=theme.MUTED)  # fmt: skip
-                        c = compose.label(c, foot, pos=(24, LONG[0] - 80), size=18, mono=True,
-                                          color=theme.MUTED)  # fmt: skip
-                        yield c
-                print(f"  long.mp4: {w * 100:g} cm seed {seed}", flush=True)
+            pair = []
+            for k in ("e3", "e4"):
+                b = best(k, w)
+                o = ranked_trial(k, b)
+                t_sw, _, _, t_end = times(o)
+                sc = o["scene"]
+                wide = fixed_cam(o, o["t_sprint"], t_end, TILE, sc["edge_x"] - o["runup"] - 0.1,
+                                 sc["far_x"] + 0.45)  # fmt: skip
+                close = track_cam(o, t_sw, t_end, TILE)
+                pair.append((o, b, [(o["t_sprint"], t_end, 1.0, wide)],
+                             [(t_sw, t_end, SLOW, close)]))  # fmt: skip
+            for mode in ("real", "slow"):
+                i = 2 if mode == "real" else 3
+                sec = max(lm.seconds_of(p[i]) for p in pair)
+                tiles = [tile_frames(p[0], p[1], p[i], sec) for p in pair]
+                how = ("real time, run-up to touch + 2 s" if mode == "real"
+                       else f"{1 / SLOW:g}x slow, last stride to touch + 2 s")  # fmt: skip
+                labels = [f"{RUNS[p[0]['key']]['name']} · seed {p[1]['seed']} · run-up "
+                          f"{p[1]['runup']:g} m" for p in pair]  # fmt: skip
+                head = f"gap {w * 100:g} cm · {how}"
+                sa, na = pooled("e3", w)
+                sb, nb = pooled("e4", w)
+                foot = (
+                    f"fresh seeds at {w * 100:g} cm: 1.75 A stayed {sa}/{na}, 2.5 A demo {sb}/{nb}"
+                )
+                for f in compose.side_by_side(tiles, labels=labels, label_size=LT):
+                    c = compose.letterbox(f, LONG)
+                    c = compose.label(c, head, pos=(24, 28), size=20, caps=True)
+                    c = compose.label(c, DEMO, pos=(24, 62), size=LT, caps=True,
+                                      color=theme.MUTED)  # fmt: skip
+                    c = compose.label(c, foot, pos=(24, LONG[0] - 80), size=LT, mono=True,
+                                      color=theme.MUTED)  # fmt: skip
+                    c = compose.label(c, RULE, pos=(24, LONG[0] - 48), size=LT, mono=True,
+                                      color=theme.MUTED)  # fmt: skip
+                    yield c
+            print(f"  long.mp4: {w * 100:g} cm", flush=True)
         yield from st.cards.end_card(st.NN, size=LONG, fps=FPS, seconds=1.5)
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -426,24 +604,35 @@ STILL = (720, 1280)
 def stills(heroes: dict) -> list[Path]:
     out = []
     (OUT / "stills").mkdir(parents=True, exist_ok=True)
-    for key, r in heroes.items():
-        o = trial(key, r["width"], r["runup"], r["seed"])
-        t_to, t_touch, t_end = times(o)
+    for old in (OUT / "stills").glob("*.png"):
+        old.unlink()
+    for key, b in heroes.items():
+        o = ranked_trial(key, b)
+        t_sw, t_to, t_touch, t_end = times(o)
         com = np.array([s["com"] for s in o["steps"]])
         ts = np.array([s["t"] for s in o["steps"]])
         fl = (ts >= t_to) & (ts <= t_touch)
         t_apex = float(ts[fl][np.argmax(com[fl, 2])]) if fl.any() else t_to
-        _, close, tail = cams(o, STILL, t_touch)
-        for nm, t, cam in (("takeoff", t_to, close), ("flight", t_apex, close),
-                           ("touch", t_touch, close), ("rest", t_end - 0.05, tail)):  # fmt: skip
-            f = next(o["film"].frames(t, t + 0.05, STILL, cam, overlay=lm.edge_marks(o["scene"])))
+        close = track_cam(o, t_sw, t_end, STILL)
+        for nm, t in (("takeoff", t_to), ("flight", t_apex), ("touch", t_touch),
+                      ("after_landing", t_touch + POST)):  # fmt: skip
+            f = next(frames(o, t, t + 0.05, STILL, close))
             s = lm.step_at(o, t)
-            f = compose.label(f, f"{RUNS[key]['name']} · {nm} · t {t - t_to:+.2f} s from "
-                              f"take-off", pos="tl", size=22, caps=True, margin=20)  # fmt: skip
-            f = compose.label(f, f"COM z {s['com'][2] * 100:.1f} cm   vx {s['vx']:+.2f} m/s",
-                              pos=(20, 60), size=22, mono=True)  # fmt: skip
+            when = (f"t {t - t_to:+.2f} s from take-off" if nm != "after_landing"
+                    else f"touch + {POST:g} s")  # fmt: skip
+            f = compose.label(f, f"{RUNS[key]['name']} · {nm.replace('_', ' ')} · {when}",
+                              pos="tl", size=22, caps=True, margin=20)  # fmt: skip
+            f = compose.label(f, f"COM z {s['com'][2] * 100:.1f} cm   vx {s['vx']:+.2f} m/s   "
+                              f"tilt {s['tilt']:.0f}°", pos=(20, 60), size=22,
+                              mono=True)  # fmt: skip
             if RUNS[key]["amps"] > 2.0:
                 f = compose.label(f, DEMO, pos=(20, 100), size=18, caps=True, color=theme.MUTED)
+            if nm == "after_landing":
+                l1, l2 = landing_lines(b)
+                f = compose.label(f, l1, pos=(20, STILL[0] - 80), size=22, mono=True,
+                                  backing=True)  # fmt: skip
+                f = compose.label(f, l2, pos=(20, STILL[0] - 44), size=20, color=theme.MUTED,
+                                  backing=True)  # fmt: skip
             out.append(video.write_png(OUT / f"stills/{key}_{nm}.png", f))
     return out
 
@@ -451,47 +640,56 @@ def stills(heroes: dict) -> list[Path]:
 # --- training film ---------------------------------------------------------------------------
 TRAIN_CKPT = (("e3", 0), ("e3", 500), ("e3", 1000), ("e3", 1500), ("e4", 0), ("e4", 300),
               ("e4", 700))  # fmt: skip
-TRAIN_TRIAL = (1.2, 300)  # a selection-grid trial (run-up, seed): its outcome is in sel_*.jsonl
+TRAIN_SPEED = 0.5
+
+
+def train_trial() -> tuple[float, int]:
+    """(run-up, seed) of the training film: the 2.5 A demo's best 25 cm landing."""
+    b = best("e4", 0.25)
+    return b["runup"], b["seed"]
 
 
 def train_clip(key: str, it: int, size, sec: float | None = None) -> list[np.ndarray]:
-    runup, seed = TRAIN_TRIAL
+    runup, seed = train_trial()
     o = trial(key, 0.25, runup, seed, it=it)
-    r = grid_row(key, 0.25, runup, seed, it=it, kind="sel")
-    t_to, t_touch, _ = times(o)
-    _, close, _ = cams(o, size, t_touch)
-    fr = list(o["film"].frames(t_to - 0.3, t_touch + 0.5, size, close, speed=0.5,
-                               overlay=lm.edge_marks(o["scene"])))  # fmt: skip
+    t_sw, _, _, t_end = times(o)
+    fr = list(frames(o, t_sw, t_end, size, track_cam(o, t_sw, t_end, size), TRAIN_SPEED))
     if sec is not None:
         n = round(sec * FPS)
         fr = fr[:n] + [fr[-1]] * max(0, n - len(fr))
     sel = select(key)[it]
     stayed, n = sum(v["stayed"] for v in sel.values()), sum(v["n"] for v in sel.values())
     rise = float(np.mean([v["rise"] for v in sel.values()]))
-    txt, col = verdict(r)
+    txt, col = verdict({**o["summary"], **o["row"]})  # this checkpoint's own run of the trial
     lab1 = f"{RUNS[key]['name']} · iteration {it}"
-    lab2 = f"grid: stayed {stayed}/{n} · median rise {rise:.2f} cm"
+    lab2 = f"selection grid: stayed {stayed}/{n} · median rise {rise:.2f} cm"
+    big, small = max(18, size[0] // 22), max(18, size[0] // 26)
     out = []
     for f in fr:
-        f = compose.label(f, lab1, pos="tl", size=max(16, size[0] // 22), caps=True, margin=14)
-        f = compose.label(f, lab2, pos=(14, 14 + size[0] // 11), size=max(14, size[0] // 26),
-                          mono=True)  # fmt: skip
-        f = compose.label(f, f"this trial: {txt}", pos="bl", size=max(14, size[0] // 26),
-                          caps=True, color=col, margin=14)  # fmt: skip
+        f = compose.label(f, lab1, pos="tl", size=big, caps=True, margin=14)
+        f = compose.label(f, lab2, pos=(14, 14 + size[0] // 11), size=small, mono=True)
+        f = compose.label(f, f"this trial: {txt}", pos="bl", size=small, caps=True, color=col,
+                          margin=14, backing=True)  # fmt: skip
         if RUNS[key]["amps"] > 2.0:
-            f = compose.label(f, DEMO, pos=(14, 14 + 2 * size[0] // 11),
-                              size=max(12, size[0] // 30), caps=True,
+            f = compose.label(f, DEMO, pos=(14, 14 + 2 * size[0] // 11), size=small,
                               color=theme.MUTED)  # fmt: skip
         out.append(f)
     return out
 
 
 def training_films() -> tuple[Path, Path]:
+    runup, seed = train_trial()
+    b = best("e4", 0.25)
+    pick_ = ("best landing" if b["met_rule"] else
+             f"least-tilted landing; no stayed trial met the {RULE}")  # fmt: skip
+
     def gen():
         yield from st.cards.title_card(st.NN, "how the leap learned",
-                                       f"The same 25 cm trial (run-up {TRAIN_TRIAL[0]:g} m, seed "
-                                       f"{TRAIN_TRIAL[1]}) at each checkpoint, 2x slow.",
-                                       size=LONG, fps=FPS, seconds=2.5)  # fmt: skip
+                                       f"One 25 cm trial (seed {seed}, run-up {runup:g} m: the "
+                                       f"2.5 A demo's {pick_}) at each checkpoint, "
+                                       f"{1 / TRAIN_SPEED:g}x slow, last stride to touch + "
+                                       f"{POST:g} s.", size=LONG, fps=FPS,
+                                       seconds=3.0)  # fmt: skip
         for k, it in TRAIN_CKPT:
             for f in train_clip(k, it, LONG):
                 yield m02.attribute(f)
@@ -502,7 +700,7 @@ def training_films() -> tuple[Path, Path]:
     quad = [("e3", 0), ("e3", 1500), ("e4", 0), ("e4", 700)]
 
     def make():
-        clips = [train_clip(k, it, (360, 640), sec=3.0) for k, it in quad]
+        clips = [train_clip(k, it, (360, 640)) for k, it in quad]
         return iter(compose.grid(clips, cols=2, highlight=3))
 
     gif = st.write_gif(OUT / "training.gif", make, width=960, gif_fps=12)
@@ -511,27 +709,30 @@ def training_films() -> tuple[Path, Path]:
 
 # --- the explainer: one 2.5 A attempt, stage by stage ----------------------------------------
 def explainer_data() -> dict:
-    r = HEROES["e4"]
-    o = trial("e4", r["width"], r["runup"], r["seed"], currents=True)
+    b = HEROES["e4"]
+    o = trial("e4", b["width"], b["runup"], b["seed"], currents=True)
+    assert o["row"].get("first_body") == b["first_body"], b
     m = o["film"].model
     import mujoco
 
     d = mujoco.MjData(m)
     trunk = m.body("trunk_base").id
-    com = []
+    com, tilt = [], []
     for q in o["film"].qpos:
         d.qpos[:] = q
         mujoco.mj_kinematics(m, d)
         mujoco.mj_comPos(m, d)
         com.append(d.subtree_com[trunk].copy())
+        tilt.append(float(np.degrees(np.arccos(np.clip(d.xmat[trunk][8], -1, 1)))))
     com = np.asarray(com)
     from ducks import microduck as md
 
     vel = np.gradient(com, md.SIM_DT, axis=0)
     cur = o["cur"]
     n = min(len(com), len(cur))
-    return dict(o=o, com=com[:n], vel=vel[:n], cur=cur[:n], lim=RUNS["e4"]["amps"],
-                edge=o["scene"]["edge_x"], far=o["scene"]["far_x"])  # fmt: skip
+    return dict(o=o, b=b, com=com[:n], vel=vel[:n], tilt=np.asarray(tilt)[:n], cur=cur[:n],
+                lim=RUNS["e4"]["amps"], edge=o["scene"]["edge_x"],
+                far=o["scene"]["far_x"])  # fmt: skip
 
 
 HIP_L, HIP_R = 2, 11  # action / actuator order: left_hip_pitch, right_hip_pitch
@@ -546,7 +747,8 @@ def body_live(extra=None):
                  ("COM vz", f"{d['vel'][i, 2]:+5.2f} m/s"),
                  ("COM vx", f"{d['vel'][i, 0]:+5.2f} m/s"),
                  ("COM past the edge",
-                  f"{(d['com'][i, 0] - d['edge']) * 100:+6.1f} cm")]  # fmt: skip
+                  f"{(d['com'][i, 0] - d['edge']) * 100:+6.1f} cm"),
+                 ("trunk tilt", f"{d['tilt'][i]:5.0f}°")]  # fmt: skip
         for k_, (nm, v) in enumerate(rows_):
             st.txt(ax, 24, y + k_ * 30, nm, 14, theme.MUTED)
             st.txt(ax, 300, y + k_ * 30, v, 14, theme.FG, mono=True)
@@ -570,18 +772,17 @@ def body_live(extra=None):
 
 
 def explainer_chapters(d: dict) -> list[st.Chapter]:
-    o = d["o"]
+    o, b = d["o"], d["b"]
     row = o["row"]
-    t_to, t_touch, t_end = times(o)
+    t_sw, t_to, t_touch, t_end = times(o)
     size = st.DUCK
-    wide, close, tail = cams(o, size, t_touch)
-    film = o["film"]
-    ov = lm.edge_marks(o["scene"])
-    t_sw = lm.t_first(o, lambda s: s["phase"] == "leap", t_to)
+    wide = fixed_cam(o, o["t_sprint"], t_sw, size, o["scene"]["edge_x"] - o["runup"] - 0.1,
+                     o["scene"]["far_x"] + 0.3)  # fmt: skip
+    close = track_cam(o, t_sw, t_end, size)
     kick = "one attempt · 2.5 A demo"
 
-    def clip(t0, t1, cam, sp):
-        return lambda: st.film_clip(film, t0, t1, cam, speed=sp, overlay=ov)
+    def cl(t0, t1, cam, sp):
+        return lambda: clip(o, t0, t1, cam, sp, size)
 
     def spot(ax, c, y):
         x0 = row["to_com_x"] * 100
@@ -605,12 +806,13 @@ def explainer_chapters(d: dict) -> list[st.Chapter]:
     def land(ax, c, y):
         st.txt(ax, 24, y, f"first touch: {row['first_body']} on the far {row['first_kind']}",
                13, theme.FG, mono=True)  # fmt: skip
-        st.txt(ax, 24, y + 26, f"  {row['first_x'] * 100:+.1f} cm past its edge", 13, theme.FG,
-               mono=True)  # fmt: skip
-        y += 26
-        st.txt(ax, 24, y + 26, "at rest (COM < "
-               f"{lg.REST_SPEED:g} m/s for {lg.REST_S:g} s): {bool(o['summary']['at_rest'])}",
+        st.txt(ax, 24, y + 26, f"max trunk tilt in the {POST:g} s after: {b['max_tilt']:.0f}°",
                13, theme.FG, mono=True)  # fmt: skip
+        r1, r2 = RULE.split(", ")
+        st.txt(ax, 24, y + 52, r1 + ",", 13, theme.MUTED, mono=True)
+        st.txt(ax, 24, y + 78, "  " + r2, 13, theme.MUTED, mono=True)
+        met = "met" if b["met_rule"] else f"met by none of the {b['n_stayed']} stayed trials"
+        st.txt(ax, 24, y + 104, met, 13, theme.MUTED, mono=True)
 
     key = lambda c: c.p  # noqa: E731
     gc = HERE / "chain.py"
@@ -618,22 +820,24 @@ def explainer_chapters(d: dict) -> list[st.Chapter]:
         st.Chapter("Run-up", f"The 1.75 A sprint policy runs from {o['runup']:g} m. At a live "
                    f"distance of {lg.D_SWITCH:g} m the leap policy takes over; it sees that "
                    "distance in its command slot every step.", [sf.fn_ref(gc, "run")],
-                   clip(o["t_sprint"], t_sw, wide, 1.0), body_live(), key=key, kicker=kick),
+                   cl(o["t_sprint"], t_sw, wide, 1.0), body_live(), key=key, kicker=kick),
         st.Chapter("Last stride", "The leap policy crouches into its last stride and throws the "
                    "head up and forward; the hips push at the current limit.",
                    [sf.fn_ref(MDP, "jump_takeoff")],
-                   clip(t_sw, t_to, close, SLOW), body_live(), key=key, kicker=kick),
+                   cl(t_sw, t_to, close, SLOW), body_live(), key=key, kicker=kick),
         st.Chapter("Take-off", "The last run-up contact: COM moving up, from a spot just past the "
                    "edge (the take-off-spot reward pays for 2-5 cm).",
-                   [sf.fn_ref(MDP, "jump_spot")], clip(t_to - 0.06, t_to + 0.06, close, 0.1),
+                   [sf.fn_ref(MDP, "jump_spot")], cl(t_to - 0.06, t_to + 0.06, close, 0.1),
                    body_live(spot), key=key, kicker=kick),
         st.Chapter("Flight", "Every part off the ground. The owner's jump needs at least 10 ms of "
                    "contact-free flight and the first touch on the far top.",
-                   [sf.fn_ref(gc, "jump_quality")], clip(t_to, t_touch, close, SLOW),
+                   [sf.fn_ref(gc, "jump_quality")], cl(t_to, t_touch, close, SLOW),
                    body_live(flight), key=key, kicker=kick),
-        st.Chapter("Landing", "First touch on the far top, then the sprint carries on and the duck "
-                   "comes to rest.", [sf.fn_ref(gc, "summarise")],
-                   clip(t_touch - 0.04, t_end, tail, 1.0), body_live(land), key=key,
+        st.Chapter("Landing", f"First touch on the far top ({row['first_body']}). The leap policy "
+                   f"keeps control; in the next {POST:g} s the trunk tilts to "
+                   f"{b['max_tilt']:.0f}°. It stays on the platform, but not upright.",
+                   [sf.fn_ref(gc, "summarise"), "landing_rank.py"],
+                   cl(t_touch - 0.04, t_end, close, 0.5), body_live(land), key=key,
                    kicker=kick),
     ]  # fmt: skip
 
@@ -701,18 +905,14 @@ def text_body(lines_: list[str], mono_from: int = 0):
 
 def how_chapters() -> list[st.Chapter]:
     rn = research_numbers()
-    e4r, e3r = HEROES["e4"], HEROES["e3"]
-    o4 = trial("e4", e4r["width"], e4r["runup"], e4r["seed"])
-    o3 = trial("e3", e3r["width"], e3r["runup"], e3r["seed"])
+    o4, o3 = ranked_trial("e4", HEROES["e4"]), ranked_trial("e3", HEROES["e3"])
     fail = next(r for r in rows("v2", 0.25, FRESH[0]) if L.classify(r)[0] == "f")
     ov_ = trial("v2", 0.25, fail["runup"], fail["seed"])
     size = st.DUCK
 
-    def slow(o):
-        t_to, t_touch, _ = times(o)
-        _, close, _ = cams(o, size, t_touch)
-        return lambda: st.film_clip(o["film"], t_to - 0.2, t_touch + 0.5, close, speed=SLOW,
-                                    overlay=lm.edge_marks(o["scene"]))  # fmt: skip
+    def slow(o):  # the last stride to touch + 2 s (or the trial's end), 2x slow, tracked
+        t_sw, _, _, t_end = times(o)
+        return lambda: clip(o, t_sw, t_end, track_cam(o, t_sw, t_end, size), 0.5, size)
 
     s4 = o4["summary"]
     f = rn["v2_fail"]
@@ -738,7 +938,8 @@ def how_chapters() -> list[st.Chapter]:
                    text_body([f"this 2.5 A demo trial: take-off vz {s4['jq_vz_to']:+.2f} m/s, "
                               f"flight {s4['jq_flight_s'] * 1000:.0f} ms, first touch "
                               f"{s4['jq_first']}, rise {s4['jq_rise'] * 100:.2f} cm, stayed "
-                              f"{bool(s4['jq_stayed'])}", DEMO], mono_from=0),
+                              f"{bool(s4['jq_stayed'])}", *landing_lines(HEROES["e4"]), DEMO],
+                             mono_from=0),
                    kicker="how it works"),
         st.Chapter("Why the first leap fell short", "The first trained leap (1.75 A) ran off the "
                    "edge with almost no lift: its feet hit the far face first, or the head "
@@ -769,7 +970,8 @@ def how_chapters() -> list[st.Chapter]:
                               f"curriculum widths {lo * 100:g}-{hi * 100:g} cm; spot reward "
                               f"{w_spot2:g} units (= clearing the gap, {w_clear:g})",
                               f"selection grid at 25 cm: {init3}/130 at the start, {best3}/130 at "
-                              f"it {RUNS['e3']['it']}; fresh seeds {e3_25[0]}/{e3_25[1]}"]),
+                              f"it {RUNS['e3']['it']}; fresh seeds {e3_25[0]}/{e3_25[1]}",
+                              "this 1.75 A trial: " + "; ".join(landing_lines(HEROES["e3"]))]),
                    kicker="how it works"),
         st.Chapter("What 2.5 A changes", "A demo only: the same leap fine-tuned with the servo "
                    "current limit raised from 1.75 A to 2.5 A. In the BAM servo model the "
@@ -782,7 +984,9 @@ def how_chapters() -> list[st.Chapter]:
                               f"{float(hip[1]) * 100:.0f} % at 1.75 A, {float(hip[2]) * 100:.0f} "
                               "% at 2.5 A",
                               f"fresh seeds at 25 cm: 2.5 A demo stayed {e4_25[0]}/{e4_25[1]}, "
-                              f"1.75 A {e3_25[0]}/{e3_25[1]}", DEMO]),
+                              f"1.75 A {e3_25[0]}/{e3_25[1]}",
+                              "this 2.5 A trial: " + "; ".join(landing_lines(HEROES["e4"])),
+                              DEMO]),
                    kicker="how it works"),
         st.Chapter("Result", "Jumped-and-stayed share against gap width on fresh seeds.",
                    ["media/jump/chart.png", "data/eval/*/report_*.log"],
@@ -906,7 +1110,8 @@ def package() -> list[Path]:
     themes = {
         "artifacts": [(J / n, n) for n in ("hero.gif", "hero_1a75.gif", "long.mp4", "chart.png")]
         + [(p, f"stills/{p.name}") for p in sorted((J / "stills").glob("*.png"))]
-        + [(p, p.relative_to(HERE).as_posix()) for p in logs + reps + research if p.exists()],
+        + [(p, p.relative_to(HERE).as_posix()) for p in logs + reps + research if p.exists()]
+        + [(RANK, "data/package/landing_rank.json"), (HERE / "landing_rank.py", "landing_rank.py")],
         "training": [(J / n, n) for n in ("training.mp4", "training.gif", "training_chart.png")]
         + train + [(DATA / f"eval/{RUNS[k]['run']}/select.log",
                     f"data/eval/{RUNS[k]['run']}/select.log") for k in ("e3", "e4")],
@@ -936,6 +1141,42 @@ def package() -> list[Path]:
     return out
 
 
+# --- contact sheets (review only) -----------------------------------------------------------
+def sheets(per: int = 24, cols: int = 6, thumb: int = 320) -> list[Path]:
+    from PIL import Image, ImageSequence
+
+    films = ["hero.gif", "hero_1a75.gif", "long.mp4", "training.mp4", "training.gif",
+             "how_it_works.mp4", "explainer.mp4"]  # fmt: skip
+    out_dir = PKG / "sheets"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = []
+    for name in films:
+        p = OUT / name
+        if p.suffix == ".gif":
+            im = Image.open(p)
+            fr, dur = [], []
+            for f in ImageSequence.Iterator(im):
+                fr.append(np.asarray(f.convert("RGB")))
+                dur.append(f.info.get("duration", 100) / 1000)
+            ts = np.cumsum([0.0, *dur[:-1]])
+        else:
+            fr = list(video.read_video(p))
+            ts = np.arange(len(fr)) / FPS
+        n_sheets = max(1, int(np.ceil(ts[-1] / 20.0)))
+        idx = np.linspace(0, len(fr) - 1, per * n_sheets).round().astype(int)
+        for k in range(n_sheets):
+            tiles = []
+            for i in idx[k * per : (k + 1) * per]:
+                h, w = fr[i].shape[:2]
+                t_ = compose.resize(fr[i], (round(h * thumb / w), thumb))
+                tiles.append([compose.label(t_, f"{ts[i]:.1f} s", pos="br", size=14, mono=True,
+                                            backing=True)])  # fmt: skip
+            g = compose.grid(tiles, cols=cols)[0]
+            q = out_dir / f"{p.stem}_{p.suffix[1:]}_{k + 1}.png"
+            out.append(video.write_png(q, g))
+    return out
+
+
 HEROES: dict = {}
 
 
@@ -945,13 +1186,11 @@ def main() -> None:
                     "package")  # fmt: skip
     want = set(ap.parse_args().only.split(","))
     OUT.mkdir(parents=True, exist_ok=True)
-    HEROES["e4"] = pick("e4", also="e3")
-    HEROES["e3"] = HEROES["e4"]
-    print(
-        f"hero trial: run-up {HEROES['e4']['runup']} m, seed {HEROES['e4']['seed']} "
-        "(the first fresh 25 cm trial both runs jumped, stayed and rested)",
-        flush=True,
-    )
+    HEROES["e4"], HEROES["e3"] = best("e4", 0.25), best("e3", 0.25)
+    for k, b in HEROES.items():
+        print(f"hero {k}: seed {b['seed']} run-up {b['runup']} m, first touch {b['first_body']}, "
+              f"max tilt {b['max_tilt']:.1f} deg, landing rule met {b['met_rule']} "
+              "(landing_rank.json)", flush=True)  # fmt: skip
     if "chart" in want:
         print(chart(), training_chart(), flush=True)
     if "hero" in want:
@@ -970,6 +1209,8 @@ def main() -> None:
         print(long_mp4(), flush=True)
     if "package" in want:
         package()
+    if "sheets" in want:
+        print(len(sheets()), "contact sheets in", PKG / "sheets", flush=True)
 
 
 if __name__ == "__main__":
