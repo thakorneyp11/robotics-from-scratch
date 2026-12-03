@@ -163,15 +163,17 @@ _TRIALS: dict = {}
 
 
 def trial(key: str, w: float, runup: float, seed: int, it: int | None = None,
-          currents: bool = False) -> dict:  # fmt: skip
+          currents: bool = False, *, start: str = "stand") -> dict:  # fmt: skip
     """chain.run of the leap (probe + replay) and its themed recording, cached. The themed run
     must reproduce the probe run (same summary outcome), else the film would not be the trial
-    the numbers describe."""
-    k = (key, w, runup, seed, it, currents)
+    the numbers describe. start: chain.Trial's ("walk": walk back from the edge to R first)."""
+    k = (key, w, runup, seed, it, currents) + (() if start == "stand" else (start,))
     if k in _TRIALS:
         return _TRIALS[k]
     cfg = {**L.CONFIGS["leap_v2_R1.2"], "runup": runup, "leap": onnx(key, it),
            "max_current": RUNS[key]["amps"]}  # fmt: skip
+    if start != "stand":
+        cfg["start"] = start
     t = L._trial_of(cfg, w, seed)
     log: list = []
     import gap_scene as gs
@@ -253,9 +255,9 @@ def landing_lines(b: dict) -> tuple[str, str]:
     return a, f"rule not met by any of {b['n_stayed']} stayed; lowest tilt"
 
 
-def ranked_trial(key: str, b: dict) -> dict:
+def ranked_trial(key: str, b: dict, *, start: str = "stand") -> dict:
     """The filmed run of a ranked trial: it must be the trial landing_rank.py measured."""
-    o = trial(key, b["width"], b["runup"], b["seed"])
+    o = trial(key, b["width"], b["runup"], b["seed"], start=start)
     assert o["row"].get("first_body") == b["first_body"], (key, b["seed"], b["runup"])
     assert abs(o["summary"]["jq_rise"] - b["rise"]) < 1e-9, (key, b["seed"], b["runup"])
     assert times(o)[3] - times(o)[2] >= POST, (key, b["seed"], b["runup"])
@@ -407,24 +409,30 @@ HERO = lm.HERO_SIZE
 HT = lm.HERO_TEXT
 
 
-def hero(key: str, b: dict, name: str) -> Path:
+def hero(key: str, b: dict, name: str, *, lines: tuple[str, str] | None = None,
+         start: str = "stand", shots=None, head: str | None = None) -> Path:  # fmt: skip
     """The whole run-jump in real time on a fixed wide camera (start to touch + 2 s), then the
-    last stride to touch + 2 s again in 4x slow motion on a tracked camera."""
-    o = ranked_trial(key, b)
+    last stride to touch + 2 s again in 4x slow motion on a tracked camera. Keyword-only
+    overrides (defaults: the above): lines = the two landing lines, start = chain.Trial's,
+    shots(o) -> the (t0, t1, speed, cam) shots, head = the top line."""
+    o = ranked_trial(key, b, start=start)
     t_sw, t_to, t_touch, t_end = times(o)
     sc = o["scene"]
-    wide = fixed_cam(o, o["t_sprint"], t_end, HERO, sc["edge_x"] - o["runup"] - 0.1,
-                     sc["far_x"] + 0.45)  # fmt: skip
-    close = track_cam(o, t_sw, t_end, HERO)
-    segs = [(o["t_sprint"], t_end, 1.0, wide), (t_sw, t_end, SLOW, close)]
+    if shots is None:
+        wide = fixed_cam(o, o["t_sprint"], t_end, HERO, sc["edge_x"] - o["runup"] - 0.1,
+                         sc["far_x"] + 0.45)  # fmt: skip
+        close = track_cam(o, t_sw, t_end, HERO)
+        segs = [(o["t_sprint"], t_end, 1.0, wide), (t_sw, t_end, SLOW, close)]
+    else:
+        segs = shots(o)
     print(f"  {name}: {key} seed {b['seed']} R {b['runup']} {lm.seconds_of(segs):.1f} s",
           flush=True)  # fmt: skip
-    head = f"{RUNS[key]['name']} · gap {b['width'] * 100:g} cm · run-up {b['runup']:g} m · " \
-           f"seed {b['seed']}"  # fmt: skip
+    head = head or (f"{RUNS[key]['name']} · gap {b['width'] * 100:g} cm · run-up "
+                    f"{b['runup']:g} m · seed {b['seed']}")  # fmt: skip
     s_ = o["summary"]
     done = (f"jumped · stayed{' · at rest' if s_['at_rest'] else ''} · rise "
             f"{s_['jq_rise'] * 100:.1f} cm")  # fmt: skip
-    l1, l2 = landing_lines(b)
+    l1, l2 = lines or landing_lines(b)
 
     def text(f, t, sp):
         s = lm.step_at(o, t)

@@ -49,7 +49,8 @@ TILE = (720, 638)  # two tiles + a 1 px hairline, letterboxed onto render.WIDE
 TILE_TEXT = 18  # 1/40 of 720
 SHEET_TILE = (360, 480)
 SHEET_COLS = 4
-ARM_TXT = {"head": "head free", "locked": "head locked"}
+ARM_TXT = {"head": "head free", "locked": "head locked", "still": "head held at stance",
+           "02": "02's legs-only jump"}  # fmt: skip
 FIRST_TXT = {"top": "far top", "face": "pit face", "pit": "pit floor", "none": "nothing"}
 TRIALS = {  # name: (arm, limit, width, toe)
     "gif": ("head", 1.75, 0.225, 0.0),
@@ -116,17 +117,20 @@ class Leap:
         return f"{amps(self.lim)} · {ARM_TXT[self.arm]} · {cm(self.width)} gap"
 
 
-def trial(arm: str, lim: float, width: float, toe: float, themed: bool = True) -> Leap:
-    """jump_ceiling.gap_trial's body (themed scene, qpos recorded): same outcome dict."""
+def trial(arm: str, lim: float, width: float, toe: float, themed: bool = True, *,
+          params: dict | None = None, backlash: bool = False) -> Leap:  # fmt: skip
+    """jump_ceiling.gap_trial's body (themed scene, qpos recorded): same outcome dict.
+    Keyword-only: params = the program (default: jc.best_stand(OBJ, lim, arm)); backlash =
+    the +/-1 deg backlash scene and sim (leap_research._standgap_bl's reference setting)."""
     import gap_scene as gs
 
-    params = jc.best_stand(OBJ, lim, arm)["params"]
+    params = jc.best_stand(OBJ, lim, arm)["params"] if params is None else params
     C, HeadJump = jc._head_jump_cls()
     if C.Program.lo is None:
         C.make_bench()  # sets the joint ranges Program.pose clips to
-    scene = gs.build(width, toe, takeoff_len=1.0, backlash=False, landing_len=1.5,
+    scene = gs.build(width, toe, takeoff_len=1.0, backlash=backlash, landing_len=1.5,
                      platform_width=0.6 * 2, themed=themed)  # fmt: skip
-    sim = gs.make_sim(scene, md.Config(backlash=False, ort_threads=1))
+    sim = gs.make_sim(scene, md.Config(backlash=backlash, ort_threads=1))
     m, d = sim.model, sim.data
     b = C.Bench(sim, m.dof_frictionloss.copy(), m.dof_damping.copy(), np.array(sim.qpos_idx),
                 list(sim.foot_geoms), sim.floor_geom, m.geom_bodyid != 0, [])  # fmt: skip
@@ -255,28 +259,35 @@ def com_end(r: dict) -> str:
 
 
 # --- 1. the GIF -------------------------------------------------------------------------------
-def gif(L: Leap) -> Path:
+def gif(L: Leap, *, path: Path | None = None, sub: str | None = None) -> Path:
+    """Keyword-only: path (default OUT / standing_leap_1a75.gif); sub = a second MUTED line
+    under the title."""
     cam = cam_for([L], GIF_SIZE)
     t0 = L.ft(0) - 0.1
     t1 = min(L.ft(L.i_first) + 1.1, L.t_end) if L.i_first is not None else L.t_end
     head = f"{amps(L.lim)} · {ARM_TXT[L.arm]} · {cm(L.width)} gap · standing leap"
     ov = lm.edge_marks(L.scene)
+    y0 = 12 + GIF_TEXT * (2 if sub else 0)  # the time line's row moves down under `sub`
 
     def make() -> Iterator[np.ndarray]:
         for j, f in enumerate(L.film.frames(t0, t1, GIF_SIZE, cam, speed=SLOW, overlay=ov)):
             t = t0 + j * SLOW / FPS
             f = compose.label(f, head, pos="tl", size=GIF_TEXT, caps=True, margin=12)
-            f = compose.label(f, f"{SLOW:g}x   t {L.pt(t):+.2f} s", pos=(12, 12 + GIF_TEXT * 2),
+            if sub:
+                f = compose.label(f, sub, pos=(12, 12 + GIF_TEXT * 2), size=GIF_TEXT, caps=True,
+                                  color=theme.MUTED)  # fmt: skip
+            f = compose.label(f, f"{SLOW:g}x   t {L.pt(t):+.2f} s", pos=(12, y0 + GIF_TEXT * 2),
                               size=GIF_TEXT, mono=True, color=theme.MUTED)  # fmt: skip
             for i, (txt, col) in enumerate(outcome_lines(L, t)):
-                f = compose.label(f, txt, pos=(12, 12 + GIF_TEXT * (4 + 2 * i)), size=GIF_TEXT,
+                f = compose.label(f, txt, pos=(12, y0 + GIF_TEXT * (4 + 2 * i)), size=GIF_TEXT,
                                   caps=True, color=col)  # fmt: skip
             yield f
 
     print(f"  gif: film t {t0:.2f}-{t1:.2f} s at {SLOW:g}x = {(t1 - t0) / SLOW:.1f} s",
           flush=True)  # fmt: skip
-    OUT.mkdir(parents=True, exist_ok=True)
-    return st.write_gif(OUT / "standing_leap_1a75.gif", make, width=GIF_SIZE[1], gif_fps=12)
+    path = path or OUT / "standing_leap_1a75.gif"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return st.write_gif(path, make, width=GIF_SIZE[1], gif_fps=12)
 
 
 # --- 2. the comparison --------------------------------------------------------------------------
@@ -291,9 +302,11 @@ def tile_text(L: Leap, f: np.ndarray, t: float, lit: bool) -> np.ndarray:
     return f
 
 
-def pair_frames(pair: list[Leap], quick: bool = False) -> Iterator[np.ndarray]:
+def pair_frames(pair: list[Leap], quick: bool = False, *,
+                card: bool = True) -> Iterator[np.ndarray]:  # fmt: skip
     """Head free (lit) | head locked, each on its own clock aligned at take-off: real time from
-    before the program starts to well after landing, then the take-off again at 0.25x."""
+    before the program starts to well after landing, then the take-off again at 0.25x.
+    Keyword-only: card = the opening title card (default on)."""
     a = pair[0]
     cam = cam_for(pair, TILE, z=0.0)  # tall tiles: down to the pit floor (a duck may fall in)
     t_to = [L.ft(L.i_to if L.i_to is not None else 0) for L in pair]
@@ -309,9 +322,10 @@ def pair_frames(pair: list[Leap], quick: bool = False) -> Iterator[np.ndarray]:
         "head locked: neck and head held at stance",
         f"real time, then the take-off again at {SLOW:g}x · tiles aligned at take-off",
     ]
-    card = st.text_frame(f"{amps(a.lim)} · {cm(a.width)} gap: head free vs head locked", lines,
-                         kicker="03 · STEP 0 OF THE REAL JUMP · STANDING LEAP")  # fmt: skip
-    yield from [m02.attribute(card)] * round((1.5 if quick else 4.0) * FPS)
+    if card:
+        img = st.text_frame(f"{amps(a.lim)} · {cm(a.width)} gap: head free vs head locked", lines,
+                            kicker="03 · STEP 0 OF THE REAL JUMP · STANDING LEAP")  # fmt: skip
+        yield from [m02.attribute(img)] * round((1.5 if quick else 4.0) * FPS)
     ov = [lm.edge_marks(L.scene) for L in pair]
     for sp, (b0, b1) in ((1.0, (pre, post)), (SLOW, slow)):
         gens = [L.film.frames(tt - b0, tt + b1, TILE, cam, speed=sp, overlay=o, attrib=False)

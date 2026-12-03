@@ -61,19 +61,13 @@ def candidates() -> list[dict]:
     return out
 
 
-def measure(c: dict) -> dict:
-    """Re-run one candidate (record=True) and measure its landing from the per-physics-step
-    qpos: the first far-box contact (the same test as leap_research.replay) and the trunk tilt
-    over [first touch, first touch + WINDOW_S]."""
+def landing(qpos: np.ndarray, scene) -> dict:
+    """The landing measure of one recorded trial (per-physics-step qpos on its gap scene): the
+    first far-box contact (the same test as leap_research.replay), its time, and the trunk tilt
+    (trunk up axis against world up) over [first touch, first touch + WINDOW_S]."""
     import mujoco
     from ducks import microduck as md
 
-    cfg = {**L.CONFIGS["leap_v2_R1.2"], "runup": c["runup"], "leap": c["onnx"],
-           "max_current": c["amps"]}  # fmt: skip
-    t = L._trial_of(cfg, c["width"], c["seed"])
-    out = chain.run(t)
-    s = out["summary"]
-    scene = chain.scene_for(t)
     m = scene.model
     d = mujoco.MjData(m)
     box = {scene.takeoff_geom: "takeoff", scene.landing_geom: "landing", scene.floor_geom: "pit"}
@@ -82,7 +76,7 @@ def measure(c: dict) -> dict:
     feet = {m.body(m.geom_bodyid[m.geom(n).id]).name for n in md.FOOT_GEOMS}
     assert feet == set(FOOT_BODIES), feet
     tilt, fi, first = [], None, None
-    for i, q in enumerate(out["qpos"]):
+    for i, q in enumerate(qpos):
         d.qpos[:] = q
         mujoco.mj_forward(m, d)
         tilt.append(math.degrees(math.acos(max(-1.0, min(1.0, float(d.xmat[trunk][8]))))))
@@ -97,8 +91,7 @@ def measure(c: dict) -> dict:
                     fi, first = i, (kind, m.body(m.geom_bodyid[b]).name)
     tilt = np.asarray(tilt)
     dt = md.SIM_DT
-    row = dict(c, cls=L.classify(s)[0], rise=float(s["jq_rise"]), at_rest=bool(s["at_rest"]),
-               first_kind=first[0] if first else None, first_body=first[1] if first else None,
+    row = dict(first_kind=first[0] if first else None, first_body=first[1] if first else None,
                t_touch=fi * dt if fi is not None else None)  # fmt: skip
     if fi is not None:
         n = round(WINDOW_S / dt)
@@ -109,8 +102,95 @@ def measure(c: dict) -> dict:
                    upright_s=float(over[0] * dt) if len(over) else float((len(win) - 1) * dt),
                    tilt_s=[round(float(tilt[min(fi + round(k * 0.25 / dt), len(tilt) - 1)]), 1)
                            for k in range(9)])  # fmt: skip
-    row["reproduced"] = bool(row["cls"] == "j" and row["first_body"] == c["rep_first_body"]
-                             and abs(row["rise"] - c["rep_rise"]) < 1e-9)  # fmt: skip
+    return row
+
+
+EDGE_NEAR = 0.03  # m: a non-foot contact on the landing box this close to the far edge ...
+EDGE_AFTER_S = 0.5  # ... from the first touch to this long after it is an edge strike
+
+
+def edge_strike(qpos: np.ndarray, scene, *, near: float = EDGE_NEAR,
+                after_s: float = EDGE_AFTER_S) -> dict:  # fmt: skip
+    """The edge-strike measure (owner 2026-12-03, fixed before any ranking): over the recorded
+    states, the first far-box contact (landing() / leap_research.replay's test: kind, body and
+    first_x = its x past the far edge), whether any robot geom ever touches the far face (a
+    landing-box contact below the top, as chain.TOP_TOL splits top and face, whose contact
+    normal is closer to horizontal than vertical: the face's own normal; the depth alone also
+    counts soles pressed into the top far from the edge), and the non-foot robot bodies that
+    touch the landing
+    box within `near` of the far edge from the first touch to `after_s` after it.
+    edge_clean = the first touch is a foot (ankle body) on the far top, no far-face touch, no
+    such non-foot edge contact. A clean landing also needs the trial to have stayed (caller)."""
+    import mujoco
+    from ducks import microduck as md
+
+    m = scene.model
+    d = mujoco.MjData(m)
+    far = scene.far_x
+    box = {scene.takeoff_geom: "takeoff", scene.landing_geom: "landing", scene.floor_geom: "pit"}
+    robot = m.geom_bodyid != 0
+    n_after = round(after_s / md.SIM_DT)
+    fi, first, face_i, edge, face = None, None, None, set(), set()
+    for i, q in enumerate(qpos):
+        d.qpos[:] = q
+        mujoco.mj_forward(m, d)
+        for k in range(d.ncon):
+            con = d.contact[k]
+            for a, b in ((con.geom1, con.geom2), (con.geom2, con.geom1)):
+                if a not in box or not robot[b] or box[a] == "takeoff":
+                    continue
+                top = con.pos[2] >= -chain.TOP_TOL
+                body = m.body(m.geom_bodyid[b]).name
+                if fi is None:
+                    kind = "pit" if box[a] == "pit" else ("top" if top else "face")
+                    fi, first = i, (kind, body, float(con.pos[0]) - far)
+                if box[a] != "landing":
+                    continue
+                n = con.frame[:3]
+                if not top and abs(n[0]) > abs(n[2]):
+                    face_i = i if face_i is None else face_i
+                    face.add(body)
+                if (fi is not None and i <= fi + n_after and not is_foot(body)
+                        and float(con.pos[0]) - far < near):  # fmt: skip
+                    edge.add(body)
+    dt = md.SIM_DT
+    out = dict(es_first_kind=first[0] if first else None,
+               es_first_body=first[1] if first else None,
+               first_x=first[2] if first else None,
+               face_touch=face_i is not None, face_bodies=sorted(face),
+               t_face=(face_i - fi) * dt if face_i is not None else None,
+               edge_bodies=sorted(edge), near_m=near, after_s=after_s)  # fmt: skip
+    out["edge_clean"] = bool(first is not None and first[0] == "top" and is_foot(first[1])
+                             and face_i is None and not edge)  # fmt: skip
+    return out
+
+
+def clean_key(r: dict) -> tuple:
+    """The round-2 ranking: clean first (stayed and edge_clean), then stayed (orders only the
+    non-clean ones), then the lowest max tilt over [touch, touch + WINDOW_S], then the largest
+    first_x."""
+    fx = r.get("first_x")
+    return (not r.get("clean"), not r.get("jq_stayed"),
+            r.get("max_tilt") if r.get("max_tilt") is not None else 180.0,
+            -(fx if fx is not None else -1.0))  # fmt: skip
+
+
+def measure(c: dict) -> dict:
+    """Re-run one candidate (record=True) and measure its landing (landing()). c["start"]
+    (optional, default the stand start) passes chain.Trial's start; c["rep_first_body"] /
+    c["rep_rise"] (optional) are the report row it must reproduce."""
+    cfg = {**L.CONFIGS["leap_v2_R1.2"], "runup": c["runup"], "leap": c["onnx"],
+           "max_current": c["amps"]}  # fmt: skip
+    if "start" in c:
+        cfg["start"] = c["start"]
+    t = L._trial_of(cfg, c["width"], c["seed"])
+    out = chain.run(t)
+    s = out["summary"]
+    lnd = landing(out["qpos"], chain.scene_for(t))
+    row = dict(c, cls=L.classify(s)[0], rise=float(s["jq_rise"]), at_rest=bool(s["at_rest"]),
+               **lnd)  # fmt: skip
+    row["reproduced"] = bool(row["cls"] == "j" and row["first_body"] == c.get("rep_first_body")
+                             and abs(row["rise"] - c.get("rep_rise", math.nan)) < 1e-9)  # fmt: skip
     row["foot_first"] = is_foot(row["first_body"])
     row["full_window"] = bool(row.get("window_s", 0.0) >= WINDOW_S - 1e-9)
     row["qualifies"] = bool(row["foot_first"] and row["full_window"]

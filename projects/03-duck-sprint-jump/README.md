@@ -74,11 +74,13 @@
 
 **Expert check:** at the real 1.0 A limit the Microduck's sprint is torque-limited at the knees: it spends about half the sprint on the servos' current ceiling, well below their speed limit. At 1.75 A it is at least 55 % faster (1.357 vs 0.874 m/s), until back-EMF starts to bind.
 
-Compute: three runs of 1500 PPO iterations (4096 envs) at 3289–3340 s each on an RTX 4080, plus a 300-iteration pilot (657 s).
+Compute: three runs of 1500 PPO iterations (4096 envs) at 3271–3320 s each on an RTX 4080, plus a 300-iteration pilot (640 s). Every compute line here is the wall time to a run's last iteration, from its `metrics.jsonl` (`readme_charts.py` prints them).
 
 ## Part 2 · the leap
 
-![the 1.75 A leap across 20 cm](media/leap/hero.gif)
+![the 1.75 A leap: walk back, sprint, leap 22.5 cm](media/leap/walkback_22cm.gif)
+
+*The whole stunt at the real robot's 1.75 A limit: walk back about 0.93 m from the edge, sprint, leap 22.5 cm, land on the right foot. Afterwards it tips onto its side (max tilt 138° in the 2 s after landing). It is the one clean landing in 96 walk-back trials at this width (`review_candidates.py`, A8).*
 
 **Question:** chained to that sprint, how wide a gap can a trained leap cross, landing in any pose and staying on the far platform? And can the duck know its own limit: walk back to the run-up it needs, or refuse?
 
@@ -95,7 +97,7 @@ Compute: three runs of 1500 PPO iterations (4096 envs) at 3289–3340 s each on 
   - 1.75 A after the 1.75 A sprint (iteration 1499).
   - Each warm-starts from its sprint and trains for 1500 iterations.
 - **How an episode starts:** from a bank of 153k states of the frozen sprint, recorded from a standing start (`record_bank.py`). The state is placed 0.25–0.6 m before the edge, with its last action and the servo command-delay history restored.
-  - Restoring the delay history is what makes the hand-off work. Without it, mjlab clears the buffer on reset, and 19 of 256 top-speed upright states tipped over within 0.5 s. With it, 1 of 256 did, against none in the upright sprint's own episodes.
+  - Restoring the delay history is what makes the hand-off work. Without it, mjlab clears the buffer on reset, and many top-speed upright states tipped over within 0.5 s. With it, 1 of 256 did (`eval_leap.py handoff`), against none in the upright sprint's own episodes.
 - **Reward:**
   - reach past the edge while the COM is still 5 cm above the platform tops;
   - +20 for crossing and coming to rest;
@@ -118,6 +120,20 @@ Compute: three runs of 1500 PPO iterations (4096 envs) at 3289–3340 s each on 
 
 ![crossed and stayed on, by gap width](media/leap/chart.png)
 
+**Wider, from the walk-back** (`review_candidates.py --round 2`): the 1.75 A leap at 20, 22.5 and 25 cm, walking back to 4 run-ups (0.3–1.2 m) × 24 seeds = 96 trials per cell. It also ran at 2.5 A with the same policy, trained at 1.75 A and not retrained (**2.5 A demo, sim only; the real XL330 may not take it**).
+- **Jumped and stayed** uses Part 3's jump test: an upward take-off, a flight, the first touch on the far top, then staying there. A dive that strikes the far wall and still gets across doesn't count, so these counts are lower than "crossed and stayed".
+- **Clean:** a foot touches the far top first, nothing touches the far wall, and no other body part strikes within 3 cm of the far edge in the next 0.5 s (`landing_rank.edge_strike`).
+
+| of 96 walk-back trials: jumped and stayed / of those, a foot first / clean | 20 cm | 22.5 cm | 25 cm |
+|---|---|---|---|
+| 1.75 A | 13 / 6 / 1 | 8 / 2 / 1 | 2 / 0 / 0 |
+| 2.5 A demo, the same policy | 20 / 10 / 4 | 11 / 5 / 2 | 5 / 2 / 0 |
+
+- The film above is the 1.75 A clean landing at 22.5 cm. The 20 cm one has the same run-up and seed (0.9 m, seed 13). Both take off upward (0.31 m/s), unlike the median crossing below.
+- More current gives more jumps that stay but few more clean landings, and none at 25 cm.
+
+![clean landings from the walk-back](media/leap/walkback_chart.png)
+
 ![the feasibility tables the planner reads](media/leap/feasibility.png)
 
 **Surprise:** the leap doesn't jump. In the median crossing of each run (CPU, standing at 1.2 m), the COM doesn't rise after the edge (0.0 cm), and its vertical speed at the edge is negative (−0.02 to −0.35 m/s). The duck launches its body forward and lands on its front (the hero). The ceiling explains why:
@@ -137,17 +153,76 @@ The run-up matters less than expected. At 1.75 A the best run-up is the shortest
 
 **Not done:** the landing pose and the get-up (next), the real robot's servo latency, and perception (the gap width and distance here are ground truth).
 
-Compute: three leap runs of 1500 PPO iterations (4096 envs) on an RTX 4080, plus two 300-iteration pilots.
+**More films** (walk-back starts, both cross and stay, neither is a jump by Part 3's test):
+- `media/leap/hero.gif`: 1.75 A, 20 cm, from a 0.3 m run-up. Its right ankle strikes the far wall first.
+- `media/leap/hero_1a0.gif`: 1.0 A, the real servos' current, 15 cm, from 0.6 m. It takes off downward (−0.40 m/s).
+
+Compute: three leap runs of 1500 PPO iterations (4096 envs) at 3637–4062 s each on an RTX 4080, plus two 300-iteration pilots (739 and 809 s).
+
+### The standing head-throw jump: where the head comes in
+
+![the 1.75 A standing head-throw leap over 20 cm on the training robot, 0.25x](media/jump0/standing_20cm_backlash.gif)
+
+*Standing at the edge, 1.75 A, on the training robot (±1° backlash), in the CPU setting without servo delay: the head throw clears 20 cm and stays. The trunk touches the far top first, and the duck stays within 33° of upright for the next 2 s (`review_candidates.py`, B6).*
+
+**Question:** the leap above crosses without rising. The head (the neck and everything on it) is 0.280 kg of the duck's 0.737 kg, 38 %. Can swinging it give the duck the lift its legs don't? Part 2's ceiling search already moved the neck at the end of the sprint. This study isolates the head: standing still, no run-up, no learning (`jump_ceiling.py`).
+
+**Build:**
+- **The program:** 02's open-loop standing jump (crouch, push, land), searched by CMA-ES on 02's bench (BAM XL330 servos, no backlash). Seven head parameters are added: the neck and head pitch in the crouch, push and landing poses, and when the head swings relative to the hip push.
+- **Two arms with the same budget**, 6 CMA-ES seeds each:
+  - **head free** searches the head parameters with the legs;
+  - **head locked** holds the neck and head at stance.
+- **Feet only:** any contact other than the feet before take-off scores −5 cm. The first searches found programs that knelt, with the jaw and both shins on the floor, and pushed off them; at a gap edge the head then rested on the far side.
+- **Two objectives:**
+  - rise: how far the COM climbs after take-off;
+  - distance: how far the trunk flies, counted only when the take-off is upward.
+- **The edge test:** each distance program at a real gap, with the toes 0, 1 and 2 cm behind the edge. A width counts if the duck stays on the far side in 2 of the 3.
+
+**Result:** on 02's bench the head adds lift at both currents, and distance at 1.75 A.
+
+| standing jump, feet only, 02's bench (best of 6 seeds) | 1.0 A head locked | 1.0 A head free | 1.75 A head locked | 1.75 A head free |
+|---|---|---|---|---|
+| rise | 0.64 cm | 1.06 cm | 2.07 cm | 3.34 cm |
+| trunk distance | 13.0 cm | 13.2 cm | 17.3 cm | **22.0 cm** |
+| widest gap stayed on, edge test | 0 cm | 5 cm | 15 cm | **22.5 cm** |
+
+- **The same legs with the head held still** (`jump_ceiling.py headstill`) lose most of the jump. The 1.75 A distance program drops from 22.0 cm to 0.8 cm, and its flight from 190 ms to 10 ms. The rise programs drop from 1.06 to 0.66 cm (1.0 A) and from 3.34 to 1.71 cm (1.75 A).
+  - These legs were tuned around the swing, so this overstates what the head alone is worth. The fair comparison is against the head-locked search in the table.
+- **On the training robot** (±1° backlash), the 1.75 A program from 02's bench reaches only 13.8 cm. Searched again on that robot (`leap_research.py standbl`, head free only, 3 seeds), it reaches 23.0 cm, and 12.4 cm at 1.0 A. Held still, that 1.75 A program drops to 1.5 cm.
+  - **Head locked on the same robot** (`leap_research.py standbl --arm locked`, same 3 seeds and budget): 16.6 cm at 1.75 A, against 23.0 cm head free. At 1.0 A the locked search reaches 13.3 cm, against 12.4 cm head free, so the head helps only at 1.75 A here.
+  - **At a real edge**, in the CPU reference setting (no servo delay), toes 0, 1 and 2 cm behind it:
+    - head free stays on 15 cm 3 of 3 times and 20 cm 1 of 3;
+    - head locked stays on neither: at 15 cm it ends wedged across the gap once and falls in twice, and at 20 cm it hits the pit wall and falls in all 3 times.
+  - The edge test in the training-like setting is broken (the same outcome at both currents), so it isn't reported.
+- **At 2.5 A** (`current_test.py stand`, the training robot; **2.5 A demo, sim only; the real XL330 may not take it**): the head-free search reaches 22.7 cm, against 23.0 cm at 1.75 A. At a real edge it stays on none of 20, 25 or 30 cm. The XL330 model stalls at 2.63 A (7.4 V / 2.811 Ω), so a 2.5 A limit binds only near stall.
+
+![head free vs head locked, standing](media/jump0/head_chart.png)
+
+![head throw vs 02's legs-only jump over 15 cm on the training robot](media/jump0/head_vs_legs_only_15cm.gif)
+
+*15 cm on the training robot, 1.75 A. Left (lit): the head-throw jump above crosses and stays. Right: project 02's legs-only standing jump, replayed unchanged, hits the far wall with its trunk and ends wedged across the gap, neither over nor in the pit (`review_candidates.py`, B8). 02's jump was searched on 02's bench, where it flies 17.2 cm, so this film shows the head throw against 02's jump, not a like-for-like ablation. The head-locked search above is the fair comparison.*
+
+- The 22.5 cm head-free film on 02's bench (no backlash) is `media/jump0/standing_leap_1a75.gif`.
+
+**What this led to:** a duck standing still can use its head to jump. Part 3 tries to carry that onto the run.
 
 ## Part 3 · the jump at 25 cm
 
-![the 2.5 A demo (sim only) jumping 25 cm](media/jump/hero.gif)
+![the whole stunt at 1.75 A: walk back, sprint, jump 25 cm](media/jump/walkback_25cm.gif)
 
-**Question:** Part 2's leap crosses by diving. Can the duck really jump 25 cm: rise at take-off, leave the ground with both feet, and land on the far side without its body striking the far edge and sliding across?
+![the same trial on a tracking camera](media/jump/walkback_25cm_tracked.gif)
+
+*The whole stunt at the real robot's 1.75 A limit: walk back about 1.25 m from the edge, sprint, jump 25 cm.*
+- *It takes off upward at 0.40 m/s, rises 0.8 cm, and lands left foot first on the far top, clear of the far wall.*
+- *It then tips over (max tilt 118° in the 2 s after landing).*
+- *Fixed cameras above, the same trial on a tracking camera below (`review_candidates.py`, C12 and C13).*
+- *This kind of landing is rare. From the walk-back, 4 of 65 trials at 25 cm jump and stay. Of the 61 trials at this width that stay (from either start), 4 land this cleanly, and this is one of them.*
+
+**Question:** Part 3 puts the pieces together: Part 1's sprint for speed, Part 2's leap for the hand-off at the edge, and the standing head throw for lift. Part 2's leap crosses by diving. With all three, can the duck really jump 25 cm: rise at take-off, leave the ground with both feet, and land on the far side without its body striking the far edge and sliding across?
 
 **Build:**
 - **A jump metric** (`chain.jump_quality`, `leap_research.classify`): take-off with upward speed, flight of at least 10 ms, first touch on the far platform top, centre of mass across, and staying there. A body landing counts; hitting the far face or falling in does not.
-- **Research first** (`leap_research.py`): it found that staying depends mostly on where the duck takes off. With the Part 2 leap at 25 cm, the duck stayed in 7 of 7 trials that took off 2–5 cm past the edge, and 2 of 40 that took off less than 1 cm past it.
+- **Research first** (`leap_research.py`): it found that staying depends mostly on where the duck takes off. With the Part 2 leap at 25 cm (65 trials), the duck stayed in 5 of the 9 trials whose COM took off 2–5 cm past the edge, and 2 of the 41 that took off less than 1 cm past it (`leap_research.py lip`).
 - **The take-off spot reward** (`mdp_leap.jump_spot`, `Rfs-LeapSpot2-*`): a one-off payment for take-offs 3.5 ± 1.5 cm past the edge, trained on 20–30 cm gaps.
   - A critic warm-up keeps the first PPO update from damaging the warm start (`warmup.py`).
 - **A 2.5 A demo** (`Rfs-LeapSpot2-2A5-Demo-MicroDuck`): the same task with the servo current limit raised from 1.75 A to 2.5 A. **Sim only; the real XL330 may not take it.**
@@ -162,21 +237,66 @@ Compute: three leap runs of 1500 PPO iterations (4096 envs) on an RTX 4080, plus
 
 ![jumped and stayed at 25 cm](media/jump/chart.png)
 
+- **Selection** used other seeds (300–304 and 310–314, the same 13 run-ups, 130 trials) and picked the checkpoint with the most jumps that stayed at 25 cm. The 1.75 A run climbed from 22 of 130 before training to 45 at iteration 1500. The 2.5 A demo starts from that checkpoint and peaked at 73 of 130 at iteration 700, against 57 before training.
+
+![the selection grid over training](media/jump/training_chart.png)
+
+- **From the walk-back** (the whole stunt, `review_candidates.py`, seeds 315–319 × the same 13 run-ups, 65 trials per current), far fewer jumps stay than from a standstill:
+
+| at 25 cm: jumped and stayed / of those, a foot first / clean | sprint from a standstill, of 130 | walk back first, of 65 |
+|---|---|---|
+| take-off spot, 1.75 A | 57 / 7 / 3 | 4 / 2 / 1 |
+| take-off spot, 2.5 A demo, sim only | 91 / 36 / 17 | 14 / 3 / 1 |
+
 **Surprise:** the landing.
 - None of the 417 trials that jumped and stayed lands upright. The test is a foot touching first, then the body staying within 45° of upright for the next 2 s; the lowest maximum tilt in any trial is 66° (`landing_rank.py`).
-- The policy was rewarded only for getting across and staying, so it lands and tips over: the 2.5 A hero comes down on its hip and ends nose-down, and the 1.75 A one (`media/jump/hero_1a75.gif`) rocks onto its back.
+- The policy was rewarded only for getting across and staying, so it lands and tips over: the 2.5 A demo (`media/jump/hero.gif`) comes down on its hip and ends nose-down, and the films above tip onto their side.
+- Even the clean landings are close: both films above touch down within 1 mm of the far edge.
+- **At 25 cm alone** (the 195 trials per current above, standstill and walk-back): at 1.75 A, 61 jump and stay, 9 of them land a foot first, 4 land clean, and none stays upright; the lowest maximum tilt is 102°. With the 2.5 A demo it is 105, 39, 18 and none (lowest 73°).
 
-**What didn't work:**
-- **A tuck after take-off:** the best version stayed 4 of 10 times, against 3 of 10 without it.
-- **A scripted running take-off** (`takeoff_search.py`): it stayed 0 of 65 times at 25 cm. The push leg's hip was at its current limit for 75 % of the push.
+![the 25 cm landings, from jumped-and-stayed to upright](media/jump/landing_chart.png)
+
+**How the pieces combined:** the sprint and the leap carried over, and the head throw did not. Every attempt to put the standing head throw on the run failed. What took the duck over 25 cm was the take-off spot and, for the demo, more current.
+- **An open-loop take-off fired from the sprint**, searched head free and head locked (`jump_ceiling.py run`, `check`):
+  - at 1.75 A both arms reach 20 cm, so the head added nothing;
+  - at 1.0 A neither arm jumps and stays in 3 of 5 trials at any width.
+- **An imitation reward toward the standing program** (`imit_reference.py`, `mdp_leap`): in a 300-iteration pilot the policy never moved toward it, and the pilot failed its gate.
+- **The standing program played after a short run-up**, alone or with the policy adding to it (`chain.py`, `FeedforwardSession`): it failed its gate at 20 cm.
+- Both of these used the program found on 02's bench, which reaches only 13.8 cm on the training robot (see Part 2). The program re-searched on that robot came later; the running take-off search below starts from its joint directions.
+- **A scripted running take-off with a head throw** (`takeoff_search.py`): it stayed 0 of 65 times at 25 cm on the gate seeds, and 5 and 2 of 65 on two other seed sets.
+- **Not measured:** whether the trained jump throws its head.
+
+**Every Part 3 pilot and gate.** Each gate was fixed before its run. "Stayed" is jumped and stayed at 25 cm; the CPU grid is 13 run-ups × 5 seeds = 65 trials.
+
+| attempt | what changed | result against its gate |
+|---|---|---|
+| v3 pilots 1–3 (`leapjump_1a75`, 300 iterations each) | a jump reward on top of Part 2's leap, three tunings | GPU, of 64: 0 → 0, 2 → 2, 0 → 2. Pilot 3 passes by the letter, but it starts from the same checkpoint that read 2 in pilot 2, so the rise is noise. Stopped. |
+| imitation pilot (`leapjump_1a75_imit_pilot`) | a reward toward the standing head-throw program | CPU median rise 0.00 cm; GPU 1 → 1 of 64. Failed. |
+| standing program after a short run-up | open loop, alone or with the policy adding to it | failed at 20 cm |
+| take-off spot, pilot 1 (`leapspot_1a75`, 300) | pay for take-offs 3.5 ± 1.5 cm past the edge | stayed 8/65, in the spot 10/65, against 16 and 16 needed. Failed. The first PPO update damaged the warm start (3/65 after it). |
+| take-off spot, pilot 2 (350, critic warm-up 50) | the critic trains alone first | 13/65 and 8/65. Failed, but the warm-up worked: the warm start and iteration 0 score the same (8/65). |
+| scripted running take-off (`takeoff_search.py`) | no learning; CMA-ES from the re-searched program's joint directions | 0/65 at 25 cm and 0/65 at 30 cm, against 16/65 (or 7/65 at 30 cm) needed. Failed. |
+| take-off spot v2, pilot (`leapspot2_1a75`, 350) | trained on 20–30 cm gaps | 14/65 and 14/65 in the spot, against 20 and 16 needed. **Failed by the letter.** Every measure rose on both seed sets (from 13 and 8), so the full run went ahead anyway. |
+| take-off spot v2, full run (1550) | | 45/130 at iteration 1500 on the selection seeds; 57/130 on fresh seeds (the result above) |
+| 2.5 A demo, pilot (350) | the current limit raised to 2.5 A | 44/65 and 32/65 on two seed sets, against 25 and 30 needed. Passed. |
+| 2.5 A demo, full run (1550) | | 73/130 at iteration 700 on the selection seeds; 91/130 on fresh seeds |
+
+- **More current alone doesn't make a jump** (`current_test.py`, 2.5 A demo, sim only): with no retraining, the sprint reaches the switch to the leap at 1.56 m/s against 1.50 m/s. Part 2's leap stays at 25 cm 13 times of 65 instead of 8, and the second take-off spot pilot 9 instead of 13. No trial rises 1 cm.
+- **A tuck after take-off** (`leap_research.py tuck`): the best version stayed 4 of 10 times at 25 cm, against 3 of 10 without it. A tuck that waits until the body is past the edge never beat 3 of 10.
 
 **Not done:** an upright landing (the next stage), the real robot, and the real servo's tolerance of 2.5 A.
+
+**Other media:** the earlier hero picks `media/jump/hero.gif` (2.5 A demo) and `media/jump/hero_1a75.gif`; frame strips in `media/jump/stills/`; and the map of how the pieces stack, `media/jump/stack_map_jump.png`.
+
+Compute: the two full take-off spot runs took 4055 s (1.75 A) and 4249 s (2.5 A demo) on an RTX 4080, each 1550 PPO iterations with 4096 envs. The eight pilots took 758–1328 s each.
+
+## Commands
 
 ```bash
 make demo P=03-duck-sprint-jump
 ```
 
-`demo.py` only renders. It needs the training exports and measurements first:
+`demo.py` only renders. It needs the training exports and measurements first. Part 1, the sprint:
 
 ```bash
 P=../01-duck-brain/vendor/microduck_rl/.venv/bin/python
@@ -185,4 +305,43 @@ uv run --no-sync python sprint_results.py --gpu             # GPU evals, CPU rep
 uv run --no-sync python sim_ablation.py --iter 700          # which sim setting matters
 uv run --no-sync python demo.py --deliverables              # all media
 uv run --no-sync python package.py                          # data/package/*.zip
+```
+
+Part 2, the leap, and the standing head throw:
+
+```bash
+$P record_bank.py --bank any_1a75                           # the sprint states the leap starts from
+TRAIN=train_leap.py ./gpu_queue.sh leap_upright_1a0 leap_any_1a0 leap_any_1a75
+$P eval_leap.py handoff --task leap_upright_1a0             # the hand-off check
+$P eval_leap.py grid --task leap_any_1a75 --run <run dir> --iters ...  # GPU grid
+uv run --no-sync python feasibility.py table --run leap_any_1a75 --iter 1499
+uv run --no-sync python leap_results.py --cpu               # data/leap/report.txt
+uv run --no-sync python leap_ceiling.py --sprint upright_1a0
+uv run --no-sync python leap_media.py                       # chart, feasibility, hero, compare
+uv run --no-sync python jump_ceiling.py stand --objective distance_feet --arms head locked
+uv run --no-sync python jump_ceiling.py standgap            # the edge test
+uv run --no-sync python jump_ceiling.py headstill           # the same legs, head held still
+uv run --no-sync python jump_ceiling.py run --sprint any_1a75 --arm head  # then check: fired from the sprint
+uv run --no-sync python leap_research.py standbl [--arm locked]  # on the training robot
+```
+
+Part 3, the jump (pilots: add `--iterations 300` or `350 --run-name NAME`):
+
+```bash
+$P train_leap.py --task leapspot2_1a75 --launch --iterations 1550 --critic-warmup 50
+$P train_leap.py --task leapspot2_2a5_demo --launch --iterations 1550 --critic-warmup 50
+$P train_leap.py --task leapjump_1a75 --launch --iterations 300 --run-name leapjump_1a75_pilot  # v3; also leapspot_1a75
+./jump_pilot_gate.sh leapjump_1a75_pilot leapjump_1a75 any_1a75  # a v3 pilot's gate
+./jump_spot_gate.sh leapspot_1a75_pilot                    # a take-off spot pilot's gate
+./jump_spot_select.sh select leapspot2_1a75                 # the selection grid per checkpoint
+./jump_spot_select.sh report leapspot2_1a75 1500            # fresh seeds 315-324
+./jump_spot_select.sh select leapspot2_2a5_demo 2.5         # the same for the 2.5 A demo
+uv run --no-sync python leap_research.py lip               # also tuck, decompose, budget
+uv run --no-sync python takeoff_search.py search            # then gate: the scripted running take-off
+uv run --no-sync python current_test.py stand              # also sprint, leaps: what 2.5 A changes untrained
+uv run --no-sync python landing_rank.py                     # landing poses, upright test
+uv run --no-sync python review_candidates.py [--round 2]    # the films and the walk-back grids
+uv run --no-sync python review_candidates.py --publish      # copy the owner's picks to media/
+uv run --no-sync python jump_media.py                       # chart, training chart, heroes
+uv run --no-sync python readme_charts.py                    # the three README charts, from data/
 ```

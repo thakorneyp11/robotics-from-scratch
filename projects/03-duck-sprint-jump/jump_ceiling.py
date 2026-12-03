@@ -582,9 +582,58 @@ def _report_run(r: dict) -> None:
     print(line)
 
 
+def headstill(backlash: bool = False) -> list[dict]:
+    """The head ablation: each best feet-only standing program, replayed as found and with its
+    head entries zeroed (the same leg program, neck and head held at stance). backlash=False:
+    02's bench, the programs of data/jump0; True: the +/-1 deg backlash bench, the programs
+    leap_research.py standbl searched on it (data/research/standbl, distance_feet only).
+    Writes headstill[_bl].json next to the programs."""
+    global OUT
+    import ceiling as C
+
+    out0, make = OUT, C.make_bench
+    if backlash:
+        OUT = HERE / "data/research/standbl"
+        C.make_bench = lambda backlash=False: make(backlash=True)
+    try:
+        _stand_init()
+        _, HeadJump = _head_jump_cls()
+        b, rows = _BENCH, []
+        objs = ("distance_feet",) if backlash else ("rise_feet", "distance_feet")
+        for obj in objs:
+            for lim in STAND_LIMITS:
+                best = best_stand(obj, lim, "head")
+                C.set_current(b, lim)
+                for arm in ("head", "still"):
+                    p = dict(best["params"])
+                    if arm == "still":
+                        p.update({n: 0.0 for n, *_ in HEAD_PARAMS})
+                    b.reset_log()
+                    r = C.simulate(b, HeadJump(p))
+                    r["kneel"] = bool(r["flight"] and any(t < r["t_takeoff"] for t in _CONTACTS))
+                    row = dict(objective=obj, limit=lim, arm=arm, backlash=backlash,
+                               fitness=stand_fitness(C, obj, r),
+                               head_params={n: p[n] for n, *_ in HEAD_PARAMS},
+                               **{k: _f(r.get(k)) for k in STAND_KEYS})  # fmt: skip
+                    rows.append(row)
+                    print(f"{'backlash' if backlash else '02 bench'} {obj:13s} {lim:4.2f} A "
+                          f"{arm:5s}: flight {row['flight']}, rise {row['com_rise'] * 100:5.2f} "
+                          f"cm, vz_to {row['com_vz_takeoff']:+.2f}, flight "
+                          f"{(row['flight_time'] or 0) * 1000:3.0f} ms, trunk "
+                          f"{row['dist_trunk'] * 100:5.1f} cm, kneel {row['kneel']}, score "
+                          f"{row['fitness'] * 100:5.1f} cm | d_head {p['d_head'] * 1000:+.0f} ms",
+                          flush=True)  # fmt: skip
+        (OUT / f"headstill{'_bl' if backlash else ''}.json").write_text(json.dumps(rows, indent=1))
+        return rows
+    finally:
+        OUT, C.make_bench = out0, make
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("mode", choices=("stand", "standgap", "run", "check", "baseline", "report"))
+    ap.add_argument("mode", choices=("stand", "standgap", "run", "check", "baseline", "report",
+                                     "headstill"))  # fmt: skip
+    ap.add_argument("--backlash", action="store_true", help="headstill on the backlash bench")
     ap.add_argument("--sprint", choices=sorted(SPRINTS))
     ap.add_argument("--arm", choices=("head", "locked"), default="head")
     ap.add_argument("--procs", type=int, default=16)
@@ -603,6 +652,8 @@ def main() -> None:
         check(a.sprint, a.arm, a.procs)
     elif a.mode == "baseline":
         baseline(a.procs)
+    elif a.mode == "headstill":
+        headstill(a.backlash)
     else:
         report()
 

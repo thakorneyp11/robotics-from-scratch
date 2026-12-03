@@ -273,26 +273,29 @@ def _bl_init():
     C.make_bench = make
 
 
-def standbl(procs: int) -> None:
+def standbl(procs: int, *, arm: str = "head") -> None:
+    """arm "locked" (keyword-only): the same search with neck and head held at stance (the
+    head params 0, jump_ceiling.stand_run's locked arm); its files get the "locked_" tag."""
     import jump_ceiling as J
 
     J.OUT = OUT / "standbl"
-    tasks = [dict(limit=lim, seed=s, objective="distance_feet", arm="head")
+    tasks = [dict(limit=lim, seed=s, objective="distance_feet", arm=arm)
              for lim in BL_LIMITS for s in BL_SEEDS]  # fmt: skip
     with mp.get_context("fork").Pool(min(procs, len(tasks)), initializer=_bl_init) as pool:
         res = pool.map(J.stand_run, tasks, chunksize=1)
-        # the no-backlash bests (jump0) re-scored on the backlash robot
-        trans = pool.map(_rescore, BL_LIMITS)
+        # the no-backlash bests (jump0) re-scored on the backlash robot (head arm only)
+        trans = pool.map(_rescore, BL_LIMITS) if arm == "head" else []
     for lim in BL_LIMITS:
         rr = [r["best"] for r in res if r["limit"] == lim]
         top = max(rr, key=lambda b: b["fitness"])
-        tr = next(t for t in trans if t["limit"] == lim)
-        print(f"{lim} A backlash: best distance_feet {top['fitness'] * 100:.1f} cm (trunk "
+        tr = next((t for t in trans if t["limit"] == lim), None)
+        print(f"{lim} A backlash{'' if arm == 'head' else ', ' + arm}: best distance_feet "
+              f"{top['fitness'] * 100:.1f} cm (trunk "
               f"{top['dist_trunk'] * 100:.1f}, rise {top['com_rise'] * 100:.2f} cm, vz_to "
               f"{top['com_vz_takeoff']:.2f}, flight {top['flight_time'] * 1000:.0f} ms); per seed "
               + " ".join(f"{b['fitness'] * 100:.1f}" for b in rr)
-              + f" | no-backlash best re-scored here: {tr['fitness'] * 100:.1f} cm "
-              f"(vz_to {tr['com_vz_takeoff']:.2f})", flush=True)  # fmt: skip
+              + (f" | no-backlash best re-scored here: {tr['fitness'] * 100:.1f} cm "
+                 f"(vz_to {tr['com_vz_takeoff']:.2f})" if tr else ""), flush=True)  # fmt: skip
 
 
 def _rescore(lim: float) -> dict:
@@ -563,6 +566,7 @@ def main() -> None:
     ap.add_argument("--seed0", type=int, default=300, help="lip: first of 5 seeds")
     ap.add_argument("--name", default="lip", help="lip: output data/research/<name>.jsonl")
     ap.add_argument("--current", type=float, help="lip: motor current limit, A (default 1.75)")
+    ap.add_argument("--arm", default="head", choices=("head", "locked"), help="standbl: arm")
     a = ap.parse_args()
     if a.mode == "decompose":
         decompose(a.procs)
@@ -577,7 +581,7 @@ def main() -> None:
     elif a.mode == "lip":
         lip(a.procs, a.onnx, a.width, a.seed0, a.name, a.current)
     else:
-        standbl(a.procs)
+        standbl(a.procs, arm=a.arm)
 
 
 if __name__ == "__main__":
