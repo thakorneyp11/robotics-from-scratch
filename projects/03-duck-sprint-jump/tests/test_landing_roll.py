@@ -1,0 +1,155 @@
+"""Part 4 step 0: landing_roll.score (the gate, on synthetic arrays: no sim) and chain.py's
+post-leap phases (one E3 trial in the CPU sim; skipped without the gitignored E3 ONNX).
+
+03's scripts are top-level modules in its folder (not a package): appended to sys.path here.
+"""
+
+import sys
+from pathlib import Path
+
+import common  # noqa: F401  (headless GL setup; import before mujoco)
+
+import numpy as np
+import pytest
+
+HERE = Path(__file__).resolve().parent.parent
+if str(HERE) not in sys.path:
+    sys.path.append(str(HERE))
+
+pytest.importorskip("ducks.microduck", reason="rfs-01-duck-brain is not installed")
+pytest.importorskip("bam", reason="BAM (better-actuator-models) is not installed")
+import chain  # noqa: E402
+import landing_roll as LRL  # noqa: E402
+
+DT = LRL.SIM_DT
+STAND_Z = 0.1157
+
+
+def rot(axis: int, angle: np.ndarray) -> np.ndarray:
+    """(n, 3, 3) rotations about world axis 0 (x) / 1 (y) by angle (rad)."""
+    c, s = np.cos(angle), np.sin(angle)
+    R = np.zeros((len(angle), 3, 3))
+    i, j = [(1, 2), (2, 0)][axis]
+    R[:, axis, axis] = 1.0
+    R[:, i, i], R[:, i, j], R[:, j, i], R[:, j, j] = c, -s, s, c
+    return R
+
+
+def arrays(R: np.ndarray, sup: bool | np.ndarray = True, z: float = STAND_Z) -> dict:
+    """extract()-shaped arrays for a trunk following R, angular velocity from R as extract()
+    computes it."""
+    n = len(R)
+    rel = R[1:] @ np.transpose(R[:-1], (0, 2, 1))
+    v = 0.5 * np.stack([rel[:, 2, 1] - rel[:, 1, 2], rel[:, 0, 2] - rel[:, 2, 0],
+                        rel[:, 1, 0] - rel[:, 0, 1]], -1)  # fmt: skip
+    s = np.linalg.norm(v, axis=1)
+    th = np.arctan2(s, (np.trace(rel, axis1=1, axis2=2) - 1) / 2)
+    w = np.zeros((n, 3))
+    w[:-1] = v * np.where(s > 1e-12, th / np.maximum(s, 1e-12), 1.0)[:, None] / DT
+    base = np.zeros((n, 3))
+    base[:, 2] = z
+    return dict(R=R, w=w, wb=np.einsum("nji,nj->ni", R, w), base=base,
+                sup=np.broadcast_to(np.asarray(sup), (n,)).copy(),
+                jaw_top=np.zeros(n, bool), jaw_any=np.zeros(n, bool),
+                head_z=np.zeros(n))  # fmt: skip
+
+
+def full_turn(n_roll: int = 400, n_hold: int = 400) -> np.ndarray:
+    return np.r_[np.linspace(0, 2 * np.pi, n_roll), np.full(n_hold, 2 * np.pi)]
+
+
+def test_supported_forward_roll_reads_360():
+    s = LRL.score(arrays(rot(1, full_turn())), 0, 0, STAND_Z)
+    assert s["rot"] == pytest.approx(360.0, abs=0.5)
+    assert s["rot_pollen"] == pytest.approx(360.0, abs=0.5)  # pure pitch: flat, body y = world y
+    assert s["roll"] and s["upright"] and s["up_start_s"] == pytest.approx(380 * DT, abs=0.1)
+
+
+def test_airborne_rotation_is_not_counted():
+    s = LRL.score(arrays(rot(1, full_turn()), sup=False), 0, 0, STAND_Z)
+    assert s["rot"] == pytest.approx(0.0, abs=1e-9)
+    assert s["rot_ungated"] == pytest.approx(360.0, abs=0.5)
+    assert not s["roll"] and s["upright_no_roll"]
+
+
+def test_sideways_roll_is_not_forward_rotation():
+    s = LRL.score(arrays(rot(0, full_turn())), 0, 0, STAND_Z)
+    assert abs(s["rot"]) < 1e-6 and not s["roll"]
+
+
+def test_backward_roll_reads_0_and_the_sign_is_nose_down():
+    s = LRL.score(arrays(rot(1, -full_turn())), 0, 0, STAND_Z)
+    assert s["rot"] == pytest.approx(0.0, abs=1e-9)
+    R = rot(1, np.array([0.3]))  # +y: the up axis tilts to +x (forward lean) = +pitch
+    assert LRL.signed(R)["pitch"][0] == pytest.approx(np.degrees(0.3))
+
+
+def test_upright_needs_height_and_a_full_second():
+    low = LRL.score(arrays(rot(1, full_turn()), z=0.8 * STAND_Z), 0, 0, STAND_Z)
+    assert low["roll"] and not low["upright"]
+    short = LRL.score(arrays(rot(1, full_turn(n_hold=150))), 0, 0, STAND_Z)
+    assert short["roll"] and not short["upright"]
+
+
+def test_walkon_measured_after_the_upright_hold():
+    a = arrays(rot(1, full_turn(n_hold=1200)))
+    a["base"][1000:, 0] = np.linspace(0, 0.35, 600)
+    s = LRL.score(a, 0, 0, STAND_Z, walk=(999, 1599))
+    assert s["walkon"] and s["recovered"] is False  # no head contact in the synthetic roll
+    a["jaw_top"][100] = True
+    assert LRL.score(a, 0, 0, STAND_Z, walk=(999, 1599))["recovered"]
+
+
+# --- chain.py post-leap phases (CPU sim) -----------------------------------------------------
+E3 = HERE / "data/training/leapspot2_1a75/iter_1500.onnx"
+SPRINT = HERE / "data/training/sprint_any_1a75/iter_1499.onnx"
+needs_e3 = pytest.mark.skipif(
+    not (E3.exists() and SPRINT.exists() and chain.ROULADE_ONNX.exists()),
+    reason="E3 leap / sprint ONNX or roulade.onnx missing (gitignored data)",
+)
+
+
+def e3_trial(**kw) -> chain.Trial:
+    """The probe's E3 seed 318, R 1.2 m (recovered with the roulade at touch + 0.1 s, W 3 s)."""
+    return chain.Trial(0.25, 1.2, str(SPRINT), leap=str(E3), max_current=1.75, seed=318,
+                       record=True, full=True, **kw)  # fmt: skip
+
+
+def test_post_is_off_by_default():
+    t = chain.Trial(0.25, 1.2, "x")
+    assert t.post is None
+    with pytest.raises(TypeError):  # keyword-only
+        chain.Trial(0.25, 1.2, "x", None, "stand", 1.0, 0, True, True, 0.1, False, False, False,
+                    "", None, False, "distance", None, 0.0, 1.0, None, "roulade")  # fmt: skip
+
+
+@needs_e3
+def test_roulade_phase_hand_off():
+    base = chain.run(e3_trial())
+    # the first control step that observes the first far touch, + 0.1 s (landing_roll's
+    # "touch+0.1" trigger)
+    k_land = next(s["k"] for s in base["steps"] if s["phase"] == "leap" and s["landing"]) + 6
+    w = 3.0
+    out = chain.run(e3_trial(post="roulade", post_trigger="step", post_k=k_land, post_w=w))
+    s, steps = out["summary"], out["steps"]
+    assert s["post_fired"] and s["post_k0"] == k_land and not s["fell_in_pit"]
+    # everything before the swap is the leap-only trial, bit for bit
+    n = 4 * k_land
+    assert np.array_equal(out["qpos"][:n], base["qpos"][:n])
+    phases = [st["phase"] for st in steps[k_land:]]
+    n_post, n_stand = round(w / 0.02), round(1.0 / 0.02)
+    assert phases[:n_post] == ["post"] * n_post
+    assert phases[n_post : n_post + n_stand] == ["stand"] * n_stand
+    walk = [st for st in steps if st["phase"] == "walkon"]
+    assert len(walk) == round(3.0 / 0.02) and steps[-1]["phase"] == "walkon"
+    for st in steps[k_land:]:
+        c = st["command"]
+        want = np.zeros(13)
+        if st["phase"] == "walkon":
+            want[0] = np.float32(0.3)  # the command is float32
+        assert np.array_equal(c, want), (st["k"], st["phase"])
+    # the roulade's first observation carries the leap's last action
+    last = steps[k_land - 1]["action"]
+    assert np.allclose(steps[k_land]["obs"][chain.FF_LAST], last)
+    assert steps[k_land - 1]["command"][3] != 0.0  # the leap's live distance slot ...
+    assert steps[k_land]["command"][3] == 0.0  # ... is zero for the roulade
