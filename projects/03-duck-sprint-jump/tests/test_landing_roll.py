@@ -178,3 +178,27 @@ def test_roulade_phase_hand_off():
     assert np.allclose(steps[k_land]["obs"][chain.FF_LAST], last)
     assert steps[k_land - 1]["command"][3] != 0.0  # the leap's live distance slot ...
     assert steps[k_land]["command"][3] == 0.0  # ... is zero for the roulade
+
+
+def test_gate1a_heading_roll_matches_touch_state():
+    """landing_gate1a.heading_roll (the step 1a diagnosis's switch / take-off states) on random
+    rotations: the same yaw and own-frame roll as landing_roll.touch_state's td_yaw /
+    td_roll_h."""
+    import landing_gate1a as G
+
+    rng = np.random.default_rng(0)
+    q = rng.standard_normal((50, 4))
+    q /= np.linalg.norm(q, axis=1, keepdims=True)
+    w, x, y, z = q.T
+    R = np.stack([
+        np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], -1),
+        np.stack([2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], -1),
+        np.stack([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], -1),
+    ], 1)  # fmt: skip
+    yaw, roll = G.heading_roll(R)
+    a = dict(R=R, w=np.zeros((50, 3)), wb=np.zeros((50, 3)), com=np.zeros((50, 3)),
+             sup=np.ones(50, bool), i_to=None)  # fmt: skip
+    scene = type("Scene", (), {"far_x": 0.0})()
+    for i in range(1, 50):
+        ts = LRL.touch_state({**a, "fi": i}, scene)
+        assert abs(ts["td_yaw"] - yaw[i]) < 1e-9 and abs(ts["td_roll_h"] - roll[i]) < 1e-9

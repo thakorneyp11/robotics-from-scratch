@@ -31,6 +31,20 @@ and skipped by id), <key>_gate.json; `compare` prints the table of every key don
       --onnx data/training/leapsquare_1a75_pilot/iter_0349.onnx
   uv run --no-sync python landing_gate1a.py compare
   uv run --no-sync python landing_gate1a.py sheet --key p349 --onnx ...  # typical arm C landing
+
+The step 1a diagnosis (data/landroll/step1a_diag/; keyword-only, every default above unchanged):
+--seeds / --width / --out pick the trial set and the output folder; --diag also stores, on
+EVERY arm A trial with a far touch (not only "j"), the heading (yaw) and own-frame roll
+(mdp_leap.heading_roll's definitions) at the sprint -> leap switch (the state the first leap
+step observes), at the take-off (the last run-up contact before the first far touch), at the
+first far touch (physics step) and at the end of that touch's control step (where the GPU's
+jump_square reads it), and the control step at which the COM is COM_PAST past the far edge;
+--triggers runs arm C at other hand-offs (touch+0.2, touch+0.3, com3), each in its own file;
+`decompose` prints where the yaw and the roll come from.
+
+  uv run --no-sync python landing_gate1a.py run --key e3_w20 --width 0.20 --diag \
+      --out data/landroll/step1a_diag --onnx data/training/leapspot2_1a75/iter_1500.onnx
+  uv run --no-sync python landing_gate1a.py decompose --key e3_w20 --out data/landroll/step1a_diag
 """
 
 from __future__ import annotations
@@ -54,6 +68,10 @@ SEEDS = tuple(range(315, 325))  # the tuning set (pilot gate); the full run: 400
 TRIGGER = "touch+0.1"
 W = 3.0
 PILOT = dict(stayed=40, roll_lt=44.0, rec_gt=2)  # STATE.md, fixed
+# the diagnosis's later hand-offs (control steps after the touch's control step), and "com3":
+# the first control step whose state has the whole-robot COM COM_PAST past the far edge
+LATE_TRIGGERS = {"touch+0.2": 10, "touch+0.3": 15}
+COM_PAST = 0.03
 
 
 def trial(onnx: str, runup: float, seed: int, width: float = WIDTH) -> chain.Trial:
@@ -62,14 +80,62 @@ def trial(onnx: str, runup: float, seed: int, width: float = WIDTH) -> chain.Tri
     return L._trial_of(cfg, width, seed)
 
 
+def heading_roll(R: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(yaw, roll_own) in degrees of trunk rotation matrices (..., 3, 3): the heading of the
+    body x axis against +x and the lean of the body up axis to its own right in the heading
+    frame (mdp_leap.heading_roll; landing_roll.touch_state's td_yaw / td_roll_h)."""
+    yaw = np.arctan2(R[..., 1, 0], R[..., 0, 0])
+    uh_y = -np.sin(yaw) * R[..., 0, 2] + np.cos(yaw) * R[..., 1, 2]
+    return np.degrees(yaw), np.degrees(np.arcsin(np.clip(-uh_y, -1.0, 1.0)))
+
+
+def _wrap(d: float) -> float:
+    return (d + 180.0) % 360.0 - 180.0
+
+
+def diag_states(a: dict, steps: list[dict], far_x: float) -> dict:
+    """--diag: the heading and own-frame roll at the switch, take-off, first far touch and the end
+    of the touch's control step, the signed changes between them, and the com3 trigger step."""
+    yaw, roll = heading_roll(a["R"])
+    out = {}
+    k_sw = next((s["k"] for s in steps if s["phase"] == "leap"), None)
+    pts = {"sw": LR.DECIM * k_sw - 1 if k_sw else None, "to": a["i_to"], "td": a["fi"]}
+    if a["fi"] is not None:
+        k_touch = a["fi"] // LR.DECIM + 1
+        pts["tdk"] = min(LR.DECIM * k_touch - 1, len(yaw) - 1)
+    for n, i in pts.items():
+        out[f"{n}_i"] = i
+        out[f"{n}_yaw"] = float(yaw[i]) if i is not None else None
+        out[f"{n}_roll_h"] = float(roll[i]) if i is not None else None
+    if k_sw:
+        out["sw_d"] = next(s["d"] for s in steps if s["k"] == k_sw)
+    for a_, b_ in (("sw", "to"), ("to", "td"), ("sw", "td")):
+        for q in ("yaw", "roll_h"):
+            va, vb = out.get(f"{a_}_{q}"), out.get(f"{b_}_{q}")
+            out[f"d_{a_}_{b_}_{q}"] = _wrap(vb - va) if va is not None and vb is not None else None
+    out["k_com3"] = None
+    if a["fi"] is not None:
+        past = np.nonzero(a["com"][a["fi"] :, 0] >= far_x + COM_PAST)[0]
+        if len(past):
+            out["k_com3"] = int((a["fi"] + past[0]) // LR.DECIM + 1)
+    return out
+
+
 def _arm_a(job: dict) -> dict:
-    t = trial(job["onnx"], job["runup"], job["seed"])
+    t = trial(job["onnx"], job["runup"], job["seed"], job.get("width", WIDTH))
     out = chain.run(t)
     s, qs = out["summary"], out["qpos"]
     row = dict(id=job["id"], key=job["key"], seed=job["seed"], runup=job["runup"],
                cls=L.classify(s)[0], at_rest=bool(s.get("at_rest")),
                fell_in_pit=bool(s.get("fell_in_pit")), rise=s.get("jq_rise"),
                vz_to=s.get("jq_vz_to"))  # fmt: skip
+    if job.get("diag"):
+        scene = chain.scene_for(t)
+        a = LR.extract(qs, scene)
+        row.update(width=t.width, **diag_states(a, out["steps"], scene.far_x))
+        if row["cls"] != "j" and a["fi"] is not None:
+            row.update(first_kind=a["first"][0], first_body=a["first"][1],
+                       first_x=a["first"][2])  # fmt: skip
     if row["cls"] != "j":
         return row
     scene = chain.scene_for(t)
@@ -82,11 +148,18 @@ def _arm_a(job: dict) -> dict:
     return row
 
 
+def _post_k(A: dict, trigger: str) -> int | None:
+    if trigger == "com3":
+        return A.get("k_com3")
+    return A["k_touch"] + {**LR.TRIG_STEPS, **LATE_TRIGGERS}[trigger]
+
+
 def _arm_c(job: dict) -> dict:
     A = job["a"]
-    t = dataclasses.replace(trial(job["onnx"], A["runup"], A["seed"]), post="roulade", post_w=W,
-                            post_walk_onnx=LR.VELSTAND_POLLEN, post_trigger="step",
-                            post_k=A["k_touch"] + LR.TRIG_STEPS[TRIGGER])  # fmt: skip
+    trig = job.get("trigger", TRIGGER)
+    t = dataclasses.replace(trial(job["onnx"], A["runup"], A["seed"], job.get("width", WIDTH)),
+                            post="roulade", post_w=W, post_walk_onnx=LR.VELSTAND_POLLEN,
+                            post_trigger="step", post_k=_post_k(A, trig))  # fmt: skip
     out = chain.run(t)
     s, qs = out["summary"], out["qpos"]
     a = LR.extract(qs, chain.scene_for(t))
@@ -94,6 +167,9 @@ def _arm_c(job: dict) -> dict:
                fell_in_pit=bool(s["fell_in_pit"]), fell_in_gap=s.get("fell_in_gap"),
                post_fired=s["post_fired"], post_k0=s["post_k0"], fi=a["fi"],
                same_touch=a["fi"] == A["fi"])  # fmt: skip
+    if trig != TRIGGER:
+        row.update(trigger=trig, post_k=t.post_k,
+                   offset_s=(t.post_k - A["k_touch"]) * LR.DECIM * LR.SIM_DT)  # fmt: skip
     if a["fi"] is None or a["i_to"] is None:
         row.update(recovered=False, rec_world=False, no_touch=True)
         return row
@@ -111,9 +187,13 @@ def _med_abs(rows, k):
     return float(np.median(v)) if v else None
 
 
-def summarise(key: str) -> dict:
-    A = LR._jsonl(OUT / f"{key}_arm_a.jsonl")
-    C = LR._jsonl(OUT / f"{key}_arm_c.jsonl")
+def _c_name(key: str, trigger: str = TRIGGER) -> str:
+    return f"{key}_arm_c.jsonl" if trigger == TRIGGER else f"{key}_arm_c_{trigger}.jsonl"
+
+
+def summarise(key: str, *, out: Path = OUT, trigger: str = TRIGGER) -> dict:
+    A = LR._jsonl(out / f"{key}_arm_a.jsonl")
+    C = LR._jsonl(out / _c_name(key, trigger))
     j = [r for r in A if r["cls"] == "j"]
     crit = ("roll", "head_top", "upright", "walkon")
     g = dict(
@@ -139,26 +219,102 @@ def summarise(key: str) -> dict:
                            and g["med_abs_roll_h"] < PILOT["roll_lt"],
                            recovered=g["recovered"] > PILOT["rec_gt"])  # fmt: skip
     g["pilot_pass"] = all(g["pilot_gate"].values())
-    (OUT / f"{key}_gate.json").write_text(json.dumps(g, indent=1))
+    if out != OUT or trigger != TRIGGER:  # the diagnosis: recoveries per seed, the hand-off
+        g["trigger"] = trigger
+        g["recovered_by_seed"] = {str(s): sum(bool(r.get("recovered")) for r in C
+                                              if r["seed"] == s)
+                                  for s in sorted({r["seed"] for r in A})}  # fmt: skip
+        g["stayed_by_seed"] = {str(s): sum(r["cls"] == "j" for r in A if r["seed"] == s)
+                               for s in sorted({r["seed"] for r in A})}  # fmt: skip
+        offs = [r["offset_s"] for r in C if r.get("offset_s") is not None]
+        g["offset_s_median"] = float(np.median(offs)) if offs else None
+    name = f"{key}_gate.json" if trigger == TRIGGER else f"{key}_gate_{trigger}.json"
+    (out / name).write_text(json.dumps(g, indent=1))
     return g
 
 
-def run_mode(key: str, onnx: str, procs: int) -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
+def run_mode(key: str, onnx: str, procs: int, *, seeds=SEEDS, width: float = WIDTH,
+             out: Path = OUT, triggers=(TRIGGER,), diag: bool = False) -> None:  # fmt: skip
+    """The gate (defaults: step 1a's). Keyword-only: the seeds, the gap width, the output folder,
+    the arm C hand-offs (TRIGGER, LR.TRIG_STEPS / LATE_TRIGGERS keys or "com3"; none: arm A
+    only) and --diag's extra arm A states (diag_states). Arm A rows are cached per key."""
+    out.mkdir(parents=True, exist_ok=True)
     if not (HERE / onnx).exists():
         raise SystemExit(f"no {onnx}")
     sz = LR.stand_z()
     jobs = [dict(id=f"{key}|{s}|{r}", key=key, onnx=onnx, runup=r, seed=s)
-            for s in SEEDS for r in L.LIP_R]  # fmt: skip
-    A = LR._run_pool(_arm_a, jobs, OUT / f"{key}_arm_a.jsonl", procs)
-    jobs = [dict(id=r["id"], a=r, onnx=onnx, stand_z=sz) for r in A if r["cls"] == "j"]
-    LR._run_pool(_arm_c, jobs, OUT / f"{key}_arm_c.jsonl", procs)
-    print(json.dumps(summarise(key), indent=1), flush=True)
+            for s in seeds for r in L.LIP_R]  # fmt: skip
+    if width != WIDTH or diag:
+        for j in jobs:
+            j.update(width=width, diag=diag)
+    A = LR._run_pool(_arm_a, jobs, out / f"{key}_arm_a.jsonl", procs)
+    for trig in triggers:
+        jobs = [dict(id=r["id"] if trig == TRIGGER else f"{r['id']}|{trig}", a=r, onnx=onnx,
+                     stand_z=sz) for r in A if r["cls"] == "j"]  # fmt: skip
+        if width != WIDTH or trig != TRIGGER:
+            for j in jobs:
+                j.update(width=width, trigger=trig)
+        skip = [j for j in jobs if _post_k(j["a"], trig) is None]
+        if skip:
+            print(f"{trig}: {len(skip)} trials never reach the trigger (skipped)", flush=True)
+        jobs = [j for j in jobs if _post_k(j["a"], trig) is not None]
+        LR._run_pool(_arm_c, jobs, out / _c_name(key, trig), procs)
+        print(json.dumps(summarise(key, out=out, trigger=trig), indent=1), flush=True)
 
 
-def compare_mode() -> None:
-    keys = sorted(p.name[: -len("_arm_a.jsonl")] for p in OUT.glob("*_arm_a.jsonl"))
-    gs = [summarise(k) for k in keys]
+def decompose(key: str, *, out: Path = OUT) -> dict:
+    """--diag's arm A states of one key: per population (j = jumped & stayed; hij = the far top
+    first = the GPU's clear; all = every trial that switched), the median |.| and the signed
+    median of yaw and own-frame roll at switch / take-off / touch / touch's control step end, the
+    mean |.| (square_stats' statistic), and the medians of the signed per-trial changes."""
+    A = [r for r in LR._jsonl(out / f"{key}_arm_a.jsonl") if "sw_yaw" in r]
+    pops = {"j": [r for r in A if r["cls"] == "j"], "hij": [r for r in A if r["cls"] in "hij"],
+            "all": [r for r in A if r.get("sw_yaw") is not None]}  # fmt: skip
+    res = {"key": key, "n": len(A), "width": A[0].get("width") if A else None}
+    for pn, rows in pops.items():
+        p = {"n": len(rows)}
+        for pt in ("sw", "to", "td", "tdk"):
+            for q in ("yaw", "roll_h"):
+                k = f"{pt}_{q}"
+                v = [r[k] for r in rows if r.get(k) is not None]
+                if v:
+                    p[k] = dict(med_abs=round(float(np.median(np.abs(v))), 2),
+                                mean_abs=round(float(np.mean(np.abs(v))), 2),
+                                med=round(float(np.median(v)), 2), n=len(v))  # fmt: skip
+        for d in ("d_sw_to", "d_to_td", "d_sw_td"):
+            for q in ("yaw", "roll_h"):
+                k = f"{d}_{q}"
+                v = [r[k] for r in rows if r.get(k) is not None]
+                if v:
+                    a = np.abs(v)
+                    p[k] = dict(med=round(float(np.median(v)), 2),
+                                med_abs=round(float(np.median(a)), 2), n=len(v))  # fmt: skip
+        res[pn] = p
+    (out / f"{key}_decompose.json").write_text(json.dumps(res, indent=1))
+    return res
+
+
+def decompose_mode(keys, *, out: Path) -> None:
+    for key in keys:
+        r = decompose(key, out=out)
+        print(f"\n{key} (width {r['width']}, {r['n']} trials)")
+        for pn in ("j", "hij", "all"):
+            p = r[pn]
+            cells = []
+            for pt in ("sw", "to", "td", "tdk"):
+                y, ro = p.get(f"{pt}_yaw"), p.get(f"{pt}_roll_h")
+                if y:
+                    cells.append(f"{pt} |yaw| {y['med_abs']:5.1f} (mean {y['mean_abs']:5.1f}, "
+                                 f"signed {y['med']:+6.1f}) |roll_h| {ro['med_abs']:5.1f} "
+                                 f"(mean {ro['mean_abs']:5.1f})")  # fmt: skip
+            dl = [f"{d}: yaw {p[f'{d}_yaw']['med']:+.1f} roll_h {p[f'{d}_roll_h']['med']:+.1f}"
+                  for d in ("d_sw_to", "d_to_td") if f"{d}_yaw" in p]  # fmt: skip
+            print(f"  {pn:3s} n={p['n']:3d}\n    " + "\n    ".join(cells + dl))
+
+
+def compare_mode(*, out: Path = OUT) -> None:
+    keys = sorted(p.name[: -len("_arm_a.jsonl")] for p in out.glob("*_arm_a.jsonl"))
+    gs = [summarise(k, out=out) for k in keys]
     rows = [("jumped & stayed /130", "stayed"), ("median |roll_h| at touch", "med_abs_roll_h"),
             ("median |yaw| at touch", "med_abs_yaw"),
             ("median |yaw| at take-off", "med_yaw_takeoff"),
@@ -228,17 +384,29 @@ def sheet_mode(key: str, onnx: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("mode", choices=("run", "compare", "sheet"))
-    ap.add_argument("--key")
+    ap.add_argument("mode", choices=("run", "compare", "sheet", "decompose"))
+    ap.add_argument("--key", nargs="+", help="one key (run / sheet); one or more (decompose)")
     ap.add_argument("--onnx", help="the leap ONNX, relative to this project")
     ap.add_argument("--procs", type=int, default=12)
+    ap.add_argument("--seeds", nargs="+", type=int, default=list(SEEDS))
+    ap.add_argument("--width", type=float, default=WIDTH)
+    ap.add_argument("--out", type=Path, default=OUT, help="output folder (default step 1a's)")
+    ap.add_argument("--triggers", nargs="*", default=[TRIGGER],
+                    help="arm C hand-offs: touch+0.1 (default), touch+0.2, touch+0.3, com3; "
+                    "none = arm A only")  # fmt: skip
+    ap.add_argument("--diag", action="store_true", help="arm A: diag_states on every trial")
     a = ap.parse_args()
+    out = a.out if a.out.is_absolute() else HERE / a.out
+    key = a.key[0] if a.key else None
     if a.mode == "run":
-        run_mode(a.key, a.onnx, a.procs)
+        run_mode(key, a.onnx, a.procs, seeds=tuple(a.seeds), width=a.width, out=out,
+                 triggers=tuple(a.triggers), diag=a.diag)  # fmt: skip
     elif a.mode == "sheet":
-        sheet_mode(a.key, a.onnx)
+        sheet_mode(key, a.onnx)
+    elif a.mode == "decompose":
+        decompose_mode(a.key, out=out)
     else:
-        compare_mode()
+        compare_mode(out=out)
 
 
 if __name__ == "__main__":
