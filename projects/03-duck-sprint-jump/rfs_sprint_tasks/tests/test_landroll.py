@@ -5,6 +5,7 @@ spawns a bank state at its own tile's far edge with the CPU gate's accumulator a
 action, keeps the actor's command slots zero, its head sensor sees the head on the floor, and the
 roulade's standing composite reads ~1 at HOME on this robot."""
 
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -221,3 +222,210 @@ def test_standing_composite_is_about_one_at_home(env):
         env, target_height=R.STAND_Z, height_std=0.04, upright_std=0.40, pose_std=0.40,
         joint_indices=R._LEG_JOINTS)  # fmt: skip
     assert float(score.min()) > 0.99
+
+
+# --- pilot 2: the end-of-episode outcome (Rfs-LandRoll2) ----------------------------------------
+Z_MIN = R.UPRIGHT_Z_FRAC * R.STAND_Z
+HOLD = round(M.OUTCOME_HOLD_S / DT)  # 50 control steps
+KW = dict(win=R.OUTCOME_WIN, lose=R.OUTCOME_LOSE, z_min=Z_MIN)
+
+
+def outcome_env(n=1, bank=True):
+    data = SimpleNamespace(
+        projected_gravity_b=torch.tensor([[0.0, 0.0, -1.0]]).repeat(n, 1),
+        root_link_pos_w=torch.tensor([[0.0, 0.0, R.STAND_Z]]).repeat(n, 1),
+    )
+    term = SimpleNamespace(terminated=torch.zeros(n, dtype=torch.bool),
+                           time_outs=torch.zeros(n, dtype=torch.bool))  # fmt: skip
+    z = torch.zeros(n)
+    env = SimpleNamespace(num_envs=n, device="cpu", common_step_counter=0, step_dt=DT,
+                          episode_length_buf=torch.zeros(n, dtype=torch.long),
+                          max_episode_length=250, termination_manager=term,
+                          scene=_Scene(entities={"robot": SimpleNamespace(data=data)},
+                                       env_origins=torch.zeros(n, 3)),
+                          _roulade_accum=z.clone(), _roulade_paid=z.clone(),
+                          _roulade_max=torch.full((n,), math.radians(300.0)),
+                          _roulade_head_latch=torch.ones(n, dtype=torch.bool))  # fmt: skip
+    M.landroll_state(env)["bank_idx"][:] = 0 if bank else -1
+    return env, data
+
+
+def _tick(env):
+    env.common_step_counter += 1
+    env.episode_length_buf += 1
+
+
+def outcome_episode(
+    monkeypatch,
+    steps=60,
+    up_from=0,
+    tilt_deg=0.0,
+    z=R.STAND_Z,
+    latch=True,
+    rolled_from=0,
+    bank=True,
+    pit_last=False,
+):
+    """One episode of `steps` control steps ending on a time-out: upright from step up_from on
+    (tilt_deg, z), the frontier past 270 deg from rolled_from on -> reward units per step."""
+    monkeypatch.setattr(M, "_update_accum", lambda env, asset: None)
+    env, data = outcome_env(bank=bank)
+    env._roulade_head_latch[:] = latch
+    out = []
+    for i in range(steps):
+        _tick(env)
+        last = i == steps - 1
+        env.termination_manager.time_outs[:] = last
+        env.termination_manager.terminated[:] = last and pit_last
+        up = i >= up_from
+        t = math.radians(tilt_deg if up else 60.0)
+        data.projected_gravity_b[:] = torch.tensor([math.sin(t), 0.0, -math.cos(t)])
+        data.root_link_pos_w[:, 2] = z if up else 0.05
+        env._roulade_max[:] = math.radians(300.0 if i >= rolled_from else 100.0)
+        out.append(float(M.landroll_outcome(env, **KW)[0]) * DT)
+    return out
+
+
+def test_outcome_pays_win_on_the_time_out_step_only(monkeypatch):
+    r = outcome_episode(monkeypatch, steps=60, up_from=60 - HOLD)
+    assert r[-1] == pytest.approx(R.OUTCOME_WIN)
+    assert all(v == 0.0 for v in r[:-1])
+
+
+def test_outcome_needs_the_full_hold(monkeypatch):
+    r = outcome_episode(monkeypatch, steps=60, up_from=60 - HOLD + 1)
+    assert r[-1] == pytest.approx(R.OUTCOME_LOSE)
+    assert all(v == 0.0 for v in r[:-1])
+
+
+def test_outcome_needs_the_latch_the_roll_and_the_stand(monkeypatch):
+    lose = pytest.approx(R.OUTCOME_LOSE)
+    assert outcome_episode(monkeypatch, latch=False)[-1] == lose
+    assert outcome_episode(monkeypatch, rolled_from=10**6)[-1] == lose  # never past 270
+    assert outcome_episode(monkeypatch, tilt_deg=25.0)[-1] == lose
+    assert outcome_episode(monkeypatch, z=Z_MIN - 0.002)[-1] == lose
+    win = outcome_episode(monkeypatch, tilt_deg=19.0, z=Z_MIN + 0.001)[-1]
+    assert win == pytest.approx(R.OUTCOME_WIN)
+
+
+def test_outcome_hold_counts_only_after_the_roll(monkeypatch):
+    # upright the whole episode, past 270 deg only for the last HOLD - 1 / HOLD steps
+    assert outcome_episode(monkeypatch, steps=80, rolled_from=80 - HOLD + 1)[-1] == (
+        pytest.approx(R.OUTCOME_LOSE)
+    )
+    assert outcome_episode(monkeypatch, steps=80, rolled_from=80 - HOLD)[-1] == (
+        pytest.approx(R.OUTCOME_WIN)
+    )
+
+
+def test_outcome_skips_pollen_spawns_and_pit_falls(monkeypatch):
+    assert outcome_episode(monkeypatch, bank=False) == [0.0] * 60
+    assert outcome_episode(monkeypatch, up_from=10**6, pit_last=True)[-1] == 0.0
+
+
+def test_outcome_run_restarts_with_the_episode(monkeypatch):
+    monkeypatch.setattr(M, "_update_accum", lambda env, asset: None)
+    env, _ = outcome_env()
+    for _ in range(HOLD + 5):  # a long upright run in the previous episode
+        _tick(env)
+        M.landroll_outcome(env, **KW)
+    assert int(M.landroll_state(env)["up_steps"][0]) == HOLD + 5
+    env.episode_length_buf[:] = 0  # the reset
+    _tick(env)
+    env.termination_manager.time_outs[:] = True  # an early time-out: the run is 1 step
+    r = M.landroll_outcome(env, **KW)
+    assert int(M.landroll_state(env)["up_steps"][0]) == 1
+    assert float(r[0]) * DT == pytest.approx(R.OUTCOME_LOSE)
+
+
+def test_outcome_is_step_guarded(monkeypatch):
+    monkeypatch.setattr(M, "_update_accum", lambda env, asset: None)
+    env, _ = outcome_env()
+    _tick(env)
+    M.landroll_outcome(env, **KW)
+    M.landroll_outcome(env, **KW)  # same control step: no second count
+    assert int(M.landroll_state(env)["up_steps"][0]) == 1
+
+
+def test_outcome_stats_read_the_paid_boolean(monkeypatch):
+    monkeypatch.setattr(M, "_update_accum", lambda env, asset: None)
+    env, _ = outcome_env(n=4)
+    M.landroll_state(env)["bank_idx"][:] = torch.tensor([0, 0, 0, -1])
+    env.termination_manager.terminated[:] = torch.tensor([False, False, True, False])
+    env.termination_manager.time_outs[:] = True
+    for i in range(HOLD):
+        _tick(env)
+        if i == HOLD - 1:
+            env._roulade_head_latch[1] = False  # env 1: no latch -> lose
+        r = M.landroll_outcome(env, **KW)
+    assert (r * DT).tolist() == pytest.approx([R.OUTCOME_WIN, R.OUTCOME_LOSE, 0.0, 0.0])
+    st = M.landroll_outcome_stats(env, torch.arange(4))
+    assert float(st["bank_success"]) == pytest.approx(1 / 3)
+    assert float(st["bank_timeout"]) == pytest.approx(2 / 3)
+
+
+def test_landroll2_cfg_is_landroll_plus_the_outcome():
+    base, cfg = R.make_landroll_env_cfg(), R.make_landroll_env_cfg(outcome=True)
+    assert set(cfg.rewards) - set(base.rewards) == {"landroll_outcome"}
+    for k, t in base.rewards.items():
+        assert (cfg.rewards[k].weight, cfg.rewards[k].params) == (t.weight, t.params), k
+    t = cfg.rewards["landroll_outcome"]
+    assert t.weight == 1.0 and t.params["win"] == 20.0
+    assert t.params["lose"] == pytest.approx(R.FALL_W * DT)  # = a pit fall
+    assert t.params["z_min"] == pytest.approx(0.1041, abs=5e-5)
+    assert cfg.is_finite_horizon and not base.is_finite_horizon
+    assert cfg.observations["critic"].terms["head_command"].func is M.edge_time_obs
+    assert base.observations["critic"].terms["head_command"].func is M.edge_obs
+    assert list(cfg.observations["actor"].terms) == list(base.observations["actor"].terms)
+    assert "landroll_outcome_stats" in cfg.curriculum
+    play = R.make_landroll_env_cfg(play=True, outcome=True)
+    assert "landroll_outcome_stats" not in play.curriculum
+
+
+def test_landroll2_task_registered():
+    import rfs_sprint_tasks.tasks  # noqa: F401
+    from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
+    from rfs_sprint_tasks.tasks.warmup import CriticWarmupRunner
+
+    assert R.TASK_LANDROLL2_1A75 in list_tasks()
+    assert load_env_cfg(R.TASK_LANDROLL2_1A75).is_finite_horizon
+    assert not load_env_cfg(R.TASK_LANDROLL_1A75).is_finite_horizon
+    assert load_rl_cfg(R.TASK_LANDROLL2_1A75).experiment_name == "rfs_landroll2_1a75"
+    assert load_runner_cls(R.TASK_LANDROLL2_1A75) is CriticWarmupRunner
+
+
+@pytest.fixture(scope="module")
+def env2():
+    if not BANK.exists():
+        pytest.skip(f"no bank at {BANK} (landroll_bank.py build)")
+    cfg = R.make_landroll_env_cfg(play=True, bank_prob=1.0, handoff_share=1.0, outcome=True)
+    cfg.scene.num_envs = 8
+    e = ManagerBasedRlEnv(cfg=cfg, device=DEVICE)
+    yield e
+    e.close()
+
+
+def test_landroll2_built_env_pays_on_the_time_out_step_without_bootstrap(env2):
+    from mjlab.rl import RslRlVecEnvWrapper
+
+    w = RslRlVecEnvWrapper(env2)
+    obs, _ = w.reset()
+    crit = obs["critic"]
+    assert crit.shape == (8, 76)
+    # critic head_command slots 1 / 2 (critic 67 / 68): episode share left 1.0, bank flag 1.0
+    assert torch.allclose(crit[:, 67:69], torch.ones(8, 2, device=env2.device))
+    idx = env2.reward_manager.active_terms.index("landroll_outcome")
+    env2.episode_length_buf[:] = env2.max_episode_length - 3
+    zero = torch.zeros(8, env2.action_manager.total_action_dim, device=env2.device)
+    paid = []
+    for _ in range(3):
+        _, _, dones, extras = w.step(zero)
+        assert "time_outs" not in extras  # finite horizon: no gamma V bootstrap at the time-out
+        paid.append(env2.reward_manager._step_reward[:, idx] * env2.step_dt)
+    assert float(torch.stack(paid[:2]).abs().max()) == 0.0
+    assert bool(dones.bool().all())
+    fell = env2.termination_manager.terminated
+    out = paid[-1][~fell]
+    near = lambda v: (out - v).abs() < 1e-4  # noqa: E731
+    assert bool((near(R.OUTCOME_LOSE) | near(R.OUTCOME_WIN)).all())
+    assert float(paid[-1][fell].abs().sum()) == 0.0

@@ -44,6 +44,17 @@ tl.TASKS["landroll_1a75"] = dict(
     run_name="landroll_1a75_s42",
     init_checkpoint=INIT_PT,
 )
+# pilot 2: + the end-of-episode outcome term (landroll_env_cfg outcome=True); the same init as
+# pilot 1 (the roulade actor, E3's critic layout), so the reward is the one thing that changes
+tl.TASKS["landroll2_1a75"] = dict(
+    tl._LEAP,
+    iterations=1500,
+    task_id="Rfs-LandRoll2-1A75-MicroDuck",
+    experiment="rfs_landroll2_1a75",
+    unit="duck-landroll2-1a75",
+    run_name="landroll2_1a75_s42",
+    init_checkpoint=INIT_PT,
+)
 
 
 def build_init() -> dict:

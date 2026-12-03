@@ -299,15 +299,16 @@ GATE_TRIGGER = "touch"  # the hand-off declared in RESUME.txt before any eval (o
 PILOT_1B = dict(recovered_ge=10, pit_le=40)  # STATE.md, fixed
 
 
-def gate_mode(onnx: str | None, name: str, procs: int) -> dict:
+def gate_mode(onnx: str | None, name: str, procs: int, *, out: Path = OUT) -> dict:
     """The 1b pilot gate (STATE.md, fixed): tuning seeds 315-324, 25 cm, the 130 stand-start
     trials, E3's jump (arm A, cached as key e3), then on every jumped & stayed trial the roll
     policy `onnx` (None = Pollen's roulade.onnx) from the declared hand-off GATE_TRIGGER for W s,
     then velstand.onnx (landing_gate1a arm C). Scored with landing_roll.score(axis="pollen").
-    -> gate1b_<name>.json"""
-    G.run_mode("e3", E3, procs, out=OUT, triggers=(GATE_TRIGGER,), post_onnx=onnx, c_key=name)
-    A = LR._jsonl(OUT / "e3_arm_a.jsonl")
-    C = LR._jsonl(OUT / G._c_name(name, GATE_TRIGGER))
+    -> <out>/gate1b_<name>.json (out: the cache folder, default step 1b's; pilot 2 uses its own,
+    with a copy of e3_arm_a.jsonl, the same E3 jump, so arm A is not re-run)"""
+    G.run_mode("e3", E3, procs, out=out, triggers=(GATE_TRIGGER,), post_onnx=onnx, c_key=name)
+    A = LR._jsonl(out / "e3_arm_a.jsonl")
+    C = LR._jsonl(out / G._c_name(name, GATE_TRIGGER))
     j = [r for r in A if r["cls"] == "j"]
     crit = ("roll", "head_top", "upright", "walkon")
     g = dict(name=name, post_onnx=onnx or "roulade.onnx", trigger=GATE_TRIGGER, w_s=G.W,
@@ -326,7 +327,7 @@ def gate_mode(onnx: str | None, name: str, procs: int) -> dict:
     g["pilot_gate"] = dict(recovered=g["recovered"] >= PILOT_1B["recovered_ge"],
                            pit=g["pit_after_swap"] <= PILOT_1B["pit_le"])  # fmt: skip
     g["pilot_pass"] = all(g["pilot_gate"].values())
-    (OUT / f"gate1b_{name}.json").write_text(json.dumps(g, indent=1))
+    (out / f"gate1b_{name}.json").write_text(json.dumps(g, indent=1))
     print(json.dumps(g, indent=1), flush=True)
     return g
 
@@ -346,15 +347,15 @@ def _a_id(c_row: dict) -> str:
     return c_row["id"].removesuffix(f"|{GATE_TRIGGER}")
 
 
-def sheet_mode(onnx: str | None, name: str) -> list[dict]:
+def sheet_mode(onnx: str | None, name: str, *, out: Path = OUT) -> list[dict]:
     """Contact sheets of the gate's arm C (cache <name>_arm_c_touch.jsonl): the best and the
     typical trial (_sheet_picks), re-run in the chain with the roll ONNX at the hand-off, scored
-    again (must match the cache) -> data/landroll/step1b/sheets/<name>_{best,typical}.png"""
+    again (must match the cache) -> <out>/sheets/<name>_{best,typical}.png (out default step1b)"""
     from kit02 import media as m02
 
     sz = LR.stand_z()
-    A = {r["id"]: r for r in LR._jsonl(OUT / "e3_arm_a.jsonl")}
-    C = LR._jsonl(OUT / G._c_name(name, GATE_TRIGGER))
+    A = {r["id"]: r for r in LR._jsonl(out / "e3_arm_a.jsonl")}
+    C = LR._jsonl(out / G._c_name(name, GATE_TRIGGER))
     log = []
     for kind, r in _sheet_picks(C, A).items():
         a0 = A[_a_id(r)]
@@ -383,7 +384,7 @@ def sheet_mode(onnx: str | None, name: str) -> list[dict]:
                  f"{a0['first_body']} {a0['first_x'] * 100:.1f} cm past; roll policy at touch, "
                  f"W {G.W:g} s; t from the first far touch")  # fmt: skip
         path = LR.sheet(f"{name}_{kind}", m02.Film(o["model"], o["qpos"]), o["scene"], a, sc,
-                        a["fi"], phases, title, out=OUT)  # fmt: skip
+                        a["fi"], phases, title, out=out)  # fmt: skip
         same = (sc["recovered"] == r["recovered"]
                 and abs(sc["rot_pollen"] - r["rot_pollen"]) < 1e-6)  # fmt: skip
         row = dict(kind=kind, file=str(path.relative_to(HERE)), id=r["id"], matches_cached=same,
@@ -392,7 +393,7 @@ def sheet_mode(onnx: str | None, name: str) -> list[dict]:
                                          "walkon", "recovered")})  # fmt: skip
         log.append(row)
         print(json.dumps(row, default=str), flush=True)
-    (OUT / f"sheets_{name}.json").write_text(json.dumps(log, indent=1, default=str))
+    (out / f"sheets_{name}.json").write_text(json.dumps(log, indent=1, default=str))
     return log
 
 
@@ -405,12 +406,15 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, nargs=2, default=list(BANK_SEEDS))
     ap.add_argument("--onnx", help="gate: the roll ONNX (relative to this project); none = roulade")
     ap.add_argument("--name", help="gate: the arm C cache key, e.g. p0300 or roulade")
+    ap.add_argument("--out", help="gate / sheet: the cache folder (relative to this project); "
+                    "default data/landroll/step1b")  # fmt: skip
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
+    out = HERE / a.out if a.out else OUT
     if a.mode == "gate":
-        gate_mode(str(HERE / a.onnx) if a.onnx else None, a.name, a.procs)
+        gate_mode(str(HERE / a.onnx) if a.onnx else None, a.name, a.procs, out=out)
     elif a.mode == "sheet":
-        sheet_mode(str(HERE / a.onnx) if a.onnx else None, a.name)
+        sheet_mode(str(HERE / a.onnx) if a.onnx else None, a.name, out=out)
     elif a.mode == "heading-open":
         heading_mode("open", a.procs)
     elif a.mode == "heading-closed":

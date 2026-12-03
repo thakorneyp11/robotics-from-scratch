@@ -251,6 +251,18 @@ def edge_obs(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
     return out
 
 
+def edge_time_obs(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+    """Pilot 2 (outcome variant) critic head_command slots: edge_obs's slot 0, then [1] the share
+    of the episode left (1 at the spawn, 0 at the time-out) and [2] 1.0 for a bank spawn, 0.0
+    for a Pollen spawn. Privileged: the outcome term pays once, at the time-out, and only for
+    bank spawns, so the value needs both to see it coming (the task is finite-horizon)."""
+    out = edge_obs(env, asset_cfg)
+    left = 1.0 - env.episode_length_buf.float() / float(env.max_episode_length)
+    out[:, 1] = left.clamp(0.0, 1.0)
+    out[:, 2] = (landroll_state(env)["bank_idx"] >= 0).float()
+    return out
+
+
 # --- rewards -----------------------------------------------------------------------------------
 def _update_away(env, asset) -> dict:
     s = landroll_state(env)
@@ -280,6 +292,91 @@ def landroll_away_clawback(env, weight: float, asset_cfg: SceneEntityCfg = _ROBO
     s = _update_away(env, env.scene[asset_cfg.name])
     term = env.termination_manager.terminated.float()
     return weight * s["away_paid"] * term / env.step_dt
+
+
+# --- pilot 2: the end-of-episode outcome (bank spawns) ----------------------------------------
+OUTCOME_ROLL_DEG = 270.0  # landing_roll.ROLL_DEG
+OUTCOME_TILT_DEG = 20.0  # landing_roll.UPRIGHT_TILT
+OUTCOME_HOLD_S = 1.0  # landing_roll.UPRIGHT_HOLD_S
+OUTCOME_PROBE_S = 3.0  # logged only: the chain's W (the swap to velstand)
+
+
+def _update_accum(env, asset) -> None:  # (a seam: the fake-env tests replace it)
+    microduck_mdp._update_roulade_accum(env, asset)
+
+
+def _update_outcome(env, asset, z_min: float, tilt_max_deg: float, hold_s: float,
+                    roll_deg: float) -> dict:  # fmt: skip
+    """Once per control step (step-guarded): the roulade accumulator (Pollen's, the same one the
+    roll terms and the gate's axis "pollen" read), then `up_steps`, the current run of control
+    steps that are upright (tilt < tilt_max_deg, trunk root z above the platform top >= z_min)
+    AFTER the frontier passed roll_deg (landing_roll.score orders the hold after the 270-deg
+    index the same way), restarted on the first step of an episode; `ok` = frontier >= roll_deg
+    AND the head latch AND that run >= hold_s; `ok_probe` = `ok` as it stood at OUTCOME_PROBE_S
+    into the episode (logging)."""
+    import math
+
+    s = landroll_state(env)
+    step = int(env.common_step_counter)
+    if s.get("outcome_step") == step:
+        return s
+    s["outcome_step"] = step
+    _update_accum(env, asset)
+    n, dev = env.num_envs, env.device
+    if "up_steps" not in s:
+        s["up_steps"] = torch.zeros(n, dtype=torch.long, device=dev)
+        s["ok_probe"] = torch.zeros(n, dtype=torch.bool, device=dev)
+    first = env.episode_length_buf <= 1
+    s["up_steps"] = torch.where(first, torch.zeros_like(s["up_steps"]), s["up_steps"])
+    s["ok_probe"] = s["ok_probe"] & ~first
+    _, mx, _ = microduck_mdp._roulade_state(env)
+    rolled = mx >= math.radians(roll_deg)
+    u_z = -asset.data.projected_gravity_b[:, 2]  # world z of the trunk's up axis
+    z = asset.data.root_link_pos_w[:, 2] - env.scene.env_origins[:, 2]
+    up = rolled & (u_z > math.cos(math.radians(tilt_max_deg))) & (z >= z_min)
+    s["up_steps"] = torch.where(up, s["up_steps"] + 1, torch.zeros_like(s["up_steps"]))
+    s["ok"] = rolled & env._roulade_head_latch & (s["up_steps"] >= round(hold_s / env.step_dt))
+    probe = env.episode_length_buf == round(OUTCOME_PROBE_S / env.step_dt)
+    s["ok_probe"] = torch.where(probe, s["ok"], s["ok_probe"])
+    return s
+
+
+def landroll_outcome(env, win: float, lose: float, z_min: float,
+                     tilt_max_deg: float = OUTCOME_TILT_DEG, hold_s: float = OUTCOME_HOLD_S,
+                     roll_deg: float = OUTCOME_ROLL_DEG,
+                     asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:  # fmt: skip
+    """Pilot 2 (weight 1, reward units): on the time-out step of a BANK spawn, `win` if the roll
+    is done (frontier >= roll_deg with the head latch) and the duck has stood upright for
+    >= hold_s since (_update_outcome's `ok`), else `lose`. Nothing on any other step, for Pollen
+    spawns, or when the same step also terminated (a pit fall pays FALL_W already). The reward
+    manager computes after the termination manager, so the time-out is known on its own step."""
+    s = _update_outcome(env, env.scene[asset_cfg.name], z_min, tilt_max_deg, hold_s, roll_deg)
+    tm = env.termination_manager
+    end = tm.time_outs & ~tm.terminated & (s["bank_idx"] >= 0)
+    val = torch.where(s["ok"], torch.full_like(s["x_far"], win), torch.full_like(s["x_far"], lose))
+    s["outcome_win"] = end & s["ok"]
+    s["outcome_end"] = end
+    return val * end.float() / env.step_dt
+
+
+def landroll_outcome_stats(env, env_ids: torch.Tensor) -> dict[str, torch.Tensor]:
+    """Logging (pilot 2), over the bank episodes finishing now: `bank_success` = the share the
+    outcome term paid `win` on (the same boolean it paid on; a pit fall counts as no success),
+    `bank_timeout` = the share that reached the time-out, `bank_ok3s` = the share whose `ok`
+    held at OUTCOME_PROBE_S (the chain swaps to velstand there)."""
+    s = landroll_state(env)
+    ids = env_ids.to(env.device, dtype=torch.long)
+    ran = env.episode_length_buf[ids] > 0
+    bank = (s["bank_idx"][ids] >= 0) & ran
+    nb = max(int(bank.sum()), 1)
+    z = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+    win, end = s.get("outcome_win", z)[ids], s.get("outcome_end", z)[ids]
+    probe = s.get("ok_probe", z)[ids]
+    return {
+        "bank_success": (win & bank).sum() / nb,
+        "bank_timeout": (end & bank).sum() / nb,
+        "bank_ok3s": (probe & bank).sum() / nb,
+    }
 
 
 # --- curriculum (logging only) -----------------------------------------------------------------

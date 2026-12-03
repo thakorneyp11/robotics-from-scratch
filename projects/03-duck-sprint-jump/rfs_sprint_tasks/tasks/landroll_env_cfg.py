@@ -100,6 +100,11 @@ from rfs_sprint_tasks.tasks.warmup import CriticWarmupRunner  # noqa: F401  (the
 BANK_DIR = Path(__file__).resolve().parents[2] / "data/bank"
 TASK_LANDROLL_1A75 = "Rfs-LandRoll-1A75-MicroDuck"
 LANDROLL_TASKS = {TASK_LANDROLL_1A75: (BAM_DEFAULT_CURRENT_A, "landing_e3")}
+# pilot 2 (STATE.md, fixed before the run): + the end-of-episode outcome for bank spawns
+TASK_LANDROLL2_1A75 = "Rfs-LandRoll2-1A75-MicroDuck"
+LANDROLL2_TASKS = {TASK_LANDROLL2_1A75: (BAM_DEFAULT_CURRENT_A, "landing_e3")}
+OUTCOME_WIN, OUTCOME_LOSE = 20.0, -10.0  # units at the time-out (lose = a pit fall's FALL_W)
+UPRIGHT_Z_FRAC = 0.9  # landing_roll.UPRIGHT_Z_FRAC: the gate's z >= 0.9 x stand height
 EPISODE_LENGTH_S = 5.0  # the vendor's (a paced roll ~2 s + rise ~1.5 s + settle)
 STAND_Z = 0.1157  # m: step 0, velstand.onnx at zero command, as trained, 1.75 A, this robot
 BANK_WIDTHS = (0.225, 0.25, 0.275)  # m: the gaps the bank's landings crossed (one row each)
@@ -145,9 +150,22 @@ def make_landroll_env_cfg(
     handoff_offset: int = HANDOFF_OFFSET,
     handoff_share: float = HANDOFF_SHARE,
     away: bool = True,
+    outcome: bool = False,
 ) -> ManagerBasedRlEnvCfg:
     """`bank_prob` / `handoff_offset` / `handoff_share`: the spawn mix (eval: bank_prob 1.0,
-    handoff_share 1.0 replays one hand-off). `away`: the edge term and its clawback."""
+    handoff_share 1.0 replays one hand-off). `away`: the edge term and its clawback.
+
+    `outcome` (pilot 2, Rfs-LandRoll2): + landroll_outcome, on the time-out step of a bank spawn
+    OUTCOME_WIN if the own-frame roll reached 270 deg with the head latch and the duck has been
+    upright (tilt < 20 deg, trunk z >= 0.9 x STAND_Z) for >= 1 s since, else OUTCOME_LOSE.
+    Two changes the term needs to work (nothing else in the reward changes):
+      is_finite_horizon  the time-out ends the task: no gamma V(s) bootstrap added to the
+                         time-out step's reward (mjlab's default bootstraps time-outs, which on
+                         a step that pays a terminal +20 / -10 would chase r + gamma V and count
+                         the outcome again and again)
+      critic obs         head_command slots 1 / 2 = episode share left / bank-spawn flag
+                         (mdp_landroll.edge_time_obs), so the value sees the end and whether it
+                         pays; the actor's obs is unchanged"""
     cfg = make_sprint_env_cfg(play=play, max_current=max_current, upright=False)
     cfg.episode_length_s = EPISODE_LENGTH_S
     cfg.sim.nconmax = max(cfg.sim.nconmax or 0, NCONMAX)
@@ -253,11 +271,28 @@ def make_landroll_env_cfg(
     ]
     if not play:
         cfg.curriculum["landroll_stats"] = CurriculumTermCfg(func=mdp_landroll.landroll_stats)
+
+    # --- pilot 2: the end-of-episode outcome --------------------------------------------------
+    if outcome:
+        cfg.rewards["landroll_outcome"] = _rt(mdp_landroll.landroll_outcome, 1.0,
+                                              win=OUTCOME_WIN, lose=OUTCOME_LOSE,
+                                              z_min=UPRIGHT_Z_FRAC * STAND_Z)  # fmt: skip
+        cfg.is_finite_horizon = True
+        cfg.observations["critic"].terms["head_command"] = ObservationTermCfg(
+            func=mdp_landroll.edge_time_obs
+        )
+        if not play:
+            cfg.curriculum["landroll_outcome_stats"] = CurriculumTermCfg(
+                func=mdp_landroll.landroll_outcome_stats
+            )
     return cfg
 
 
 RL_CFGS = {
     TASK_LANDROLL_1A75: dataclasses.replace(
         _rl_cfg("rfs_landroll_1a75"), max_iterations=1500, save_interval=100
-    )
+    ),
+    TASK_LANDROLL2_1A75: dataclasses.replace(
+        _rl_cfg("rfs_landroll2_1a75"), max_iterations=1500, save_interval=100
+    ),
 }
