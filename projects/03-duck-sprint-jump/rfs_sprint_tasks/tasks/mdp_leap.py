@@ -68,6 +68,7 @@ def leap_state(env) -> dict:
         }  # fmt: skip
         env._leap.update(_jump_keys(n, dev))
         env._leap.update(_imit_keys(n, dev))
+        env._leap.update(_square_keys(n, dev))
     return env._leap
 
 
@@ -578,6 +579,9 @@ def jump_clawback(
     landed_weight: float,
     spot_weight: float = 0.0,
     asset_cfg: SceneEntityCfg = _ROBOT,
+    *,
+    square_weight: float = 0.0,
+    lip_weight: float = 0.0,
 ) -> torch.Tensor:
     """Cost (weight -1), in reward units: a hop's take-off pay, on the step it comes back down
     on the run-up; and on the step an episode terminates (pit, NaN; not the timeout) the clear
@@ -585,14 +589,197 @@ def jump_clawback(
     pay stay on a pit fall (v2 kept the reach: the gradient toward an attempt). Must come after
     jump_landed in the reward cfg (it reads jlanded_paid of the same step). spot_weight > 0
     (the LeapSpot task, jump_spot): also a hop's spot pay, and on a termination the episode's
-    unretracted spot pay (sp_total); 0 (default) leaves the v3 tasks' cost unchanged."""
+    unretracted spot pay (sp_total); 0 (default) leaves the v3 tasks' cost unchanged.
+    square_weight / lip_weight > 0 (the LeapSquare task: jump_square, jump_past_lip; must come
+    after them): on a termination also their pay (sq_paid, lip_paid); 0 (default): unchanged."""
     s = _update_jump(env, env.scene[asset_cfg.name])
     term = env.termination_manager.terminated.float()
     bonus = clear_weight * s["jumped"].float() + landed_weight * s["jlanded_paid"].float()
     cost = vz_weight * s["to_retract"] + bonus * term
     if spot_weight:
         cost = cost + spot_weight * (s["sp_retract"] + s["sp_total"] * term)
+    if square_weight or lip_weight:
+        s = _update_square(env, env.scene[asset_cfg.name])
+        cost = cost + (square_weight * s["sq_paid"] + lip_weight * s["lip_paid"]) * term
     return cost / env.step_dt
+
+
+# --- Part 4 step 1a: land square (Rfs-LeapSquare-1A75-MicroDuck) -------------------------------
+# Step 0 (landing_roll.py touchdown; data/landroll/step0/arm_a.jsonl): E3 (leapspot2_1a75 it1500)
+# on its 57 jumped-and-stayed 25 cm stand-start report trials (seeds 315-324) lands twisted and
+# on its side. At the first far touch (medians): heading -69 deg against -32 at take-off (it
+# turns in flight), roll in its own heading frame -44 deg (onto its left side), the first far
+# contact +1.2 mm past the far edge (on the lip). Over the last 0.2 s of the 0.17 s flight the
+# trunk rolls at ~250 deg/s and the heading turns by ~38 deg. Pollen's roulade.onnx, switched in
+# at touch + 0.1 s, recovers 2 of the 57; most slide back into the gap. The LeapSquare task (E3's
+# spot2 terms plus these) pays a square landing a little past the lip and keeps the jump:
+#   jump_square    once, at the clear (jump_clear's step: the first touch after a valid flight
+#                  is the far top): exp(-(yaw / SQ_SIGMA_YAW)^2) x
+#                  exp(-(roll_own / SQ_SIGMA_ROLL)^2)
+#   jump_past_lip  once, at the same step: clip(x_lip / LIP_SAT, 0, 1), x_lip = the REARMOST
+#                  far-top contact's x past the far edge (a head reaching forward cannot earn it
+#                  while a hip still sits on the lip)
+#   jump_twist     a cost, every step airborne since a valid take-off: |body roll rate| + |body
+#                  yaw rate| (rad/s), aimed at the turn and the roll in flight
+# Both one-shot pays are clawed back on a pit fall (jump_clawback square_weight / lip_weight), as
+# the clear and spot pays are. Measured at the control step the touch is detected (up to 15 ms of
+# physics after the first contact the CPU measure reads), on the root body (trunk_base) quaternion.
+#
+# yaw = the heading of the trunk x axis against +x (the leap direction), atan2(R10, R00);
+# roll_own = asin(-u_h,y), u = the trunk up axis, u_h = u rotated by -yaw (landing_roll.touch_state
+# td_yaw / td_roll_h exactly: tests compare the two on random rotations).
+#
+# Sigmas: on the 57 E3 landings (yaw, roll_own) the score is, for sigma (yaw, roll) in deg:
+#   sigma         E3 median  E3 p10  E3 p90  at (20, 20)  at (10, 10)
+#   (20, 20)      0.000      -       -       0.14         0.61
+#   (25, 25)      0.000      -       -       0.28         0.73
+#   (60, 40)      0.080      0.037   0.175   0.70         0.91
+# 20-25 deg on both gives E3's landings ~0 (no trial above 0.1, mean 0.001-0.003): no gradient
+# from the landings the policy makes now (E1's spot term earned ~0.15 of 5 and stayed flat for
+# 300 iterations). 60 / 40 deg (about E3's own errors) puts E3's median on the slope (0.08, a 5x
+# spread p10-p90) while the full-run target (both <= 20 deg) still pays 9x E3's median.
+# The GPU env lands E3 less twisted than the CPU chain: a 256-env smoke with E3's actor frozen
+# (critic warm-up over all 20 iterations; data/training/leapsquare_smoke2.log, square_stats,
+# curriculum rows ~20-21 cm) logged mean |yaw| ~34 deg, |roll_own| ~26 deg, lip x ~0.7 cm at the
+# clear: score ~0.5 there, still on the slope (0.70 at 20 / 20), and the wide sigmas keep a
+# gradient for CPU-like landings (69 / 44 deg) too.
+SQ_SIGMA_YAW = math.radians(60.0)
+SQ_SIGMA_ROLL = math.radians(40.0)
+# m: the first far contact 5 cm past the edge earns the whole lip pay (E3: median +1.2 mm, p90
+# +8 mm, data/research/rep_leapspot2_1a75_it1500_w0.25_s3*.jsonl); linear below, so each mm pays
+LIP_SAT = 0.05
+_SQ_FLOAT = ("sq_new", "sq_paid", "lip_new", "lip_paid", "twist")
+_SQ_NAN = ("sq_yaw", "sq_roll", "sq_lip_x")  # the clear's measures (logging; NaN before one)
+
+
+def _square_keys(n: int, dev) -> dict:
+    out = {k: torch.zeros(n, device=dev) for k in _SQ_FLOAT}
+    out.update({k: torch.full((n,), math.nan, device=dev) for k in _SQ_NAN})
+    out["qlast_step"] = -1
+    return out
+
+
+def _reset_square_keys(s: dict, ids: torch.Tensor) -> None:
+    for k in _SQ_FLOAT:
+        s[k][ids] = 0.0
+    for k in _SQ_NAN:
+        s[k][ids] = math.nan
+
+
+def heading_roll(quat: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """(yaw, roll_own) in rad of (N, 4) wxyz quaternions: the heading of the body x axis against
+    world +x, and the lean of the body up axis to its own side in the heading frame (to the
+    right, -y, = +). landing_roll.touch_state's td_yaw / td_roll_h."""
+    q = quat / quat.norm(dim=-1, keepdim=True).clamp(min=1e-12)
+    w, x, y, z = q.unbind(-1)
+    r00, r10 = 1 - 2 * (y * y + z * z), 2 * (x * y + w * z)
+    ux, uy = 2 * (x * z + w * y), 2 * (y * z - w * x)  # R02, R12: the up axis's x, y
+    yaw = torch.atan2(r10, r00)
+    uh_y = -torch.sin(yaw) * ux + torch.cos(yaw) * uy
+    return yaw, torch.asin((-uh_y).clamp(-1.0, 1.0))
+
+
+def square_score(yaw: torch.Tensor, roll: torch.Tensor) -> torch.Tensor:
+    return torch.exp(-((yaw / SQ_SIGMA_YAW) ** 2)) * torch.exp(-((roll / SQ_SIGMA_ROLL) ** 2))
+
+
+def far_top_rear_x(env) -> torch.Tensor:
+    """(N,) world x of each env's rearmost robot contact on the far top now (contact_flags'
+    classification: the far box, z >= -TOP_TOL), +inf where there is none."""
+    s = leap_state(env)
+    out = torch.full((env.num_envs,), math.inf, device=env.device)
+    world, geom, pos = _contacts(env)
+    if len(world) == 0:
+        return out
+    t = _terrain_mask(env)[geom]
+    on = t.any(1) & ~t.all(1)
+    world, pos = world[on], pos[on]
+    xr = pos[:, 0] - s["x_near"][world]
+    z = pos[:, 2] - env.scene.env_origins[world, 2]
+    far = (xr > s["w"][world] / 2) & (z >= -TOP_TOL)
+    return out.scatter_reduce(0, world[far], pos[far, 0].to(out.dtype), reduce="amin")
+
+
+def _update_square(env, asset) -> dict:
+    """Advance the step-1a state once per control step (own step guard; runs _update_jump
+    first): at the clear, sq_new / lip_new (paid this step) and the measures sq_yaw / sq_roll
+    (rad) and sq_lip_x (m past the far edge); sq_paid / lip_paid the episode's pay (clawed back
+    on a termination); twist this step's flight cost."""
+    s = _update_jump(env, asset)
+    step = int(env.common_step_counter)
+    if step == s["qlast_step"]:
+        return s
+    s["qlast_step"] = step
+    clear = s["clear_new"]
+    zero = torch.zeros_like(s["sq_new"])
+    yaw, roll = heading_roll(asset.data.root_link_quat_w)
+    sq = torch.nan_to_num(square_score(yaw, roll), nan=0.0)
+    x = far_top_rear_x(env) - s["x_far"]
+    lip = torch.where(torch.isfinite(x), (x / LIP_SAT).clamp(0.0, 1.0), zero)
+    s["sq_new"] = torch.where(clear, sq, zero)
+    s["lip_new"] = torch.where(clear, lip, zero)
+    s["sq_yaw"] = torch.where(clear, yaw, s["sq_yaw"])
+    s["sq_roll"] = torch.where(clear, roll, s["sq_roll"])
+    s["sq_lip_x"] = torch.where(clear, x, s["sq_lip_x"])
+    s["sq_paid"] = s["sq_paid"] + s["sq_new"]
+    s["lip_paid"] = s["lip_paid"] + s["lip_new"]
+    w = torch.nan_to_num(asset.data.root_link_ang_vel_b, nan=0.0)
+    rate = w[:, 0].abs() + w[:, 2].abs()
+    s["twist"] = torch.where(s["flight_valid"], rate, zero)
+    return s
+
+
+def jump_square(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+    """Once, at the clear: square_score(yaw, roll_own) in [0, 1]. Weight W_SQ (leap_env_cfg)."""
+    s = _update_square(env, env.scene[asset_cfg.name])
+    return s["sq_new"] / env.step_dt
+
+
+def jump_past_lip(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+    """Once, at the clear: clip(rearmost far-top contact x past the far edge / LIP_SAT, 0, 1).
+    Weight W_LIP (leap_env_cfg)."""
+    s = _update_square(env, env.scene[asset_cfg.name])
+    return s["lip_new"] / env.step_dt
+
+
+def jump_twist(env, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+    """Cost (negative weight W_TWIST), per step: |body roll rate| + |body yaw rate| (rad/s) while
+    airborne since a valid take-off (flight_valid); 0 otherwise."""
+    return _update_square(env, env.scene[asset_cfg.name])["twist"]
+
+
+SQ_STATS_RING = 512  # square_stats: the last N cleared episodes
+
+
+def square_stats(env, env_ids: torch.Tensor) -> dict[str, torch.Tensor]:
+    """Curriculum (logging only, changes nothing): the share of the episodes finishing now that
+    cleared, and over the last SQ_STATS_RING cleared episodes (a ring on the env: rsl_rl
+    averages each reset call's value over the iteration, so a per-call mean would be NaN
+    whenever one call has no clear) the means of |yaw| and |roll_own| at the clear (deg) and of
+    its rearmost far-top contact x past the far edge (cm). NaN before the first clear."""
+    s = leap_state(env)
+    ids = env_ids.to(env.device, dtype=torch.long)
+    ran = env.episode_length_buf[ids] > 0
+    got = ran & torch.isfinite(s["sq_yaw"][ids])
+    ring = getattr(env, "_sq_ring", None)
+    if ring is None:
+        ring = env._sq_ring = {"v": torch.full((SQ_STATS_RING, 3), math.nan, device=env.device),
+                               "ptr": 0}  # fmt: skip
+    new = torch.stack([torch.rad2deg(s["sq_yaw"][ids].abs()),
+                       torch.rad2deg(s["sq_roll"][ids].abs()),
+                       100.0 * s["sq_lip_x"][ids].clamp(-1.0, 1.0)], 1)[got]  # fmt: skip
+    m = min(len(new), SQ_STATS_RING)
+    if m:
+        pos = (ring["ptr"] + torch.arange(m, device=env.device)) % SQ_STATS_RING
+        ring["v"][pos] = new[-m:]
+        ring["ptr"] = (ring["ptr"] + m) % SQ_STATS_RING
+    mean = torch.nanmean(ring["v"], dim=0)
+    return {
+        "cleared": got.sum() / max(int(ran.sum()), 1),
+        "yaw_deg": mean[0],
+        "roll_deg": mean[1],
+        "lip_cm": mean[2],
+    }
 
 
 # --- reward v3 + the imitation prior: the scripted head-throw jump ---------------------------
@@ -828,6 +1015,7 @@ def reset_leap_state(
         s[key][ids] = False
     _reset_jump_keys(s, ids)
     _reset_imit_keys(s, ids)
+    _reset_square_keys(s, ids)
 
 
 def _rows(x, ids):

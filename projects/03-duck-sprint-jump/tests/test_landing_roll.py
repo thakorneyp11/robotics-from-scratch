@@ -100,6 +100,31 @@ def test_walkon_measured_after_the_upright_hold():
     assert LRL.score(a, 0, 0, STAND_Z, walk=(999, 1599))["recovered"]
 
 
+def test_pollen_axis_counts_the_roll_in_the_ducks_own_frame_and_needs_the_head_latch():
+    """Step 1a's gate (axis "pollen"): a forward roll about the duck's own y axis while it
+    faces +y (heading 90 deg) is 0 deg about world y but 360 in its own frame; the head
+    criterion is Pollen's latch (jaw contact, head-top axis down, accumulator in 20-170 deg)."""
+    th = full_turn(n_hold=1200)
+    rz = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])  # heading +90 deg
+    a = arrays(rz @ rot(1, th))
+    a["base"][1000:, 0] = np.linspace(0, 0.35, 600)
+    a["jaw_top"][100] = True  # the world gate's head criterion only
+    walk = (999, 1599)
+    world = LRL.score(a, 0, 0, STAND_Z, walk)
+    assert world["rot"] == pytest.approx(0.0, abs=1e-6) and not world["recovered"]
+    assert "axis" not in world  # the default adds no key (step 0's rows unchanged)
+    own = LRL.score(a, 0, 0, STAND_Z, walk, axis="pollen")
+    assert own["rot_pollen"] == pytest.approx(360.0, abs=0.5)
+    assert own["roll"] and own["upright"] and own["walkon"]
+    assert own["head_top_world"] and not own["head_top"] and not own["recovered"]  # no latch
+    a["jaw_any"][100], a["head_z"][100] = True, -0.5  # at ~90 deg into the roll: latched
+    own = LRL.score(a, 0, 0, STAND_Z, walk, axis="pollen")
+    assert own["latch_pollen"] and own["head_top"] and own["recovered"]
+    assert own["axis"] == "pollen"
+    with pytest.raises(ValueError):
+        LRL.score(a, 0, 0, STAND_Z, walk, axis="body")
+
+
 # --- chain.py post-leap phases (CPU sim) -----------------------------------------------------
 E3 = HERE / "data/training/leapspot2_1a75/iter_1500.onnx"
 SPRINT = HERE / "data/training/sprint_any_1a75/iter_1499.onnx"

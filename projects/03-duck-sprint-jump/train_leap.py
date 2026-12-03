@@ -15,6 +15,7 @@ run-up instead (rfs_leap_any_1a75 / rfs_leap_any model_1499.pt).
 std and its obs normaliser frozen: rfs_sprint_tasks.tasks.warmup, the LeapSpot task's runner;
 other tasks' runners ignore it). Every --foreground run also exports the warm-start weights
 before any update as iter_init.onnx (rsl_rl saves model_0 after the first update).
+--memory-max SIZE (--launch, default 02's 14G): the unit's MemoryMax (e.g. 12G).
 
 Each leap warm-starts from the sprint checkpoint it is chained to (record_bank.BANKS), so at
 iteration 0 it is that sprint (reading the live distance in slot 51, which the sprint never
@@ -96,6 +97,17 @@ TASKS = {
         run_name="leapspot2_1a75_s42",
         init_checkpoint=leap_ckpt("rfs_leapspot_1a75", 349, "_leapspot_1a75_pilot2"),
     ),
+    # Part 4 step 1a (owner 2026-12-03, "fix the landing, then roll"): E3 + land square
+    # (jump_square, jump_past_lip, jump_twist), warm-started from E3's model_1500.pt (the
+    # leapspot2_1a75 run's best, data/eval/leapspot2_1a75/best.json)
+    "leapsquare_1a75": dict(
+        _LEAP,
+        task_id="Rfs-LeapSquare-1A75-MicroDuck",
+        experiment="rfs_leapsquare_1a75",
+        unit="duck-leapsquare-1a75",
+        run_name="leapsquare_1a75_s42",
+        init_checkpoint=leap_ckpt("rfs_leapspot2_1a75", 1500, "_leapspot2_1a75_s42"),
+    ),
     "leapjump_1a0": dict(
         _LEAP,
         task_id="Rfs-LeapJump-MicroDuck",
@@ -137,19 +149,35 @@ def pop_critic_warmup(argv: list[str]) -> int | None:
     return n
 
 
+def pop_memory_max(argv: list[str]) -> str | None:
+    """Remove `--memory-max SIZE` (e.g. 12G) from argv; SIZE or None (02's default, 14G)."""
+    if "--memory-max" not in argv:
+        return None
+    i = argv.index("--memory-max")
+    size = argv[i + 1]
+    del argv[i : i + 2]
+    return size
+
+
 class _SetenvSubprocess:
     """02's launch() builds the systemd-run command itself; this adds the warm-up to the unit's
-    environment (the --foreground re-run inherits it, and so does the train subprocess)."""
+    environment (the --foreground re-run inherits it, and so does the train subprocess) and, if
+    given, replaces the unit's MemoryMax."""
 
-    def __init__(self, sub, n: int):
-        self.sub, self.n = sub, n
+    def __init__(self, sub, n: int | None, memory_max: str | None = None):
+        self.sub, self.n, self.memory_max = sub, n, memory_max
 
     def __getattr__(self, k):
         return getattr(self.sub, k)
 
     def run(self, cmd, *a, **kw):
         if cmd and cmd[0] == "systemd-run":
-            cmd = [cmd[0], f"--setenv={WARMUP_ENV}={self.n}", *cmd[1:]]
+            rest = cmd[1:]
+            if self.memory_max is not None:
+                rest = [f"--property=MemoryMax={self.memory_max}"
+                        if c.startswith("--property=MemoryMax=") else c for c in rest]  # fmt: skip
+            env = [f"--setenv={WARMUP_ENV}={self.n}"] if self.n is not None else []
+            cmd = [cmd[0], *env, *rest]
         return self.sub.run(cmd, *a, **kw)
 
 
@@ -179,13 +207,17 @@ def export_init(task: str, name: str) -> Path:
 if __name__ == "__main__":
     tj.configure(TASKS, DATA, Path(__file__))
     warm = pop_critic_warmup(sys.argv)
-    if warm is not None:
+    mem = pop_memory_max(sys.argv)
+    if warm is not None or mem is not None:
         import os
         import subprocess
 
+        tj.subprocess = _SetenvSubprocess(subprocess, warm, mem)
+    if warm is not None:
         os.environ[WARMUP_ENV] = str(warm)
-        tj.subprocess = _SetenvSubprocess(subprocess, warm)
         print(f"critic warm-up: {warm} critic-only PPO updates ({WARMUP_ENV}={warm})", flush=True)
+    if mem is not None:
+        print(f"unit MemoryMax {mem}", flush=True)
     if "--foreground" in sys.argv and "--dry-run" not in sys.argv:
         task = sys.argv[sys.argv.index("--task") + 1]
         name = (sys.argv[sys.argv.index("--run-name") + 1] if "--run-name" in sys.argv

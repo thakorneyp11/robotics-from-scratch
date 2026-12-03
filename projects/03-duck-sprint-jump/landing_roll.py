@@ -197,11 +197,20 @@ def _smooth(t):
 
 
 def score(a: dict, i0: int, ref: int, stand_z: float, walk: tuple[int, int] | None = None,
-          dt: float = SIM_DT) -> dict:  # fmt: skip
+          dt: float = SIM_DT, *, axis: str = "world") -> dict:  # fmt: skip
     """The gate on extracted arrays (extract(), or synthetic ones with keys w, wb, sup, jaw_top,
     jaw_any, head_z, R, base): accumulation from index i0, the 4 s upright window from index ref
     (the first far touch; a standing roll: the roll start), walk = (first, last) state index of
-    the walk-on phase (None: no walk-on, walkon False). Pure (no sim)."""
+    the walk-on phase (None: no walk-on, walkon False). Pure (no sim).
+
+    axis "world" (default, step 0's gate): roll = the world-axis gated sum `rot` >= ROLL_DEG,
+    head_top = jaw_soft on a box top before it. axis "pollen" (the owner's choice after step 0:
+    the duck's own frame, Pollen's way): roll = `rot_pollen` >= ROLL_DEG (body-frame omega_y,
+    support gate, sagittal flatness smoothstep: mdp._update_roulade_accum), head_top =
+    `latch_pollen` (Pollen's head latch); the 270-deg index that orders upright and walk-on is
+    then rot_pollen's. Every other field is computed the same way under both."""
+    if axis not in ("world", "pollen"):
+        raise ValueError(f"axis {axis!r}: 'world' or 'pollen'")
     n = len(a["sup"])
     sg = signed(a["R"])
     tilt, z, x = sg["tilt"], a["base"][:, 2], a["base"][:, 0]
@@ -218,7 +227,7 @@ def score(a: dict, i0: int, ref: int, stand_z: float, walk: tuple[int, int] | No
     gref = np.cumsum(a["w"][ref:, 1] * dt * a["sup"][ref:])
     out["rot_seeded"] = float(sg["pitch"][ref]) + (deg(max(0.0, float(gref.max())))
                                                    if len(gref) else 0.0)  # fmt: skip
-    hit = np.nonzero(g >= math.radians(ROLL_DEG))[0]
+    hit = np.nonzero((g if axis == "world" else pol) >= math.radians(ROLL_DEG))[0]
     i270 = i0 + int(hit[0]) if len(hit) else None
     out["roll"] = i270 is not None
     out["t_roll_s"] = (i270 - ref) * dt if i270 is not None else None
@@ -227,6 +236,9 @@ def score(a: dict, i0: int, ref: int, stand_z: float, walk: tuple[int, int] | No
     win = (pol > math.radians(HEAD_LATCH_DEG[0])) & (pol < math.radians(HEAD_LATCH_DEG[1]))
     out["latch_pollen"] = bool((a["jaw_any"][i0:] & win & (a["head_z"][i0:] < -HEAD_TOP_DOWN_MIN))
                                .any())  # fmt: skip
+    if axis == "pollen":  # (the world default adds no key: step 0's rows stay as they were)
+        out["head_top_world"], out["head_top"] = out["head_top"], out["latch_pollen"]
+        out["axis"] = axis
     ok = (tilt < UPRIGHT_TILT) & (z >= UPRIGHT_Z_FRAC * stand_z)
     hold = round(UPRIGHT_HOLD_S / dt)
     within = ref + round(UPRIGHT_WITHIN_S / dt)
@@ -713,10 +725,12 @@ def pick_sheets() -> list[dict]:
     return out
 
 
-def sheet(name: str, film, scene: dict, a: dict, sc: dict, ref: int, phases, title: str) -> Path:
+def sheet(name: str, film, scene: dict, a: dict, sc: dict, ref: int, phases, title: str, *,
+          out: Path | None = None) -> Path:  # fmt: skip
     """Frames every SHEET_T[2] s from SHEET_T[0] to SHEET_T[1] around state index `ref`, each
     with its time from ref, the gated forward rotation accumulated so far, tilt, trunk z and
-    the phase; under a title and the trial's gate verdicts."""
+    the phase; under a title and the trial's gate verdicts. Written to <out>/sheets/ (default
+    OUT, step 0's folder)."""
     from common import compose, theme, video
 
     import leap_media as lm
@@ -756,7 +770,7 @@ def sheet(name: str, film, scene: dict, a: dict, sc: dict, ref: int, phases, tit
     top = compose.label(top, verdict, pos=(16, round(text * 1.8)), size=text, mono=True,
                         color=theme.MUTED)  # fmt: skip
     img = np.vstack([top, compose.solid((1, gr.shape[1]), theme.LINE), gr])
-    return video.write_png(OUT / "sheets" / f"{name}.png", img)
+    return video.write_png((OUT if out is None else out) / "sheets" / f"{name}.png", img)
 
 
 def sheets_mode() -> None:

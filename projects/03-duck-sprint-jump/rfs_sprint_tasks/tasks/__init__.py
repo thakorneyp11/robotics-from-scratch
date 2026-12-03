@@ -62,3 +62,14 @@ for _task, (_amps, _bank) in {
         rl_cfg=_l.RL_CFGS[_task],
         runner_cls=CriticWarmupRunner,  # = MicroduckOnPolicyRunner unless RFS_CRITIC_WARMUP > 0
     )
+
+for _task, (_amps, _bank) in _l.SQUARE_TASKS.items():  # Part 4 step 1a: E3 + land square
+    _kw = dict(max_current=_amps, bank=_bank, reward="spot", w_spot=_l.W_SPOT2,
+               width_range=_l.SPOT2_WIDTHS, square=True)  # fmt: skip
+    register_mjlab_task(
+        task_id=_task,
+        env_cfg=_l.make_leap_env_cfg(**_kw),
+        play_env_cfg=_l.make_leap_env_cfg(play=True, **_kw),
+        rl_cfg=_l.RL_CFGS[_task],
+        runner_cls=CriticWarmupRunner,  # = MicroduckOnPolicyRunner unless RFS_CRITIC_WARMUP > 0
+    )
