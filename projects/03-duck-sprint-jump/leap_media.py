@@ -316,10 +316,17 @@ def pick_stunt(run: str, it: int, width: float | None, runup: float | None,
 
 def hero(run: str, width: float | None = None, runup: float | None = None,
          seed: int | None = None, quick: bool = False, name: str = "hero.gif",
-         it: int | None = None) -> Path:  # fmt: skip
+         it: int | None = None, *, amps: float | None = None, note: str | None = None,
+         verdict_backing: bool = False) -> Path:  # fmt: skip
+    """Keyword-only: amps = the current limit (default the run's sprint's; give width, run-up
+    and seed with it), note = MUTED caps line(s) under the title, verdict_backing = the outcome
+    label on a BG backing (readable over the light platform)."""
     it = run_iter(run) if it is None else it
+    if amps is not None:
+        assert None not in (width, runup, seed), "amps needs width, run-up and seed"
     width, runup, seed, src = pick_stunt(run, it, width, runup, seed)
-    sprint, amps = sprint_of(run)
+    sprint, run_amps = sprint_of(run)
+    amps = run_amps if amps is None else amps
     out = stunt(width, runup, fz.leap_onnx(run, it), "walk", seed, sprint, amps)
     print(f"  {name}: {run} it {it}, {cm(width)}, R {runup:g} m, seed {seed} ({src}): "
           f"{outcome(out)[0]}", flush=True)  # fmt: skip
@@ -354,6 +361,7 @@ def hero(run: str, width: float | None = None, runup: float | None = None,
     segs = plan(walk)
     if not quick and seconds_of(segs) < 6.0:  # hold the last state (Film clamps past the end)
         segs.append((t_end, t_end + 6.0 - seconds_of(segs), 1.0, tail))
+    out["segs"] = segs  # the shot list, for callers' in-frame checks (jump_media.fits)
     secs = seconds_of(segs)
     print(f"  {name}: {secs:.1f} s, walk-back at {walk:g}x", flush=True)
     if not quick and secs > 15.0:
@@ -378,12 +386,16 @@ def hero(run: str, width: float | None = None, runup: float | None = None,
         tag = "" if sp == 1.0 else f" · {sp:g}x"
         f = compose.label(f, head, pos="tl", size=HERO_TEXT, caps=True, color=theme.MUTED,
                           margin=12)  # fmt: skip
+        y = 12 + HERO_TEXT * 2
+        if note:
+            f = compose.label(f, note, pos=(12, y), size=HERO_TEXT, caps=True, color=theme.MUTED)
+            y += round(HERO_TEXT * 1.25) * (note.count("\n") + 1) + HERO_TEXT // 2
         live = f"{PHASE[s['phase']]}{tag}   d {s['d']:+.2f} m   vx {s['vx']:+.2f} m/s"
-        f = compose.label(f, live, pos=(12, 12 + HERO_TEXT * 2), size=HERO_TEXT + 1, mono=True)
+        f = compose.label(f, live, pos=(12, y), size=HERO_TEXT + 1, mono=True)
         v = verdict(t)
         if v is not None:
             f = compose.label(f, v[0], pos="bl", size=HERO_TEXT + 3, caps=True, color=v[1],
-                              margin=12)  # fmt: skip
+                              margin=12, backing=verdict_backing)  # fmt: skip
         return f
 
     OUT.mkdir(parents=True, exist_ok=True)

@@ -78,7 +78,9 @@ Compute: three runs of 1500 PPO iterations (4096 envs) at 3289–3340 s each on 
 
 ## Part 2 · the leap
 
-![the 1.75 A leap across 20 cm](media/leap/hero.gif)
+![the 1.75 A leap: walk back, sprint, leap 22.5 cm](media/leap/walkback_22cm.gif)
+
+*The whole stunt at the real robot's 1.75 A limit: walk back about 0.93 m from the edge, sprint, leap 22.5 cm, land on the right foot. Afterwards it tips onto its side (max tilt 138° in the 2 s after landing). It is the one clean landing in 96 walk-back trials at this width (`review_candidates.py`, A8).*
 
 **Question:** chained to that sprint, how wide a gap can a trained leap cross, landing in any pose and staying on the far platform? And can the duck know its own limit: walk back to the run-up it needs, or refuse?
 
@@ -116,6 +118,11 @@ Compute: three runs of 1500 PPO iterations (4096 envs) at 3289–3340 s each on 
 | the sprint alone, standing at 1.2 m, widest crossed in ≥ 2 of 3 | 10 cm | 10 cm | 20 cm |
 | open-loop ceiling, crossed of 5 on fresh seeds | 15 cm 4/5, 20 cm 0/5 | not run | 20 cm 5/5, 25 cm 1/5 |
 
+- **Wider, from the walk-back** (`review_candidates.py`, 4 run-ups × 24 seeds = 96 trials per cell, 1.75 A):
+  - At 20 cm, 13 trials stay on, and 6 of those land foot-first. At 22.5 cm, 8 stay, and 2 land foot-first. At 25 cm, 2 stay, and none lands foot-first.
+  - A landing counts as clean if a foot touches the far top first, nothing touches the far wall, and no other body part strikes within 3 cm of the far edge. That happened once at 20 cm, once at 22.5 cm (the film above) and never at 25 cm.
+  - Both clean landings take off upward, unlike the median crossing below.
+
 ![crossed and stayed on, by gap width](media/leap/chart.png)
 
 ![the feasibility tables the planner reads](media/leap/feasibility.png)
@@ -141,7 +148,9 @@ Compute: three leap runs of 1500 PPO iterations (4096 envs) on an RTX 4080, plus
 
 ### The standing head-throw jump: where the head comes in
 
-![the 1.75 A standing head-throw leap over 22.5 cm, on 02's bench without backlash, 0.25x](media/jump0/standing_leap_1a75.gif)
+![the 1.75 A standing head-throw leap over 20 cm on the training robot, 0.25x](media/jump0/standing_20cm_backlash.gif)
+
+*Standing at the edge, 1.75 A, on the training robot (±1° backlash), in the CPU setting without servo delay: the head throw clears 20 cm and stays. The trunk touches the far top first, and the duck stays within 33° of upright for the next 2 s (`review_candidates.py`, B6).*
 
 **Question:** the leap above crosses without rising. The head (the neck and everything on it) is 0.280 kg of the duck's 0.737 kg, 38 %. Can swinging it give the duck the lift its legs don't? Part 2's ceiling search already moved the neck at the end of the sprint. This study isolates the head: standing still, no run-up, no learning (`jump_ceiling.py`).
 
@@ -167,16 +176,31 @@ Compute: three leap runs of 1500 PPO iterations (4096 envs) on an RTX 4080, plus
 - **The same legs with the head held still** (`jump_ceiling.py headstill`) lose most of the jump. The 1.75 A distance program drops from 22.0 cm to 0.8 cm, and its flight from 190 ms to 10 ms. The rise programs drop from 1.06 to 0.66 cm (1.0 A) and from 3.34 to 1.71 cm (1.75 A).
   - These legs were tuned around the swing, so this overstates what the head alone is worth. The fair comparison is against the head-locked search in the table.
 - **On the training robot** (±1° backlash), the 1.75 A program from 02's bench reaches only 13.8 cm. Searched again on that robot (`leap_research.py standbl`, head free only, 3 seeds), it reaches 23.0 cm, and 12.4 cm at 1.0 A. Held still, that 1.75 A program drops to 1.5 cm.
-  - At a real edge, in the CPU reference setting (no servo delay), it stays on 15 cm 3 of 3 times and 20 cm 1 of 3.
-  - There is no head-locked search on this robot, so the head-against-locked comparison holds for 02's bench only.
+  - **Head locked on the same robot** (`leap_research.py standbl --arm locked`, same 3 seeds and budget): 16.6 cm at 1.75 A, against 23.0 cm head free. At 1.0 A the locked search reaches 13.3 cm, against 12.4 cm head free, so the head helps only at 1.75 A here.
+  - **At a real edge**, in the CPU reference setting (no servo delay), toes 0, 1 and 2 cm behind it:
+    - head free stays on 15 cm 3 of 3 times and 20 cm 1 of 3;
+    - head locked stays on neither: at 15 cm it ends wedged across the gap once and falls in twice, and at 20 cm it hits the pit wall and falls in all 3 times.
   - The edge test in the training-like setting is broken (the same outcome at both currents), so it isn't reported.
-- **The film** is the 1.75 A head-free program over 22.5 cm on 02's bench, without backlash.
+
+![head throw vs 02's legs-only jump over 15 cm on the training robot](media/jump0/head_vs_legs_only_15cm.gif)
+
+*15 cm on the training robot, 1.75 A. Left (lit): the head-throw jump above crosses and stays. Right: project 02's legs-only standing jump, replayed unchanged, hits the far wall with its trunk and ends wedged across the gap, neither over nor in the pit (`review_candidates.py`, B8). 02's jump was searched on 02's bench, where it flies 17.2 cm, so this film shows the head throw against 02's jump, not a like-for-like ablation. The head-locked search above is the fair comparison.*
+
+- The 22.5 cm head-free film on 02's bench (no backlash) is `media/jump0/standing_leap_1a75.gif`.
 
 **What this led to:** a duck standing still can use its head to jump. Part 3 tries to carry that onto the run.
 
 ## Part 3 · the jump at 25 cm
 
-![the 2.5 A demo (sim only) jumping 25 cm](media/jump/hero.gif)
+![the whole stunt at 1.75 A: walk back, sprint, jump 25 cm](media/jump/walkback_25cm.gif)
+
+![the same trial on a tracking camera](media/jump/walkback_25cm_tracked.gif)
+
+*The whole stunt at the real robot's 1.75 A limit: walk back about 1.25 m from the edge, sprint, jump 25 cm.*
+- *It takes off upward at 0.40 m/s, rises 0.8 cm, and lands left foot first on the far top, clear of the far wall.*
+- *It then tips over (max tilt 118° in the 2 s after landing).*
+- *Fixed cameras above, the same trial on a tracking camera below (`review_candidates.py`, C12 and C13).*
+- *This kind of landing is rare. From the walk-back, 4 of 65 trials at 25 cm jump and stay. Of the 61 trials at this width that stay (from either start), 4 land this cleanly, and this is one of them.*
 
 **Question:** Part 3 puts the pieces together: Part 1's sprint for speed, Part 2's leap for the hand-off at the edge, and the standing head throw for lift. Part 2's leap crosses by diving. With all three, can the duck really jump 25 cm: rise at take-off, leave the ground with both feet, and land on the far side without its body striking the far edge and sliding across?
 
@@ -199,7 +223,8 @@ Compute: three leap runs of 1500 PPO iterations (4096 envs) on an RTX 4080, plus
 
 **Surprise:** the landing.
 - None of the 417 trials that jumped and stayed lands upright. The test is a foot touching first, then the body staying within 45° of upright for the next 2 s; the lowest maximum tilt in any trial is 66° (`landing_rank.py`).
-- The policy was rewarded only for getting across and staying, so it lands and tips over: the 2.5 A hero comes down on its hip and ends nose-down, and the 1.75 A one (`media/jump/hero_1a75.gif`) rocks onto its back.
+- The policy was rewarded only for getting across and staying, so it lands and tips over: the 2.5 A demo (`media/jump/hero.gif`) comes down on its hip and ends nose-down, and the films above tip onto their side.
+- Even the clean landings are close: both films above touch down within 1 mm of the far edge.
 
 **How the pieces combined:** the sprint and the leap carried over, and the head throw did not. Every attempt to put the standing head throw on the run failed. What took the duck over 25 cm was the take-off spot and, for the demo, more current.
 - **An open-loop take-off fired from the sprint**, searched head free and head locked (`jump_ceiling.py run`, `check`):
