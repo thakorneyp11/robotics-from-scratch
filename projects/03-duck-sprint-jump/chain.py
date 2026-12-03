@@ -129,6 +129,15 @@ class Trial:
     post_walk_vx: float = 0.3
     post_onnx: str | None = None  # the roll policy (None = ROULADE_ONNX)
     post_walk_onnx: str | None = None  # the stand / walk-on policy (None = the sim's walk)
+    # Part 4 step 1b (keyword-only, off by default). A heading hold during the sprint phase
+    # only: twist wz = clip(sprint_wz - sprint_heading_k * yaw, +/-sprint_wz_max) (yaw = the
+    # trunk heading vs +x, rad; sprint_wz alone = an open-loop turn command); 0 / 0 = the
+    # sprint's own all-zero wz. state: each step row also gets the state its observation was
+    # built from (qpos, qvel) and the obs (the bank recorder's hand-off states).
+    sprint_heading_k: float = 0.0
+    sprint_wz: float = 0.0
+    sprint_wz_max: float = WZ_MAX
+    state: bool = False
 
 
 class ResidualSession:
@@ -614,7 +623,11 @@ def run(t: Trial) -> dict:
             wz = float(np.clip(-HEADING_K * _yaw(sim), -WZ_MAX, WZ_MAX))
             joy[2] = wz if t.heading_hold else 0.0
         if phase == "sprint":
-            sk.command = sprint_cmd.copy()
+            c = sprint_cmd.copy()
+            if t.sprint_heading_k or t.sprint_wz:  # step 1b's heading hold (off by default)
+                wz = t.sprint_wz - t.sprint_heading_k * _yaw(sim)
+                c[2] = float(np.clip(wz, -t.sprint_wz_max, t.sprint_wz_max))
+            sk.command = c
         elif phase == "leap":
             if t.residual is not None or t.ff is not None or t.takeoff is not None:
                 sk.command = sprint_cmd.copy()  # the sprint never saw the distance slot
@@ -650,6 +663,10 @@ def run(t: Trial) -> dict:
         if t.full:
             for key in ("obs", "action", "command"):
                 row[key] = np.asarray(r[key], float)
+        if t.state:  # the state this step's observation was built from (before its physics)
+            row["qpos"], row["qvel"] = np.asarray(r["qpos"]), np.asarray(r["qvel"])
+            row["obs"] = np.asarray(r["obs"], float)
+            row["action"] = np.asarray(r["action"], float)
         steps.append(row)
         lf_now = tuple(on)
         trunk_z = float(d.qpos[sim.base_q + 2])

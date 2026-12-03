@@ -1,0 +1,429 @@
+"""Part 4 step 1b (CPU): the sprint's heading hold, and the landing bank recorded in the CPU chain.
+
+The jump stays E3 (data/training/leapspot2_1a75/iter_1500.onnx, 1.75 A); the roll policy
+trained in Rfs-LandRoll-1A75-MicroDuck spawns from the states recorded here (data/STATE.md,
+"owner: ROLL FROM CPU LANDINGS").
+
+Modes (outputs under data/landroll/step1b/; JSONL caches append and skip rows done):
+  heading-open   does the sprint ONNX respond to a twist wz at all? A constant wz in WZ_OPEN
+                 during the sprint phase (chain.Trial.sprint_wz; the leap after the switch as
+                 always), seeds HEADING_SEEDS x run-ups HEADING_R at 25 cm: the heading at the
+                 switch, the speed there, the jump class. Seeds 0-9 are bank seeds, not the
+                 tuning set.
+  heading-closed the hold wz = clip(-K yaw, +/-chain.WZ_MAX) for K in HEADING_KS, same trials.
+  heading-adopt  the adoption rule (STATE.md, fixed): on tuning seeds 315-324, 25 cm, the 130
+                 stand-start report trials (landing_gate1a's arm A), adopt K if jumped & stayed
+                 >= E3's 57/130 AND the median |yaw at touch| drops by >= 10 deg against E3
+                 (plain chain, re-run here as key e3).
+  record         the bank trials: E3 (+ the hold if adopted: --heading-k), widths BANK_WIDTHS x
+                 run-ups leap_research.LIP_R x seeds 0-299 (only; 315-324 tune, 400-409 are
+                 spent, 500-509 are the final gate). Every trial that JUMPED (classes h, i, j:
+                 a valid flight whose first touch is the far top, whether or not it then stayed)
+                 stores the state at the start of control steps k_touch + o, o in OFFSETS (the
+                 state the roll policy's first observation is built from when it takes over at
+                 that step: chain.Trial post_trigger "step", post_k = k_touch + o; k_touch is
+                 landing_gate1a's: the control step after the one holding the first far
+                 contact): qpos / qvel (every joint, the backlash hinges too), the last action
+                 (obs slots 34-47: what the leap did at step k - 1), the one before it, and the
+                 gate's own accounting up to that state (landing_roll.score, axis "pollen":
+                 the support-gated, flatness-weighted body-omega_y sum from the take-off, its
+                 frontier, and Pollen's head latch so far). Positions stay in the CPU scene's
+                 frame (x past the far edge is qpos x - far_x; the platform's centre line is
+                 y = 0; its top z = 0).
+  summary        counts per width / class / offset -> bank_manifest_cpu.json.
+  fk             the transplant check's CPU side (fk_mode) -> fk_cpu.npz.
+  sheet          contact sheets of a gate run (sheet_mode): --onnx / --name as for gate.
+  gate           the 1b pilot gate (gate_mode): --onnx <roll onnx> --name <key>; no --onnx =
+                 Pollen's roulade.onnx at the same hand-off (the baseline row).
+
+  uv run --no-sync python landing_bank.py heading-open
+  uv run --no-sync python landing_bank.py heading-adopt --heading-k 1.5
+  uv run --no-sync python landing_bank.py record [--heading-k K] [--seeds 0 299]
+  uv run --no-sync python landing_bank.py summary
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import math
+from pathlib import Path
+
+import common  # noqa: F401  (MUJOCO_GL before mujoco)
+
+import chain
+import landing_gate1a as G
+import landing_roll as LR
+import leap_research as L
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "data/landroll/step1b"
+E3 = "data/training/leapspot2_1a75/iter_1500.onnx"
+HEADING_SEEDS = tuple(range(10))
+HEADING_R = (1.2, 1.23, 1.26)
+WZ_OPEN = (-0.6, -0.3, 0.0, 0.3, 0.6)
+HEADING_KS = ((1.5, 0.6), (3.0, 0.6), (3.0, 1.0))  # (K, wz clip): chain.HEADING_K / WZ_MAX first
+ADOPT = dict(stayed=57, yaw_drop=10.0)  # STATE.md, fixed: >= E3's 57/130, |yaw| -10 deg
+BANK_WIDTHS = (0.225, 0.25, 0.275)
+BANK_SEEDS = (0, 299)  # inclusive
+OFFSETS = tuple(range(-5, 6))  # control steps around k_touch (20 ms each: -0.1 .. +0.1 s)
+JUMPED = "hij"  # leap_research.classify: far top first (crossed or not, stayed or not)
+LAST = slice(34, 48)  # the last-action slots of the 61-value actor obs
+
+
+# --- the heading hold ---------------------------------------------------------------------------
+def _heading_trial(job: dict) -> chain.Trial:
+    cfg = {**L.CONFIGS["leap_v2_R1.2"], "runup": job["runup"], "leap": E3}
+    if job.get("wz"):
+        cfg["sprint_wz"] = job["wz"]
+    if job.get("k"):
+        cfg["sprint_heading_k"] = job["k"]
+    if job.get("wz_max") is not None:
+        cfg["sprint_wz_max"] = job["wz_max"]
+    return L._trial_of(cfg, job.get("width", G.WIDTH), job["seed"])
+
+
+def _heading_one(job: dict) -> dict:
+    t = _heading_trial(job)
+    out = chain.run(t)
+    s = out["summary"]
+    sp = [r for r in out["steps"] if r["phase"] == "sprint"]
+    row = dict(id=job["id"], wz=job.get("wz", 0.0), k=job.get("k", 0.0), km=job.get("km"),
+               seed=job["seed"],
+               runup=job["runup"], cls=L.classify(s)[0], yaw_switch=s.get("yaw_at_switch"),
+               vx_switch=s.get("vx_at_switch"), switched=s["switched"],
+               sprint_s=len(sp) * 0.02, sprint_max_tilt=max((r["tilt"] for r in sp), default=None),
+               lateral_switch=s.get("sprint_lateral_at_switch"))  # fmt: skip
+    if row["cls"] in JUMPED:
+        a = LR.extract(out["qpos"], chain.scene_for(t))
+        row["td_yaw"] = LR.touch_state(a, chain.scene_for(t))["td_yaw"]
+    return row
+
+
+def _med(v):
+    v = [x for x in v if x is not None and np.isfinite(x)]
+    return round(float(np.median(v)), 2) if v else None
+
+
+def heading_table(rows: list[dict], key: str) -> list[dict]:
+    out = []
+    for val in sorted({r[key] for r in rows}):
+        rr = [r for r in rows if r[key] == val]
+        out.append({key: val, "n": len(rr), "switched": sum(r["switched"] for r in rr),
+                    "yaw_switch_med": _med([r["yaw_switch"] for r in rr]),
+                    "yaw_switch_absmed": _med([abs(r["yaw_switch"]) for r in rr
+                                               if r["yaw_switch"] is not None]),
+                    "vx_switch_med": _med([r["vx_switch"] for r in rr]),
+                    "sprint_tilt_max_med": _med([r["sprint_max_tilt"] for r in rr]),
+                    "jumped": sum(r["cls"] in JUMPED for r in rr),
+                    "stayed": sum(r["cls"] == "j" for r in rr),
+                    "td_yaw_med": _med([r.get("td_yaw") for r in rr])})  # fmt: skip
+    return out
+
+
+def heading_mode(kind: str, procs: int) -> None:
+    if kind == "open":
+        jobs = [dict(id=f"open|{w}|{s}|{r}", wz=w, seed=s, runup=r)
+                for w in WZ_OPEN for s in HEADING_SEEDS for r in HEADING_R]  # fmt: skip
+        key = "wz"
+    else:
+        jobs = [dict(id=f"closed|{k}|{m}|{s}|{r}", k=k, wz_max=m, seed=s, runup=r,
+                     km=f"{k:g}/{m:g}")
+                for k, m in ((0.0, chain.WZ_MAX), *HEADING_KS) for s in HEADING_SEEDS
+                for r in HEADING_R]  # fmt: skip
+        key = "km"
+    rows = LR._run_pool(_heading_one, jobs, OUT / f"heading_{kind}.jsonl", procs)
+    tab = heading_table(rows, key)
+    (OUT / f"heading_{kind}.json").write_text(json.dumps(tab, indent=1))
+    for r in tab:
+        print(r)
+
+
+def adopt_mode(k: float, procs: int) -> dict:
+    """The fixed adoption rule: arm A of landing_gate1a on the tuning seeds, plain (key e3) and
+    with the hold (key e3_hk<K>), 25 cm."""
+    G.run_mode("e3", E3, procs, out=OUT, triggers=())
+    G.run_mode(f"e3_hk{k:g}", E3, procs, out=OUT, triggers=(), heading_k=k)
+    res = {}
+    for key in ("e3", f"e3_hk{k:g}"):
+        A = LR._jsonl(OUT / f"{key}_arm_a.jsonl")
+        j = [r for r in A if r["cls"] == "j"]
+        res[key] = dict(n=len(A), stayed=len(j), med_abs_yaw=G._med_abs(j, "td_yaw"),
+                        med_abs_roll_h=G._med_abs(j, "td_roll_h"),
+                        jumped=sum(r["cls"] in JUMPED for r in A))  # fmt: skip
+    b, h = res["e3"], res[f"e3_hk{k:g}"]
+    drop = b["med_abs_yaw"] - h["med_abs_yaw"]
+    res["rule"] = dict(stayed_ok=h["stayed"] >= ADOPT["stayed"], yaw_drop=drop,
+                       yaw_ok=drop >= ADOPT["yaw_drop"])  # fmt: skip
+    res["adopt"] = bool(res["rule"]["stayed_ok"] and res["rule"]["yaw_ok"])
+    (OUT / f"heading_adopt_k{k:g}.json").write_text(json.dumps(res, indent=1))
+    print(json.dumps(res, indent=1))
+    return res
+
+
+# --- the bank ---------------------------------------------------------------------------------
+def gate_state(a: dict, i0: int, j: int) -> dict:
+    """landing_roll.score's Pollen accounting (axis "pollen") from state i0 (the take-off) up to
+    state j (the rotation between consecutive states i -> i + 1 counts for i in [i0, j - 1]):
+    the running sum, its frontier (max, >= 0) and the head latch so far."""
+    if j <= i0:
+        return dict(acc=0.0, acc_max=0.0, latch=False)
+    sl = slice(i0, j)
+    lat = np.abs(a["R"][sl, 2, 1])
+    flat = LR._smooth((LR.FLAT_ZERO - lat) / (LR.FLAT_ZERO - LR.FLAT_FULL))
+    pol = np.cumsum(a["wb"][sl, 1] * LR.SIM_DT * a["sup"][sl].astype(float) * flat)
+    lo, hi = (math.radians(v) for v in LR.HEAD_LATCH_DEG)
+    win = (pol > lo) & (pol < hi)
+    latch = bool((a["jaw_any"][sl] & win & (a["head_z"][sl] < -LR.HEAD_TOP_DOWN_MIN)).any())
+    return dict(acc=float(pol[-1]), acc_max=max(0.0, float(pol.max())), latch=latch)
+
+
+def _bank_one(job: dict) -> dict:
+    t = G.trial(E3, job["runup"], job["seed"], job["width"], heading_k=job.get("heading_k", 0.0))
+    t = dataclasses.replace(t, state=True)
+    out = chain.run(t)
+    s = out["summary"]
+    row = dict(id=job["id"], seed=job["seed"], runup=job["runup"], width=job["width"],
+               heading_k=job.get("heading_k", 0.0), cls=L.classify(s)[0],
+               fell_in_pit=bool(s["fell_in_pit"]), fell_in_gap=s.get("fell_in_gap"))  # fmt: skip
+    if row["cls"] not in JUMPED:
+        return row
+    scene = chain.scene_for(t)
+    a = LR.extract(out["qpos"], scene)
+    fi, i_to = a["fi"], a["i_to"]
+    k_touch = fi // LR.DECIM + 1
+    ts = LR.touch_state(a, scene)
+    ts.pop("series", None)
+    row.update(fi=fi, i_to=i_to, k_touch=k_touch, first_kind=a["first"][0],
+               first_body=a["first"][1], first_x=a["first"][2], far_x=scene.far_x,
+               edge_x=scene.edge_x, **{k: v for k, v in ts.items()})  # fmt: skip
+    by_k = {r["k"]: r for r in out["steps"]}
+    states = []
+    for o in OFFSETS:
+        k = k_touch + o
+        r, rp = by_k.get(k), by_k.get(k - 1)
+        if r is None or rp is None or r["phase"] != "leap":
+            continue
+        j = LR.DECIM * k - 1  # the recorded state after physics step DECIM k = control step k's
+        err = float(np.abs(out["qpos"][j] - r["qpos"]).max())
+        assert err < 1e-9, (job["id"], o, err)
+        states.append(dict(o=o, k=k, qpos=r["qpos"].tolist(), qvel=r["qvel"].tolist(),
+                           obs=[round(x, 6) for x in r["obs"].tolist()],
+                           last_action=r["obs"][LAST].tolist(),
+                           prev_action=rp["obs"][LAST].tolist(),
+                           com=a["com"][j].tolist(), **gate_state(a, i_to, j)))  # fmt: skip
+    row["states"] = states
+    return row
+
+
+def record_mode(procs: int, seeds: tuple[int, int], heading_k: float) -> None:
+    lo, hi = seeds
+    if not (0 <= lo <= hi <= 299):
+        raise SystemExit("bank seeds: 0-299 only (315-324 tune, 400-409 spent, 500-509 gate)")
+    jobs = [dict(id=f"{w}|{s}|{r}", width=w, seed=s, runup=r, heading_k=heading_k)
+            for s in range(lo, hi + 1) for w in BANK_WIDTHS for r in L.LIP_R]  # fmt: skip
+    LR._run_pool(_bank_one, jobs, OUT / "bank_cpu.jsonl", procs)
+    summary_mode()
+
+
+def summary_mode() -> dict:
+    rows = LR._jsonl(OUT / "bank_cpu.jsonl")
+    man = dict(trials=len(rows), heading_k=sorted({r["heading_k"] for r in rows}),
+               seeds=[min(r["seed"] for r in rows), max(r["seed"] for r in rows)] if rows else [],
+               offsets=list(OFFSETS), per_width={})  # fmt: skip
+    for w in BANK_WIDTHS:
+        rr = [r for r in rows if r["width"] == w]
+        jr = [r for r in rr if r["cls"] in JUMPED]
+        st = [s for r in jr for s in r["states"]]
+        man["per_width"][str(w)] = dict(
+            trials=len(rr), cls={c: sum(r["cls"] == c for r in rr) for c in "abcdefghij"},
+            jumped=len(jr), stayed=sum(r["cls"] == "j" for r in rr),
+            jumped_then_pit=sum(r["fell_in_pit"] for r in jr), states=len(st),
+            per_offset={str(o): sum(s["o"] == o for s in st) for o in OFFSETS},
+            med_abs_yaw_touch=_med([abs(r["td_yaw"]) for r in jr]),
+            med_abs_roll_h_touch=_med([abs(r["td_roll_h"]) for r in jr]),
+            med_first_x=_med([r["first_x"] for r in jr]),
+            med_td_vx=_med([r["td_vx"] for r in jr]), med_td_vz=_med([r["td_vz"] for r in jr]),
+            latched_at_states=sum(s["latch"] for s in st),
+            med_acc_max_deg=_med([math.degrees(s["acc_max"]) for s in st]),
+        )  # fmt: skip
+    (OUT / "bank_manifest_cpu.json").write_text(json.dumps(man, indent=1))
+    print(json.dumps(man, indent=1))
+    return man
+
+
+FK_N = 512
+
+
+def fk_mode(n: int = FK_N) -> None:
+    """The transplant check's CPU side: n bank states (rng 0), each set on its own trial's CPU
+    scene (mj_forward): every robot body's link position past the far edge (x - far_x, y, z),
+    its quaternion, and its link-origin velocity (mj_objectVelocity, mjOBJ_XBODY, world:
+    [angular, linear]) -> fk_cpu.npz, keyed "<trial id>|<offset>" (landroll_bank.py check
+    compares the GPU robot's after the same state is written into it)."""
+    import mujoco
+
+    rows = [r for r in LR._jsonl(OUT / "bank_cpu.jsonl") if r["cls"] in JUMPED]
+    pool = [(r, s) for r in rows for s in r["states"]]
+    pick = np.random.default_rng(0).choice(len(pool), size=min(n, len(pool)), replace=False)
+    keys, xpos, xquat, vel = [], [], [], []
+    names = None
+    for i in pick:
+        r, s = pool[i]
+        scene = chain.scene_for(G.trial(E3, r["runup"], r["seed"], r["width"]))
+        m = scene.model
+        d = mujoco.MjData(m)
+        d.qpos[:] = s["qpos"]
+        d.qvel[:] = s["qvel"]
+        mujoco.mj_forward(m, d)
+        bodies = [b for b in range(m.nbody) if m.body(b).name != "world"]
+        names = [m.body(b).name for b in bodies]
+        p = d.xpos[bodies].copy()
+        p[:, 0] -= scene.far_x
+        v = np.zeros((len(bodies), 6))
+        for j, b in enumerate(bodies):
+            mujoco.mj_objectVelocity(m, d, mujoco.mjtObj.mjOBJ_XBODY, b, v[j], 0)
+        keys.append(f"{r['id']}|{s['o']}")
+        xpos.append(p)
+        xquat.append(d.xquat[bodies].copy())
+        vel.append(v)
+    np.savez(OUT / "fk_cpu.npz", keys=np.array(keys), names=np.array(names),
+             xpos=np.array(xpos), xquat=np.array(xquat), vel=np.array(vel))  # fmt: skip
+    print(f"fk_cpu.npz: {len(keys)} states, {len(names)} bodies")
+
+
+# --- the 1b pilot gate --------------------------------------------------------------------------
+GATE_TRIGGER = "touch"  # the hand-off declared in RESUME.txt before any eval (offset 0)
+PILOT_1B = dict(recovered_ge=10, pit_le=40)  # STATE.md, fixed
+
+
+def gate_mode(onnx: str | None, name: str, procs: int) -> dict:
+    """The 1b pilot gate (STATE.md, fixed): tuning seeds 315-324, 25 cm, the 130 stand-start
+    trials, E3's jump (arm A, cached as key e3), then on every jumped & stayed trial the roll
+    policy `onnx` (None = Pollen's roulade.onnx) from the declared hand-off GATE_TRIGGER for W s,
+    then velstand.onnx (landing_gate1a arm C). Scored with landing_roll.score(axis="pollen").
+    -> gate1b_<name>.json"""
+    G.run_mode("e3", E3, procs, out=OUT, triggers=(GATE_TRIGGER,), post_onnx=onnx, c_key=name)
+    A = LR._jsonl(OUT / "e3_arm_a.jsonl")
+    C = LR._jsonl(OUT / G._c_name(name, GATE_TRIGGER))
+    j = [r for r in A if r["cls"] == "j"]
+    crit = ("roll", "head_top", "upright", "walkon")
+    g = dict(name=name, post_onnx=onnx or "roulade.onnx", trigger=GATE_TRIGGER, w_s=G.W,
+             n=len(A), jumped=sum(r["cls"] in JUMPED for r in A), stayed=len(j),
+             arm_c_n=len(C), recovered=sum(bool(r.get("recovered")) for r in C),
+             rec_world=sum(bool(r.get("rec_world")) for r in C),
+             **{f"c_{k}": sum(bool(r.get(k)) for r in C) for k in crit},
+             pit_after_swap=sum(r["fell_in_pit"] for r in C),
+             same_touch=sum(bool(r.get("same_touch")) for r in C),
+             post_fired=sum(bool(r.get("post_fired")) for r in C),
+             med_rot_pollen_deg=_med([r["rot_pollen"] for r in C
+                                      if r.get("rot_pollen") is not None]))  # fmt: skip
+    # every jumped & stayed trial was handed over, and the roll policy took over in each
+    assert g["arm_c_n"] == g["stayed"], (g["arm_c_n"], g["stayed"])
+    assert g["post_fired"] == g["arm_c_n"], (g["post_fired"], g["arm_c_n"])
+    g["pilot_gate"] = dict(recovered=g["recovered"] >= PILOT_1B["recovered_ge"],
+                           pit=g["pit_after_swap"] <= PILOT_1B["pit_le"])  # fmt: skip
+    g["pilot_pass"] = all(g["pilot_gate"].values())
+    (OUT / f"gate1b_{name}.json").write_text(json.dumps(g, indent=1))
+    print(json.dumps(g, indent=1), flush=True)
+    return g
+
+
+def _sheet_picks(C: list[dict], A: dict) -> dict:
+    """The sheet trials, by rules fixed before any frame was rendered. best: the recovered trial
+    with the largest Pollen-axis rotation (none recovered: the largest rotation among the trials
+    that stayed out of the pit; none: the largest overall). typical: landing_gate1a's rule, the
+    trial whose |own roll at touch| is the median (the lower middle; ties by seed, run-up)."""
+    rot = lambda r: r.get("rot_pollen") or 0.0  # noqa: E731
+    pool = [r for r in C if r.get("recovered")] or [r for r in C if not r["fell_in_pit"]] or C
+    srt = sorted(C, key=lambda r: (abs(A[_a_id(r)]["td_roll_h"]), r["seed"], r["runup"]))
+    return {"best": max(pool, key=rot), "typical": srt[(len(srt) - 1) // 2]}
+
+
+def _a_id(c_row: dict) -> str:
+    return c_row["id"].removesuffix(f"|{GATE_TRIGGER}")
+
+
+def sheet_mode(onnx: str | None, name: str) -> list[dict]:
+    """Contact sheets of the gate's arm C (cache <name>_arm_c_touch.jsonl): the best and the
+    typical trial (_sheet_picks), re-run in the chain with the roll ONNX at the hand-off, scored
+    again (must match the cache) -> data/landroll/step1b/sheets/<name>_{best,typical}.png"""
+    from kit02 import media as m02
+
+    sz = LR.stand_z()
+    A = {r["id"]: r for r in LR._jsonl(OUT / "e3_arm_a.jsonl")}
+    C = LR._jsonl(OUT / G._c_name(name, GATE_TRIGGER))
+    log = []
+    for kind, r in _sheet_picks(C, A).items():
+        a0 = A[_a_id(r)]
+        t = dataclasses.replace(G.trial(E3, a0["runup"], a0["seed"]), post="roulade",
+                                post_w=G.W, post_walk_onnx=LR.VELSTAND_POLLEN, post_onnx=onnx,
+                                post_trigger="step",
+                                post_k=a0["k_touch"] + LR.TRIG_STEPS[GATE_TRIGGER],
+                                themed=True)  # fmt: skip
+        o = chain.run(t)
+        a = LR.extract(o["qpos"], chain.scene_for(t))
+        s = o["summary"]
+        walk = ((LR.DECIM * s["walkon_k0"] - 1, len(o["qpos"]) - 1)
+                if s["walkon_k0"] is not None else None)  # fmt: skip
+        sc = LR.score(a, a["i_to"], a["fi"], sz, walk, axis="pollen")
+        sc["_i0"] = a["i_to"]
+        ks = [("leap", 0)] + [(k.replace("post", "roll"), s[f"{k}_k0"])
+                              for k in ("post", "stand", "walkon")
+                              if s[f"{k}_k0"] is not None]  # fmt: skip
+
+        def phases(i, ks=ks):
+            k = (i + 1) // LR.DECIM
+            return next((n for n, k0 in reversed(ks) if k >= k0), ks[0][0])
+
+        title = (f"{name} {kind} arm C: 1.75 A, 25 cm, seed {a0['seed']}, R {a0['runup']} m; "
+                 f"touch: yaw {a0['td_yaw']:.0f}, own roll {a0['td_roll_h']:.0f} deg, first "
+                 f"{a0['first_body']} {a0['first_x'] * 100:.1f} cm past; roll policy at touch, "
+                 f"W {G.W:g} s; t from the first far touch")  # fmt: skip
+        path = LR.sheet(f"{name}_{kind}", m02.Film(o["model"], o["qpos"]), o["scene"], a, sc,
+                        a["fi"], phases, title, out=OUT)  # fmt: skip
+        same = (sc["recovered"] == r["recovered"]
+                and abs(sc["rot_pollen"] - r["rot_pollen"]) < 1e-6)  # fmt: skip
+        row = dict(kind=kind, file=str(path.relative_to(HERE)), id=r["id"], matches_cached=same,
+                   fell_in_pit=bool(s["fell_in_pit"]),
+                   **{k: sc[k] for k in ("rot_pollen", "latch_pollen", "roll", "upright",
+                                         "walkon", "recovered")})  # fmt: skip
+        log.append(row)
+        print(json.dumps(row, default=str), flush=True)
+    (OUT / f"sheets_{name}.json").write_text(json.dumps(log, indent=1, default=str))
+    return log
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("mode", choices=("heading-open", "heading-closed", "heading-adopt", "record",
+                                     "summary", "fk", "gate", "sheet"))  # fmt: skip
+    ap.add_argument("--procs", type=int, default=12)
+    ap.add_argument("--heading-k", type=float, default=0.0)
+    ap.add_argument("--seeds", type=int, nargs=2, default=list(BANK_SEEDS))
+    ap.add_argument("--onnx", help="gate: the roll ONNX (relative to this project); none = roulade")
+    ap.add_argument("--name", help="gate: the arm C cache key, e.g. p0300 or roulade")
+    a = ap.parse_args()
+    OUT.mkdir(parents=True, exist_ok=True)
+    if a.mode == "gate":
+        gate_mode(str(HERE / a.onnx) if a.onnx else None, a.name, a.procs)
+    elif a.mode == "sheet":
+        sheet_mode(str(HERE / a.onnx) if a.onnx else None, a.name)
+    elif a.mode == "heading-open":
+        heading_mode("open", a.procs)
+    elif a.mode == "heading-closed":
+        heading_mode("closed", a.procs)
+    elif a.mode == "heading-adopt":
+        adopt_mode(a.heading_k, a.procs)
+    elif a.mode == "record":
+        record_mode(a.procs, tuple(a.seeds), a.heading_k)
+    elif a.mode == "fk":
+        fk_mode()
+    else:
+        summary_mode()
+
+
+if __name__ == "__main__":
+    main()

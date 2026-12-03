@@ -74,9 +74,13 @@ LATE_TRIGGERS = {"touch+0.2": 10, "touch+0.3": 15}
 COM_PAST = 0.03
 
 
-def trial(onnx: str, runup: float, seed: int, width: float = WIDTH) -> chain.Trial:
-    """The report trial (leap_research._lip_one, landing_rank.measure): stand start, 1.75 A."""
+def trial(onnx: str, runup: float, seed: int, width: float = WIDTH, *,
+          heading_k: float = 0.0) -> chain.Trial:  # fmt: skip
+    """The report trial (leap_research._lip_one, landing_rank.measure): stand start, 1.75 A.
+    heading_k (step 1b, keyword-only, 0 = off): chain.Trial.sprint_heading_k."""
     cfg = {**L.CONFIGS["leap_v2_R1.2"], "runup": runup, "leap": onnx}
+    if heading_k:
+        cfg["sprint_heading_k"] = heading_k
     return L._trial_of(cfg, width, seed)
 
 
@@ -122,7 +126,8 @@ def diag_states(a: dict, steps: list[dict], far_x: float) -> dict:
 
 
 def _arm_a(job: dict) -> dict:
-    t = trial(job["onnx"], job["runup"], job["seed"], job.get("width", WIDTH))
+    t = trial(job["onnx"], job["runup"], job["seed"], job.get("width", WIDTH),
+              heading_k=job.get("heading_k", 0.0))  # fmt: skip
     out = chain.run(t)
     s, qs = out["summary"], out["qpos"]
     row = dict(id=job["id"], key=job["key"], seed=job["seed"], runup=job["runup"],
@@ -157,8 +162,10 @@ def _post_k(A: dict, trigger: str) -> int | None:
 def _arm_c(job: dict) -> dict:
     A = job["a"]
     trig = job.get("trigger", TRIGGER)
-    t = dataclasses.replace(trial(job["onnx"], A["runup"], A["seed"], job.get("width", WIDTH)),
-                            post="roulade", post_w=W, post_walk_onnx=LR.VELSTAND_POLLEN,
+    t = dataclasses.replace(trial(job["onnx"], A["runup"], A["seed"], job.get("width", WIDTH),
+                                  heading_k=job.get("heading_k", 0.0)),
+                            post="roulade", post_w=job.get("post_w", W),
+                            post_walk_onnx=LR.VELSTAND_POLLEN, post_onnx=job.get("post_onnx"),
                             post_trigger="step", post_k=_post_k(A, trig))  # fmt: skip
     out = chain.run(t)
     s, qs = out["summary"], out["qpos"]
@@ -234,10 +241,16 @@ def summarise(key: str, *, out: Path = OUT, trigger: str = TRIGGER) -> dict:
 
 
 def run_mode(key: str, onnx: str, procs: int, *, seeds=SEEDS, width: float = WIDTH,
-             out: Path = OUT, triggers=(TRIGGER,), diag: bool = False) -> None:  # fmt: skip
+             out: Path = OUT, triggers=(TRIGGER,), diag: bool = False, heading_k: float = 0.0,
+             post_onnx: str | None = None, post_w: float = W,
+             c_key: str | None = None) -> None:  # fmt: skip
     """The gate (defaults: step 1a's). Keyword-only: the seeds, the gap width, the output folder,
     the arm C hand-offs (TRIGGER, LR.TRIG_STEPS / LATE_TRIGGERS keys or "com3"; none: arm A
-    only) and --diag's extra arm A states (diag_states). Arm A rows are cached per key."""
+    only) and --diag's extra arm A states (diag_states). Arm A rows are cached per key.
+    Step 1b: heading_k (the sprint's heading hold, chain.Trial.sprint_heading_k), post_onnx /
+    post_w (arm C's roll policy and window; None = roulade.onnx, W) and c_key (arm C's file
+    key, default the arm A key: several roll policies against one arm A cache; with c_key the
+    1a summary is not written)."""
     out.mkdir(parents=True, exist_ok=True)
     if not (HERE / onnx).exists():
         raise SystemExit(f"no {onnx}")
@@ -247,10 +260,16 @@ def run_mode(key: str, onnx: str, procs: int, *, seeds=SEEDS, width: float = WID
     if width != WIDTH or diag:
         for j in jobs:
             j.update(width=width, diag=diag)
+    if heading_k:
+        for j in jobs:
+            j["heading_k"] = heading_k
     A = LR._run_pool(_arm_a, jobs, out / f"{key}_arm_a.jsonl", procs)
+    extra = {k: v for k, v in (("heading_k", heading_k), ("post_onnx", post_onnx)) if v}
+    if post_w != W:
+        extra["post_w"] = post_w
     for trig in triggers:
         jobs = [dict(id=r["id"] if trig == TRIGGER else f"{r['id']}|{trig}", a=r, onnx=onnx,
-                     stand_z=sz) for r in A if r["cls"] == "j"]  # fmt: skip
+                     stand_z=sz, **extra) for r in A if r["cls"] == "j"]  # fmt: skip
         if width != WIDTH or trig != TRIGGER:
             for j in jobs:
                 j.update(width=width, trigger=trig)
@@ -258,8 +277,9 @@ def run_mode(key: str, onnx: str, procs: int, *, seeds=SEEDS, width: float = WID
         if skip:
             print(f"{trig}: {len(skip)} trials never reach the trigger (skipped)", flush=True)
         jobs = [j for j in jobs if _post_k(j["a"], trig) is not None]
-        LR._run_pool(_arm_c, jobs, out / _c_name(key, trig), procs)
-        print(json.dumps(summarise(key, out=out, trigger=trig), indent=1), flush=True)
+        LR._run_pool(_arm_c, jobs, out / _c_name(c_key or key, trig), procs)
+        if c_key is None:
+            print(json.dumps(summarise(key, out=out, trigger=trig), indent=1), flush=True)
 
 
 def decompose(key: str, *, out: Path = OUT) -> dict:

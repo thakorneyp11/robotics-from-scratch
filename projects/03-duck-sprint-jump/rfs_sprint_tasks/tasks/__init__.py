@@ -9,6 +9,7 @@ import rfs_duck_tasks.tasks  # noqa: F401
 from mjlab.tasks.registry import register_mjlab_task
 from mjlab_microduck.tasks import MicroduckOnPolicyRunner
 
+from rfs_sprint_tasks.tasks import landroll_env_cfg as _r
 from rfs_sprint_tasks.tasks import leap_env_cfg as _l
 from rfs_sprint_tasks.tasks import sprint_env_cfg as _s
 from rfs_sprint_tasks.tasks.warmup import CriticWarmupRunner
@@ -60,6 +61,15 @@ for _task, (_amps, _bank) in {
         env_cfg=_l.make_leap_env_cfg(**_kw),
         play_env_cfg=_l.make_leap_env_cfg(play=True, **_kw),
         rl_cfg=_l.RL_CFGS[_task],
+        runner_cls=CriticWarmupRunner,  # = MicroduckOnPolicyRunner unless RFS_CRITIC_WARMUP > 0
+    )
+
+for _task, (_amps, _bank) in _r.LANDROLL_TASKS.items():  # Part 4 step 1b: roll from CPU landings
+    register_mjlab_task(
+        task_id=_task,
+        env_cfg=_r.make_landroll_env_cfg(max_current=_amps, bank=_bank),
+        play_env_cfg=_r.make_landroll_env_cfg(play=True, max_current=_amps, bank=_bank),
+        rl_cfg=_r.RL_CFGS[_task],
         runner_cls=CriticWarmupRunner,  # = MicroduckOnPolicyRunner unless RFS_CRITIC_WARMUP > 0
     )
 
