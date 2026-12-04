@@ -77,15 +77,20 @@ COM_PAST = 0.03
 
 
 def trial(onnx: str, runup: float, seed: int, width: float = WIDTH, *,
-          heading_k: float = 0.0, max_current: float = AMPS) -> chain.Trial:  # fmt: skip
+          heading_k: float = 0.0, max_current: float = AMPS,
+          start: str = "stand") -> chain.Trial:  # fmt: skip
     """The report trial (leap_research._lip_one, landing_rank.measure): stand start, 1.75 A.
     heading_k (step 1b, keyword-only, 0 = off): chain.Trial.sprint_heading_k. max_current (step
-    1b-D, keyword-only): the whole trial's servo current (E4: 2.5, landing_rank.RUNS["e4"])."""
+    1b-D, keyword-only): the whole trial's servo current (E4: 2.5, landing_rank.RUNS["e4"]).
+    start (step 1b-R full gate, keyword-only): chain.Trial.start ("walk": walk back from the edge
+    to the run-up first, as review_candidates.c_trial / jump_media.trial set it)."""
     cfg = {**L.CONFIGS["leap_v2_R1.2"], "runup": runup, "leap": onnx}
     if heading_k:
         cfg["sprint_heading_k"] = heading_k
     if max_current != AMPS:
         cfg["max_current"] = max_current
+    if start != "stand":
+        cfg["start"] = start
     return L._trial_of(cfg, width, seed)
 
 
@@ -133,7 +138,8 @@ def diag_states(a: dict, steps: list[dict], far_x: float) -> dict:
 def _arm_a(job: dict) -> dict:
     t = trial(job["onnx"], job["runup"], job["seed"], job.get("width", WIDTH),
               heading_k=job.get("heading_k", 0.0),
-              max_current=job.get("max_current", AMPS))  # fmt: skip
+              max_current=job.get("max_current", AMPS),
+              start=job.get("start", "stand"))  # fmt: skip
     out = chain.run(t)
     s, qs = out["summary"], out["qpos"]
     row = dict(id=job["id"], key=job["key"], seed=job["seed"], runup=job["runup"],
@@ -142,6 +148,8 @@ def _arm_a(job: dict) -> dict:
                vz_to=s.get("jq_vz_to"))  # fmt: skip
     if t.max_current != AMPS:  # step 1b-D: the current is recorded (a guard against 1.75 A rows)
         row["amps"] = t.max_current
+    if t.start != "stand":  # the full gate's walk-start rows say so
+        row["start"] = t.start
     if job.get("diag"):
         scene = chain.scene_for(t)
         a = LR.extract(qs, scene)
@@ -197,7 +205,8 @@ def _arm_c(job: dict) -> dict:
     trig = job.get("trigger", TRIGGER)
     t = dataclasses.replace(trial(job["onnx"], A["runup"], A["seed"], job.get("width", WIDTH),
                                   heading_k=job.get("heading_k", 0.0),
-                                  max_current=job.get("max_current", AMPS)),
+                                  max_current=job.get("max_current", AMPS),
+                                  start=job.get("start", "stand")),
                             post="roulade", post_w=job.get("post_w", W),
                             post_walk_onnx=LR.VELSTAND_POLLEN, post_onnx=job.get("post_onnx"),
                             post_trigger="step", post_k=_post_k(A, trig))  # fmt: skip
@@ -215,6 +224,8 @@ def _arm_c(job: dict) -> dict:
                same_touch=a["fi"] == A["fi"])  # fmt: skip
     if t.max_current != AMPS:
         row["amps"] = t.max_current
+    if t.start != "stand":
+        row["start"] = t.start
     if trig != TRIGGER:
         row.update(trigger=trig, post_k=t.post_k,
                    offset_s=(t.post_k - A["k_touch"]) * LR.DECIM * LR.SIM_DT)  # fmt: skip
@@ -289,7 +300,7 @@ def run_mode(key: str, onnx: str, procs: int, *, seeds=SEEDS, width: float = WID
              out: Path = OUT, triggers=(TRIGGER,), diag: bool = False, heading_k: float = 0.0,
              post_onnx: str | None = None, post_w: float = W,
              c_key: str | None = None, max_current: float = AMPS,
-             post_exit_hold_s: float | None = None) -> None:  # fmt: skip
+             post_exit_hold_s: float | None = None, start: str = "stand") -> None:  # fmt: skip
     """The gate (defaults: step 1a's). Keyword-only: the seeds, the gap width, the output folder,
     the arm C hand-offs (TRIGGER, LR.TRIG_STEPS / LATE_TRIGGERS keys or "com3"; none: arm A
     only) and --diag's extra arm A states (diag_states). Arm A rows are cached per key.
@@ -299,7 +310,8 @@ def run_mode(key: str, onnx: str, procs: int, *, seeds=SEEDS, width: float = WID
     1a summary is not written). Step 1b-D: max_current (both arms' trials, the whole chain; E4
     2.5). Step 1b-R: post_exit_hold_s (None = off): arm C's roll window ends by
     landing_roll.RollExit (hold this long upright after the roll + latch) or at post_w; its rows
-    get exit_fields()."""
+    get exit_fields(). Step 1b-R full gate: start (both arms' trials; "walk" = the walk-back
+    start; use its own `out`, the arm A cache is keyed by id = key|seed|run-up only)."""
     out.mkdir(parents=True, exist_ok=True)
     if not (HERE / onnx).exists():
         raise SystemExit(f"no {onnx}")
@@ -315,12 +327,19 @@ def run_mode(key: str, onnx: str, procs: int, *, seeds=SEEDS, width: float = WID
     if max_current != AMPS:
         for j in jobs:
             j["max_current"] = max_current
+    if start != "stand":
+        for j in jobs:
+            j["start"] = start
     A = LR._run_pool(_arm_a, jobs, out / f"{key}_arm_a.jsonl", procs)
+    if start != "stand":  # a stand-start cache under the same key would be silently reused
+        assert all(r.get("start") == start for r in A), f"{key}: arm A rows not start {start}"
     extra = {k: v for k, v in (("heading_k", heading_k), ("post_onnx", post_onnx)) if v}
     if post_w != W:
         extra["post_w"] = post_w
     if max_current != AMPS:
         extra["max_current"] = max_current
+    if start != "stand":
+        extra["start"] = start
     if post_exit_hold_s is not None:
         extra["exit_hold_s"] = post_exit_hold_s
     for trig in triggers:

@@ -478,19 +478,27 @@ def _q(v: list[float]) -> dict | None:
             (("p10", 0.1), ("p50", 0.5), ("p90", 0.9), ("max", 1.0))}  # fmt: skip
 
 
-def gate_r_width(onnx: str | None, name: str, procs: int, w: float, *, out: Path = OUT_R) -> dict:
+def gate_r_width(onnx: str | None, name: str, procs: int, w: float, *, out: Path = OUT_R,
+                 seeds: tuple[int, ...] = G.SEEDS, start: str = "stand") -> dict:  # fmt: skip
     """One width of the 1b-R gate: arm A (E3, the 130 stand-start trials, key e3_<w>), then on every
     jumped & stayed trial the roll ONNX from the touch (o = 0) until landing_roll.RollExit fires
     (roll >= 270 own frame + latch + upright EXIT_HOLD_S) or EXIT_CAP_S, then velstand.onnx 1 s at
     zero and 3 s at vx 0.3 (cache <name>_<w>_arm_c_touch.jsonl), scored landing_roll.score(axis=
-    "pollen")."""
+    "pollen"). Full gate (keyword-only): seeds (default the tuning set 315-324) and start ("walk":
+    the walk-back start); each seed set / start needs its own `out` (arm A rows are keyed by
+    key|seed|run-up only), and the arm A rows used are exactly `seeds` x LIP_R."""
     from collections import Counter
 
     key, ck = f"e3_{_wk(w)}", f"{name}_{_wk(w)}"
     G.run_mode(key, E3, procs, width=w, out=out, triggers=(GATE_TRIGGER,), post_onnx=onnx,
-               post_w=LR.EXIT_CAP_S, c_key=ck, post_exit_hold_s=LR.EXIT_HOLD_S)  # fmt: skip
+               post_w=LR.EXIT_CAP_S, c_key=ck, post_exit_hold_s=LR.EXIT_HOLD_S, seeds=seeds,
+               start=start)  # fmt: skip
     A = LR._jsonl(out / f"{key}_arm_a.jsonl")
     C = LR._jsonl(out / G._c_name(ck, GATE_TRIGGER))
+    if seeds != G.SEEDS or start != "stand":  # no other trial set's rows in these caches
+        want = {f"{key}|{s}|{r}" for s in seeds for r in L.LIP_R}
+        assert {r["id"] for r in A} == want, f"{key}: arm A ids != seeds x LIP_R"
+        assert all(r.get("start", "stand") == start for r in A + C), f"{key}: start != {start}"
     j = [r for r in A if r["cls"] == "j"]
     fl = {r["id"] for r in j if r["first_body"] in R_FIRST}
     rec = [r for r in C if r.get("recovered")]
@@ -517,27 +525,42 @@ def gate_r_width(onnx: str | None, name: str, procs: int, w: float, *, out: Path
              recovered_ids=sorted(_a_id(r) for r in rec))  # fmt: skip
     fls = g["feet_leg"]
     fls["rate"] = round(fls["recovered"] / fls["stayed"], 4) if fls["stayed"] else None
+    if seeds != G.SEEDS or start != "stand":
+        g.update(seeds=[min(seeds), max(seeds)], start=start,
+                 same_touch=sum(bool(r.get("same_touch")) for r in C),
+                 rate_all=round(len(rec) / len(A), 4) if A else None)  # fmt: skip
     assert g["arm_c_n"] == g["stayed"], (g["arm_c_n"], g["stayed"])
     assert g["post_fired"] == g["arm_c_n"], (g["post_fired"], g["arm_c_n"])
     return g
 
 
-def gate_r_mode(onnx: str | None, name: str, procs: int, *, out: Path = OUT_R) -> dict:
+def gate_r_mode(onnx: str | None, name: str, procs: int, *, out: Path = OUT_R,
+                seeds: tuple[int, ...] = G.SEEDS, widths: tuple[float, ...] = R_WIDTHS,
+                start: str = "stand") -> dict:  # fmt: skip
     """The 1b-R pilot gate (STATE.md, fixed): gate_r_width at 20 and 22.5 cm; PASS iff at 22.5 cm
     recovered >= 25 % of jumped & stayed AND recovered >= 2 x roulade.onnx's count there (the
-    baseline row: --name roulade, no --onnx, run first). -> <out>/gate1bR_<name>.json"""
+    baseline row: --name roulade, no --onnx, run first). -> <out>/gate1bR_<name>.json
+    Full run (keyword-only): seeds / start (gate_r_width's), widths (must include 22.5 cm). The
+    pilot verdict is written only where <out>/gate1bR_roulade.json exists (or name is roulade);
+    the full gate's own verdict is computed from these files by its script."""
     g = dict(name=name, post_onnx=onnx or "roulade.onnx", trigger=GATE_TRIGGER,
              exit_hold_s=LR.EXIT_HOLD_S, cap_s=LR.EXIT_CAP_S, widths={})  # fmt: skip
-    for w in R_WIDTHS:
-        g["widths"][_wk(w)] = gate_r_width(onnx, name, procs, w, out=out)
+    if seeds != G.SEEDS or start != "stand":
+        g.update(seeds=[min(seeds), max(seeds)], start=start)
+    for w in widths:
+        g["widths"][_wk(w)] = gate_r_width(onnx, name, procs, w, out=out, seeds=seeds,
+                                           start=start)  # fmt: skip
         print(json.dumps(g["widths"][_wk(w)]), flush=True)
     v = g["widths"][_wk(R_VERDICT_W)]
+    ref = out / "gate1bR_roulade.json"
     if name == "roulade":
         rou = v["recovered"]
+    elif not ref.exists():
+        (out / f"gate1bR_{name}.json").write_text(json.dumps(g, indent=1))
+        print(json.dumps({k: v for k, v in g.items() if k != "widths"}, indent=1), flush=True)
+        return g
     else:
-        rou = json.loads((out / "gate1bR_roulade.json").read_text())["widths"][_wk(R_VERDICT_W)][
-            "recovered"
-        ]
+        rou = json.loads(ref.read_text())["widths"][_wk(R_VERDICT_W)]["recovered"]
     g["roulade_recovered_225"] = rou
     g["pilot_gate"] = dict(rate=v["recovered"] >= R_GATE["rate_ge"] * v["stayed"],
                            vs_roulade=v["recovered"] >= R_GATE["x_roulade"] * rou)  # fmt: skip
@@ -635,12 +658,24 @@ def main() -> None:
         help="fk (step 1b-R): the filtered 20 + 22.5 cm rows -> step1b_R/fk_cpu.npz",
     )
     ap.add_argument("--width", type=float, default=R_VERDICT_W, help="sheet-r: the gap")
+    ap.add_argument("--gate-seeds", type=int, nargs=2, metavar=("FIRST", "LAST"),
+                    help="gate-r (full run): seeds, inclusive (default 315-324)")  # fmt: skip
+    ap.add_argument("--start", default="stand", choices=("stand", "walk"),
+                    help="gate-r (full run): the trials' start")  # fmt: skip
     a = ap.parse_args()
-    if a.mode == "gate-r":  # step 1b-R: caches in data/landroll/step1b_R
-        gate_r_mode(str(HERE / a.onnx) if a.onnx else None, a.name, a.procs)
+    if a.mode == "gate-r":  # step 1b-R: caches in data/landroll/step1b_R (default)
+        kw = dict(out=HERE / a.out) if a.out else {}
+        if a.gate_seeds:
+            kw["seeds"] = tuple(range(a.gate_seeds[0], a.gate_seeds[1] + 1))
+        if a.widths:
+            kw["widths"] = tuple(a.widths)
+        if a.start != "stand":
+            kw["start"] = a.start
+        gate_r_mode(str(HERE / a.onnx) if a.onnx else None, a.name, a.procs, **kw)
         return
     if a.mode == "sheet-r":
-        sheet_r_mode(str(HERE / a.onnx) if a.onnx else None, a.name, w=a.width)
+        kw = dict(out=HERE / a.out) if a.out else {}
+        sheet_r_mode(str(HERE / a.onnx) if a.onnx else None, a.name, w=a.width, **kw)
         return
     OUT.mkdir(parents=True, exist_ok=True)
     out = HERE / a.out if a.out else (OUT_2A5 if a.demo_2a5 else OUT)

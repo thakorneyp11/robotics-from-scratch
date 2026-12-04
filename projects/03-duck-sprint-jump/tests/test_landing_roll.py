@@ -286,3 +286,16 @@ def test_exit_rule_in_the_chain_agrees_with_the_offline_score():
                                   seed=317, record=True, **kw))  # fmt: skip
     assert "post_exit_k" not in fixed["summary"]
     assert np.array_equal(out["qpos"][:n], fixed["qpos"][:n])  # identical up to the exit
+
+
+def test_gate1a_trial_start_keyword():
+    """landing_gate1a.trial's start (step 1b-R full gate, keyword-only): "stand" by default (the
+    report trial unchanged), "walk" = chain.Trial's walk-back start; nothing else differs."""
+    import dataclasses
+
+    import landing_gate1a as G
+
+    stand = G.trial(str(E3), 1.2, 500, 0.225)
+    walk = G.trial(str(E3), 1.2, 500, 0.225, start="walk")
+    assert stand.start == "stand" and walk.start == "walk"
+    assert dataclasses.replace(walk, start="stand") == stand

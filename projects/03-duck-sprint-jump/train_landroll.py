@@ -79,6 +79,23 @@ tl.TASKS["landroll3_1a75"] = dict(
     run_name="landroll3_1a75_s42",
     init_checkpoint=INIT_PT,
 )
+# step 1b-R full run (owner 2026-12-04): a RESUME of the pilot (landroll3_1a75_pilot, model_349.pt:
+# actor, critic, optimizer, iteration 349 and the env step counter), so warm_start=False (no
+# MICRODUCK_WARM_START: the counters are kept) and no --critic-warmup. rsl_rl's learn re-runs index
+# 349 and runs range(349, 349 + N): --iterations 1151 ends on model_1499.pt (saves 400 .. 1400)
+PILOT_R_PT = tl.tj.MICRO_RL / (
+    "logs/rsl_rl/rfs_landroll3_1a75/2026-12-04_09-04-37_landroll3_1a75_pilot/model_349.pt"
+)
+tl.TASKS["landroll3_1a75_full"] = dict(
+    tl._LEAP,
+    iterations=1151,
+    warm_start=False,
+    task_id="Rfs-LandRoll3-1A75-MicroDuck",
+    experiment="rfs_landroll3_1a75",
+    unit="duck-landroll3-1a75-full",
+    run_name="landroll3_1a75_full",
+    init_checkpoint=PILOT_R_PT,
+)
 
 
 def build_init() -> dict:
