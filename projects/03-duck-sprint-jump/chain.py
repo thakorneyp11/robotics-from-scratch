@@ -138,6 +138,10 @@ class Trial:
     sprint_wz: float = 0.0
     sprint_wz_max: float = WZ_MAX
     state: bool = False
+    # Part 4 feasibility (landing_feas.py; keyword-only, None = off): a factory
+    # (post session, sim) -> session that wraps the post-phase policy (a residual on the roll, an
+    # open-loop program). Applied to the "post" phase only; the stand / walk-on keep the walk.
+    post_wrap: object = None
 
 
 class ResidualSession:
@@ -474,6 +478,8 @@ def run(t: Trial) -> dict:
         walk_sess = _session(t.post_walk_onnx) if t.post_walk_onnx else sim.sessions["walking"]
         post_sess = (_session(t.post_onnx or ROULADE_ONNX) if t.post == "roulade"
                      else walk_sess)  # fmt: skip
+        if t.post_wrap is not None:
+            post_sess = t.post_wrap(post_sess, sim)
     post_end = t.post_w + t.post_stand_s + t.post_walk_s
 
     def live_d() -> float:
