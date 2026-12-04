@@ -73,7 +73,10 @@ for _task, (_amps, _bank) in _r.LANDROLL_TASKS.items():  # Part 4 step 1b: roll 
         runner_cls=CriticWarmupRunner,  # = MicroduckOnPolicyRunner unless RFS_CRITIC_WARMUP > 0
     )
 
-for _task, (_amps, _bank) in _r.LANDROLL2_TASKS.items():  # 1b pilot 2: + the outcome term
+for _task, (_amps, _bank) in {
+    **_r.LANDROLL2_TASKS,
+    **_r.LANDROLL2_DEMO_TASKS,
+}.items():  # 1b pilot 2: + the outcome term; + 1b-D: DEMO ONLY 2.5 A (sim only), the E4 bank
     _kw = dict(max_current=_amps, bank=_bank, outcome=True)
     register_mjlab_task(
         task_id=_task,

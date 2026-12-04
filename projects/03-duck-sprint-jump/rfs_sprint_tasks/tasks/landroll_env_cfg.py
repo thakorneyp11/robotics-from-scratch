@@ -93,6 +93,7 @@ from mjlab_microduck.tasks.microduck_roulade_env_cfg import (
 from rfs_duck_tasks.robot import BAM_DEFAULT_CURRENT_A
 
 from rfs_sprint_tasks.tasks import mdp_landroll, mdp_leap
+from rfs_sprint_tasks.tasks.leap_env_cfg import DEMO_CURRENT_A
 from rfs_sprint_tasks.tasks.leap_terrain import TILE_SIZE, RunupGapTerrainCfg
 from rfs_sprint_tasks.tasks.sprint_env_cfg import _rl_cfg, make_sprint_env_cfg
 from rfs_sprint_tasks.tasks.warmup import CriticWarmupRunner  # noqa: F401  (the task's runner)
@@ -103,6 +104,14 @@ LANDROLL_TASKS = {TASK_LANDROLL_1A75: (BAM_DEFAULT_CURRENT_A, "landing_e3")}
 # pilot 2 (STATE.md, fixed before the run): + the end-of-episode outcome for bank spawns
 TASK_LANDROLL2_1A75 = "Rfs-LandRoll2-1A75-MicroDuck"
 LANDROLL2_TASKS = {TASK_LANDROLL2_1A75: (BAM_DEFAULT_CURRENT_A, "landing_e3")}
+# step 1b-D: DEMO ONLY, sim only; the real XL330 may not take 2.5 A (owner 2026-12-04, as
+# leap_env_cfg.DEMO_CURRENT_A). LandRoll2 unchanged (outcome term, finite horizon, the critic's
+# time-left and spawn flag) with the robot's servos at 2.5 A and the bank recorded from E4
+# (leapspot2_2a5_demo iteration 700) in the CPU chain at 2.5 A (landing_bank.py --demo-2a5 ->
+# data/bank/landing_e4.pt). STAND_Z stays 0.1157 m (measured at 1.75 A; the gate scores with the
+# same value). The warm-start actor (roulade.onnx) was trained at 1.75 A-class servos.
+TASK_LANDROLL2_2A5_DEMO = "Rfs-LandRoll2-2A5-Demo-MicroDuck"
+LANDROLL2_DEMO_TASKS = {TASK_LANDROLL2_2A5_DEMO: (DEMO_CURRENT_A, "landing_e4")}
 OUTCOME_WIN, OUTCOME_LOSE = 20.0, -10.0  # units at the time-out (lose = a pit fall's FALL_W)
 UPRIGHT_Z_FRAC = 0.9  # landing_roll.UPRIGHT_Z_FRAC: the gate's z >= 0.9 x stand height
 EPISODE_LENGTH_S = 5.0  # the vendor's (a paced roll ~2 s + rise ~1.5 s + settle)
@@ -294,5 +303,8 @@ RL_CFGS = {
     ),
     TASK_LANDROLL2_1A75: dataclasses.replace(
         _rl_cfg("rfs_landroll2_1a75"), max_iterations=1500, save_interval=100
+    ),
+    TASK_LANDROLL2_2A5_DEMO: dataclasses.replace(  # DEMO ONLY, sim only (2.5 A)
+        _rl_cfg("rfs_landroll2_2a5_demo"), max_iterations=1500, save_interval=100
     ),
 }

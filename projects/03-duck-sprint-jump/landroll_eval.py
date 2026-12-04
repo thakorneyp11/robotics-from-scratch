@@ -30,6 +30,10 @@ Per env, the FIRST episode only (read in the env's own reset path, before the re
                      gate's "recovered" (NOT the gate: that is landing_bank.py gate, CPU chain)
 LandRoll's own logging term (mdp_landroll.landroll_stats) is evaluated on the same envs at the
 same moment and reported next to it. -> data/landroll/step1b/eval_<mode>_<name>.json
+
+--demo-2a5 (step 1b-D, DEMO ONLY, sim only: the real XL330 may not take 2.5 A): baseline and
+parity's LandRoll runs in Rfs-LandRoll2-2A5-Demo (2.5 A servos, the E4 bank, the outcome term)
+-> data/landroll/step1b_2a5/eval_<mode>_<name>_<run>.json
 """
 
 from __future__ import annotations
@@ -49,6 +53,8 @@ import torch  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 STEP1B = HERE / "data/landroll/step1b"
+STEP1B_2A5 = HERE / "data/landroll/step1b_2a5"
+DEMO_2A5 = dict(max_current=2.5, bank="landing_e4", outcome=True)  # Rfs-LandRoll2-2A5-Demo
 ROULADE_SD = HERE / "data/landroll/step0/roulade_actor_state_dict.pt"
 ROULADE_ONNX = HERE.parent / "01-duck-brain/vendor/microduck-policies/roulade.onnx"
 VENDOR_TASK = "Mjlab-Roulade-Flat-MicroDuck"
@@ -220,7 +226,9 @@ def summarise(rows: list[dict]) -> dict:
     return out
 
 
-def _landroll_env(play: bool, n: int, device: str, standing_only: bool, handoff_only=False):
+def _landroll_env(play: bool, n: int, device: str, standing_only: bool, handoff_only=False, *,
+                  task_kw: dict | None = None):  # fmt: skip
+    """task_kw (step 1b-D, keyword-only): make_landroll_env_cfg's task arguments (DEMO_2A5)."""
     import rfs_sprint_tasks.tasks  # noqa: F401
     from mjlab.envs import ManagerBasedRlEnv
     from rfs_sprint_tasks.tasks.landroll_env_cfg import make_landroll_env_cfg
@@ -228,7 +236,7 @@ def _landroll_env(play: bool, n: int, device: str, standing_only: bool, handoff_
     kw = dict(bank_prob=1.0, handoff_share=1.0) if handoff_only else {}
     if standing_only:
         kw = dict(bank_prob=0.0)
-    cfg = make_landroll_env_cfg(play=play, **kw)
+    cfg = make_landroll_env_cfg(play=play, **kw, **(task_kw or {}))
     if standing_only:
         p = cfg.events["reset_landroll"].params["pollen"]
         p.update(standing_prob=1.0, midroll_prob=0.0)
@@ -294,8 +302,8 @@ def _matched_table(rows: list[dict], ids: list[str]) -> dict:
     )  # fmt: skip
 
 
-def _dump_rows(rows: list[dict], tag: str) -> None:
-    with (STEP1B / f"eval_rows_{tag}.jsonl").open("w") as f:
+def _dump_rows(rows: list[dict], tag: str, *, out: Path = STEP1B) -> None:
+    with (out / f"eval_rows_{tag}.jsonl").open("w") as f:
         for r in rows:
             f.write(json.dumps(r) + "\n")
 
@@ -312,7 +320,15 @@ def main() -> None:
                     help="the run key (an env's GPU memory is not freed on close: one env per "
                     "process): baseline train_mix | handoff_o0; parity landroll_play0 | "
                     "vendor_play0 | landroll_play1 | vendor_play1")  # fmt: skip
+    ap.add_argument(
+        "--demo-2a5",
+        action="store_true",
+        help="step 1b-D (DEMO ONLY): LandRoll runs in the 2.5 A demo task",
+    )
     a = ap.parse_args()
+    task_kw, odir = (DEMO_2A5, STEP1B_2A5) if a.demo_2a5 else (None, STEP1B)
+    if a.demo_2a5 and (a.mode == "matched" or a.only.startswith("vendor")):
+        raise SystemExit("--demo-2a5: baseline and parity's landroll runs only")
     torch.manual_seed(a.seed)
     actor, src = load_actor(a.ckpt, a.device)
     res = dict(mode=a.mode, actor=src, envs=a.envs, seed=a.seed, run=a.only)
@@ -322,7 +338,7 @@ def main() -> None:
         if a.only not in ("train_mix", "handoff_o0"):
             raise SystemExit(f"baseline: no run {a.only}")
         env = _landroll_env(False, a.envs, a.device, standing_only=False,
-                            handoff_only=a.only == "handoff_o0")  # fmt: skip
+                            handoff_only=a.only == "handoff_o0", task_kw=task_kw)  # fmt: skip
         rows = episode(env, actor, landroll=True)
     elif a.mode == "matched":
         env, ids = _matched_env(a.only == "play1", a.envs, a.device)
@@ -331,13 +347,15 @@ def main() -> None:
     else:
         where, play = a.only.rsplit("_play", 1)
         play = bool(int(play))
-        env = (_landroll_env(play, a.envs, a.device, standing_only=True)
+        env = (_landroll_env(play, a.envs, a.device, standing_only=True, task_kw=task_kw)
                if where == "landroll" else _vendor_env(play, a.envs, a.device))  # fmt: skip
         rows = episode(env, actor, landroll=where == "landroll")
     env.close()
     res["runs"] = {a.only: summarise(rows)}
-    _dump_rows(rows, f"{a.mode}_{a.name}_{a.only}")
-    out = STEP1B / f"eval_{a.mode}_{a.name}_{a.only}.json"
+    if a.demo_2a5:
+        res["task_kw"] = DEMO_2A5
+    _dump_rows(rows, f"{a.mode}_{a.name}_{a.only}", out=odir)
+    out = odir / f"eval_{a.mode}_{a.name}_{a.only}.json"
     out.write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
 

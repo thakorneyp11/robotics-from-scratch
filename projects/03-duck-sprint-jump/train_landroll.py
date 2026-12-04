@@ -55,6 +55,18 @@ tl.TASKS["landroll2_1a75"] = dict(
     run_name="landroll2_1a75_s42",
     init_checkpoint=INIT_PT,
 )
+# step 1b-D: DEMO ONLY, sim only (the real XL330 may not take 2.5 A): LandRoll2 at 2.5 A from the
+# E4 bank (data/bank/landing_e4.pt). The same init as pilots 1 and 2 (roulade.onnx's actor, trained
+# at 1.75 A-class servos; E3's 1.75 A critic layout, re-fitted by --critic-warmup)
+tl.TASKS["landroll2_2a5_demo"] = dict(
+    tl._LEAP,
+    iterations=1500,
+    task_id="Rfs-LandRoll2-2A5-Demo-MicroDuck",
+    experiment="rfs_landroll2_2a5_demo",
+    unit="duck-landroll2-2a5-demo",
+    run_name="landroll2_2a5_demo_s42",
+    init_checkpoint=INIT_PT,
+)
 
 
 def build_init() -> dict:

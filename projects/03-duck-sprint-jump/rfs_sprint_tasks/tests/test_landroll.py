@@ -394,6 +394,41 @@ def test_landroll2_task_registered():
     assert load_runner_cls(R.TASK_LANDROLL2_1A75) is CriticWarmupRunner
 
 
+def _amps(cfg) -> float:
+    (act,) = cfg.scene.entities["robot"].articulation.actuators
+    return float(act.max_current)
+
+
+def test_landroll2_demo_task_is_landroll2_at_2a5_on_the_e4_bank():
+    """Step 1b-D (DEMO ONLY, sim only): the LandRoll2 design unchanged, the servos at 2.5 A and
+    the E4 bank; the 1.75 A tasks keep their current and their bank."""
+    import rfs_sprint_tasks.tasks  # noqa: F401
+    from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
+    from rfs_sprint_tasks.tasks.leap_env_cfg import DEMO_CURRENT_A
+    from rfs_sprint_tasks.tasks.warmup import CriticWarmupRunner
+
+    t = R.TASK_LANDROLL2_2A5_DEMO
+    assert "Demo" in t and R.LANDROLL2_DEMO_TASKS == {t: (DEMO_CURRENT_A, "landing_e4")}
+    assert DEMO_CURRENT_A == 2.5
+    assert t in list_tasks()
+    demo, base = load_env_cfg(t), load_env_cfg(R.TASK_LANDROLL2_1A75)
+    assert _amps(demo) == 2.5
+    assert _amps(base) == _amps(load_env_cfg(R.TASK_LANDROLL_1A75)) == 1.75
+    assert demo.events["reset_landroll"].params["bank_path"].endswith("landing_e4.pt")
+    assert base.events["reset_landroll"].params["bank_path"].endswith("landing_e3.pt")
+    assert demo.is_finite_horizon
+    assert set(demo.rewards) == set(base.rewards)
+    for k, b in base.rewards.items():
+        assert (demo.rewards[k].weight, demo.rewards[k].params) == (b.weight, b.params), k
+    assert demo.observations["critic"].terms["head_command"].func is M.edge_time_obs
+    assert list(demo.observations["actor"].terms) == list(base.observations["actor"].terms)
+    assert {k: v for k, v in demo.events["reset_landroll"].params.items() if k != "bank_path"} == {
+        k: v for k, v in base.events["reset_landroll"].params.items() if k != "bank_path"
+    }
+    assert load_rl_cfg(t).experiment_name == "rfs_landroll2_2a5_demo"
+    assert load_runner_cls(t) is CriticWarmupRunner
+
+
 @pytest.fixture(scope="module")
 def env2():
     if not BANK.exists():
@@ -429,3 +464,33 @@ def test_landroll2_built_env_pays_on_the_time_out_step_without_bootstrap(env2):
     near = lambda v: (out - v).abs() < 1e-4  # noqa: E731
     assert bool((near(R.OUTCOME_LOSE) | near(R.OUTCOME_WIN)).all())
     assert float(paid[-1][fell].abs().sum()) == 0.0
+
+
+# --- step 1b-D: the 2.5 A demo env on the E4 bank (DEMO ONLY, sim only) --------------------------
+BANK_E4 = Path(R.bank_path("landing_e4"))
+
+
+@pytest.fixture(scope="module")
+def env_demo():
+    if not BANK_E4.exists():
+        pytest.skip(f"no bank at {BANK_E4} (landroll_bank.py build --demo-2a5)")
+    cfg = R.make_landroll_env_cfg(play=True, max_current=2.5, bank="landing_e4", bank_prob=1.0,
+                                  handoff_share=1.0, outcome=True)  # fmt: skip
+    cfg.scene.num_envs = 8
+    e = ManagerBasedRlEnv(cfg=cfg, device=DEVICE)
+    yield e
+    e.close()
+
+
+def test_demo_env_spawns_the_e4_bank_at_2a5(env_demo):
+    env_demo.reset()
+    bank = env_demo._landroll_bank
+    assert bank["meta"]["max_current"] == 2.5
+    assert bank["meta"]["leap"].endswith("leapspot2_2a5_demo/iter_0700.onnx")
+    s = M.landroll_state(env_demo)
+    k = s["bank_idx"]
+    assert (k >= 0).all() and (bank["offset"][k] == 0).all()
+    q = env_demo.sim.data.qpos
+    assert torch.allclose(q[:, 0] - s["x_far"], bank["qpos"][k, 0], atol=0.002)
+    assert torch.allclose(q[:, 7:], bank["qpos"][k, 7:], atol=1e-5)
+    assert torch.allclose(env_demo.action_manager.action, bank["last_action"][k])

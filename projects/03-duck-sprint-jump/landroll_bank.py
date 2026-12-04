@@ -22,6 +22,13 @@ compares every robot body's link position past the far edge, quaternion and link
 velocity (world, [linear, angular]) with the CPU's (mj_forward on the trial's own scene); also
 the actor observation the GPU env builds there against the CPU obs of that step, per block.
 Writes data/landroll/step1b/transplant_check.json.
+
+--demo-2a5 (step 1b-D, DEMO ONLY, sim only: the real XL330 may not take 2.5 A): the same from
+data/landroll/step1b_2a5 (landing_bank.py record --demo-2a5: E4 at 2.5 A) into
+data/bank/landing_e4.pt, checked in a LandRoll play env at 2.5 A on that bank.
+
+  $P projects/03-duck-sprint-jump/landroll_bank.py build --demo-2a5
+  $P projects/03-duck-sprint-jump/landroll_bank.py check --demo-2a5
 """
 
 import argparse
@@ -41,6 +48,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
 STEP1B = HERE / "data/landroll/step1b"
 BANK = HERE / "data/bank/landing_e3.pt"
+E3 = "data/training/leapspot2_1a75/iter_1500.onnx"
+# step 1b-D (DEMO ONLY, sim only): landing_bank.DEMO_2A5's jump and current, its cache folder
+DEMO_2A5 = dict(src=HERE / "data/landroll/step1b_2a5", bank_name="landing_e4",
+                leap="data/training/leapspot2_2a5_demo/iter_0700.onnx", amps=2.5)  # fmt: skip
 TASK = "Rfs-LandRoll-1A75-MicroDuck"
 JUMPED = "hij"
 CLS_CODE = {c: i for i, c in enumerate("abcdefghij")}
@@ -56,11 +67,16 @@ OBS_BLOCKS = {"gyro": slice(0, 3), "gravity": slice(3, 6), "joint_pos": slice(6,
               "command": slice(48, 61)}  # fmt: skip
 
 
-def _rows():
-    path = STEP1B / "bank_cpu.jsonl"
+def _rows(src: Path = STEP1B, leap: str = E3, amps: float = 1.75):
+    """The jumped trials of src's bank_cpu.jsonl; every row must be leap's at amps (step 1b's rows
+    carry neither key: E3 at 1.75 A)."""
+    path = src / "bank_cpu.jsonl"
     with path.open() as f:
         for ln in f:
             r = json.loads(ln)
+            if (r.get("leap", E3), r.get("amps", 1.75)) != (leap, amps):
+                raise ValueError(f"{r['id']}: {r.get('leap', E3)} at {r.get('amps', 1.75)} A, "
+                                 f"not {leap} at {amps} A")  # fmt: skip
             if r["cls"] in JUMPED:
                 yield r
 
@@ -83,13 +99,15 @@ def transplant(qpos: np.ndarray, qvel: np.ndarray, far_x: float, jmap: list[int]
     return out_q, out_v
 
 
-def build(jmap: list[int] | None = None) -> dict:
+def build(jmap: list[int] | None = None, *, src: Path = STEP1B, leap: str = E3,
+          amps: float = 1.75) -> dict:  # fmt: skip
+    """src / leap / amps (step 1b-D, keyword-only): the CPU bank's folder, jump and current."""
     jmap = jmap if jmap is not None else list(range(len(CPU_JOINTS)))
     cols = {k: [] for k in ("qpos", "qvel", "last_action", "prev_action", "obs", "width", "offset",
                             "com_x", "acc", "acc_max", "latch", "seed", "runup", "cls",
                             "td_yaw", "td_roll_h", "first_x", "fell_in_pit")}  # fmt: skip
     keys = []
-    for r in _rows():
+    for r in _rows(src, leap, amps):
         for s in r["states"]:
             q, v = transplant(s["qpos"], s["qvel"], r["far_x"], jmap)
             cols["qpos"].append(q)
@@ -117,9 +135,9 @@ def build(jmap: list[int] | None = None) -> dict:
         else:
             bank[k] = torch.tensor(a, dtype=torch.long)
     bank["keys"] = keys
-    bank["meta"] = dict(source=str(STEP1B / "bank_cpu.jsonl"), cpu_joints=CPU_JOINTS,
-                        jmap=list(jmap), leap="data/training/leapspot2_1a75/iter_1500.onnx",
-                        max_current=1.75, chain="landing_gate1a.trial (stand start, as trained)",
+    bank["meta"] = dict(source=str(src / "bank_cpu.jsonl"), cpu_joints=CPU_JOINTS,
+                        jmap=list(jmap), leap=leap,
+                        max_current=amps, chain="landing_gate1a.trial (stand start, as trained)",
                         frame="x past the far edge, y off the centre, z above top")  # fmt: skip
     return bank
 
@@ -143,17 +161,23 @@ def manifest(bank: dict) -> dict:
     return out
 
 
-def build_mode() -> None:
-    bank = build()
-    BANK.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(bank, BANK)
+def build_mode(*, src: Path = STEP1B, bank_name: str = "landing_e3", leap: str = E3,
+               amps: float = 1.75) -> None:  # fmt: skip
+    """Keyword-only (step 1b-D): the CPU bank's folder, the GPU bank's name, its jump, current."""
+    bank = build(src=src, leap=leap, amps=amps)
+    path = BANK.parent / f"{bank_name}.pt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(bank, path)
     man = manifest(bank)
-    man["file"] = str(BANK.relative_to(HERE))
-    (HERE / "data/bank/landing_e3_manifest.json").write_text(json.dumps(man, indent=1))
+    man["file"] = str(path.relative_to(HERE))
+    if amps != 1.75:
+        man.update(leap=leap, max_current=amps)
+    (BANK.parent / f"{bank_name}_manifest.json").write_text(json.dumps(man, indent=1))
     print(json.dumps(man, indent=1))
 
 
-def check_mode(device: str, per_width: int = 400) -> None:
+def check_mode(device: str, per_width: int = 400, *, src: Path = STEP1B,
+               bank_name: str = "landing_e3", amps: float = 1.75) -> None:  # fmt: skip
     """The env's OWN reset path does the transplant: a LandRoll play env (bank_prob 1, the spawn
     noise zero) whose sampler is pinned to the fk_cpu.npz rows (each env gets a row of its own
     tile's width), then env.reset(): reset_landroll_state writes the state, the hand-off command
@@ -161,15 +185,17 @@ def check_mode(device: str, per_width: int = 400) -> None:
     the actor obs the env returns from that reset against the CPU chain's obs at that step (per
     block). Then one env.step with the action the CPU leap took at that step (the same trial's
     o + 1 row's last action, where the bank has it) against the CPU's o + 1 state (root and
-    joints): the lip / x_far and the first control step's dynamics."""
+    joints): the lip / x_far and the first control step's dynamics. src / bank_name / amps (step
+    1b-D, keyword-only): fk_cpu.npz's folder (the output goes there too), the bank, the env's
+    servo current."""
     import rfs_sprint_tasks.tasks  # noqa: F401
     from mjlab.envs import ManagerBasedRlEnv
     from rfs_sprint_tasks.tasks import mdp_landroll
     from rfs_sprint_tasks.tasks.landroll_env_cfg import make_landroll_env_cfg
 
-    fk = np.load(STEP1B / "fk_cpu.npz")
+    fk = np.load(src / "fk_cpu.npz")
     keys = list(fk["keys"])
-    bank = torch.load(BANK, weights_only=False)
+    bank = torch.load(BANK.parent / f"{bank_name}.pt", weights_only=False)
     row = {k: i for i, k in enumerate(bank["keys"])}
     fk_rows = torch.tensor([row[k] for k in keys])
     widths = torch.unique(bank["width"])
@@ -177,7 +203,8 @@ def check_mode(device: str, per_width: int = 400) -> None:
     need = int(torch.bincount(fk_wi, minlength=len(widths)).max())
     n = len(widths) * max(per_width, need + 64)
 
-    cfg = make_landroll_env_cfg(play=True, bank_prob=1.0, handoff_share=1.0)
+    cfg = make_landroll_env_cfg(play=True, max_current=amps, bank=bank_name, bank_prob=1.0,
+                                handoff_share=1.0)  # fmt: skip
     cfg.events["reset_landroll"].params.update(yaw_noise=0.0, x_noise=0.0, y_noise=0.0)
     cfg.scene.num_envs = n
     env = ManagerBasedRlEnv(cfg=cfg, device=device)
@@ -287,7 +314,9 @@ def check_mode(device: str, per_width: int = 400) -> None:
         step1_note="GPU env.step with the CPU leap's action at that step vs the CPU's state one "
         "control step later (same trial, o + 1); one step of two different simulators",
     )  # fmt: skip
-    (STEP1B / "transplant_check.json").write_text(json.dumps(res, indent=1))
+    if amps != 1.75:
+        res.update(bank=bank_name, max_current=amps)
+    (src / "transplant_check.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
     env.close()
 
@@ -296,11 +325,17 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("mode", choices=("build", "check"))
     ap.add_argument("--device", default="cuda:0")
+    ap.add_argument(
+        "--demo-2a5",
+        action="store_true",
+        help="step 1b-D (DEMO ONLY, sim only): E4 at 2.5 A -> landing_e4",
+    )
     a = ap.parse_args()
+    d = DEMO_2A5 if a.demo_2a5 else {}
     if a.mode == "build":
-        build_mode()
+        build_mode(**d)
     else:
-        check_mode(a.device)
+        check_mode(a.device, **{k: v for k, v in d.items() if k != "leap"})
 
 
 if __name__ == "__main__":

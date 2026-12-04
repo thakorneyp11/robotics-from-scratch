@@ -36,10 +36,18 @@ Modes (outputs under data/landroll/step1b/; JSONL caches append and skip rows do
   gate           the 1b pilot gate (gate_mode): --onnx <roll onnx> --name <key>; no --onnx =
                  Pollen's roulade.onnx at the same hand-off (the baseline row).
 
+--demo-2a5 (step 1b-D, DEMO ONLY, sim only: the real XL330 may not take 2.5 A): record / summary
+/ fk / gate / sheet with E4 (data/training/leapspot2_2a5_demo/iter_0700.onnx) and the whole chain
+at 2.5 A (landing_rank.RUNS["e4"]), the caches in data/landroll/step1b_2a5/ (arm A key e4) and the
+2.5 A pilot gate PILOT_1B_2A5 (STATE.md, fixed: recovered >= 25 AND pit after the swap <= 45);
+--trigger runs gate's arm C at another hand-off (the baseline at step 0's touch+0.1).
+
   uv run --no-sync python landing_bank.py heading-open
   uv run --no-sync python landing_bank.py heading-adopt --heading-k 1.5
   uv run --no-sync python landing_bank.py record [--heading-k K] [--seeds 0 299]
   uv run --no-sync python landing_bank.py summary
+  uv run --no-sync python landing_bank.py record --demo-2a5 --procs 6
+  uv run --no-sync python landing_bank.py gate --demo-2a5 --procs 6 --name roulade
 """
 
 from __future__ import annotations
@@ -61,6 +69,10 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "data/landroll/step1b"
 E3 = "data/training/leapspot2_1a75/iter_1500.onnx"
+# step 1b-D, DEMO ONLY (sim only; the real XL330 may not take 2.5 A): E4 at 2.5 A
+E4 = "data/training/leapspot2_2a5_demo/iter_0700.onnx"
+OUT_2A5 = HERE / "data/landroll/step1b_2a5"
+DEMO_2A5 = dict(leap=E4, leap_key="e4", amps=2.5)  # landing_rank.RUNS["e4"]
 HEADING_SEEDS = tuple(range(10))
 HEADING_R = (1.2, 1.23, 1.26)
 WZ_OPEN = (-0.6, -0.3, 0.0, 0.3, 0.6)
@@ -181,13 +193,17 @@ def gate_state(a: dict, i0: int, j: int) -> dict:
 
 
 def _bank_one(job: dict) -> dict:
-    t = G.trial(E3, job["runup"], job["seed"], job["width"], heading_k=job.get("heading_k", 0.0))
+    t = G.trial(job.get("leap", E3), job["runup"], job["seed"], job["width"],
+                heading_k=job.get("heading_k", 0.0),
+                max_current=job.get("amps", G.AMPS))  # fmt: skip
     t = dataclasses.replace(t, state=True)
     out = chain.run(t)
     s = out["summary"]
     row = dict(id=job["id"], seed=job["seed"], runup=job["runup"], width=job["width"],
                heading_k=job.get("heading_k", 0.0), cls=L.classify(s)[0],
                fell_in_pit=bool(s["fell_in_pit"]), fell_in_gap=s.get("fell_in_gap"))  # fmt: skip
+    if "leap" in job:  # step 1b-D: the jump and the current go into the row (landroll_bank checks)
+        row.update(leap=job["leap"], amps=t.max_current)
     if row["cls"] not in JUMPED:
         return row
     scene = chain.scene_for(t)
@@ -218,19 +234,28 @@ def _bank_one(job: dict) -> dict:
     return row
 
 
-def record_mode(procs: int, seeds: tuple[int, int], heading_k: float) -> None:
+def record_mode(procs: int, seeds: tuple[int, int], heading_k: float, *, out: Path = OUT,
+                leap: str | None = None, amps: float = G.AMPS) -> None:  # fmt: skip
+    """leap / amps (step 1b-D, keyword-only): another jump and current (None: E3 at 1.75 A, the
+    rows as step 1b recorded them); out: the cache folder."""
     lo, hi = seeds
     if not (0 <= lo <= hi <= 299):
         raise SystemExit("bank seeds: 0-299 only (315-324 tune, 400-409 spent, 500-509 gate)")
     jobs = [dict(id=f"{w}|{s}|{r}", width=w, seed=s, runup=r, heading_k=heading_k)
             for s in range(lo, hi + 1) for w in BANK_WIDTHS for r in L.LIP_R]  # fmt: skip
-    LR._run_pool(_bank_one, jobs, OUT / "bank_cpu.jsonl", procs)
-    summary_mode()
+    if leap is not None:
+        for j in jobs:
+            j.update(leap=leap, amps=amps)
+    out.mkdir(parents=True, exist_ok=True)
+    LR._run_pool(_bank_one, jobs, out / "bank_cpu.jsonl", procs)
+    summary_mode(out=out)
 
 
-def summary_mode() -> dict:
-    rows = LR._jsonl(OUT / "bank_cpu.jsonl")
+def summary_mode(*, out: Path = OUT) -> dict:
+    rows = LR._jsonl(out / "bank_cpu.jsonl")
     man = dict(trials=len(rows), heading_k=sorted({r["heading_k"] for r in rows}),
+               leap=sorted({r.get("leap", E3) for r in rows}),
+               amps=sorted({r.get("amps", G.AMPS) for r in rows}),
                seeds=[min(r["seed"] for r in rows), max(r["seed"] for r in rows)] if rows else [],
                offsets=list(OFFSETS), per_width={})  # fmt: skip
     for w in BANK_WIDTHS:
@@ -249,7 +274,7 @@ def summary_mode() -> dict:
             latched_at_states=sum(s["latch"] for s in st),
             med_acc_max_deg=_med([math.degrees(s["acc_max"]) for s in st]),
         )  # fmt: skip
-    (OUT / "bank_manifest_cpu.json").write_text(json.dumps(man, indent=1))
+    (out / "bank_manifest_cpu.json").write_text(json.dumps(man, indent=1))
     print(json.dumps(man, indent=1))
     return man
 
@@ -257,22 +282,24 @@ def summary_mode() -> dict:
 FK_N = 512
 
 
-def fk_mode(n: int = FK_N) -> None:
+def fk_mode(n: int = FK_N, *, out: Path = OUT, leap: str = E3, amps: float = G.AMPS) -> None:
     """The transplant check's CPU side: n bank states (rng 0), each set on its own trial's CPU
     scene (mj_forward): every robot body's link position past the far edge (x - far_x, y, z),
     its quaternion, and its link-origin velocity (mj_objectVelocity, mjOBJ_XBODY, world:
     [angular, linear]) -> fk_cpu.npz, keyed "<trial id>|<offset>" (landroll_bank.py check
-    compares the GPU robot's after the same state is written into it)."""
+    compares the GPU robot's after the same state is written into it). out / leap / amps (step
+    1b-D, keyword-only): the bank's folder, jump and current."""
     import mujoco
 
-    rows = [r for r in LR._jsonl(OUT / "bank_cpu.jsonl") if r["cls"] in JUMPED]
+    rows = [r for r in LR._jsonl(out / "bank_cpu.jsonl") if r["cls"] in JUMPED]
     pool = [(r, s) for r in rows for s in r["states"]]
     pick = np.random.default_rng(0).choice(len(pool), size=min(n, len(pool)), replace=False)
     keys, xpos, xquat, vel = [], [], [], []
     names = None
     for i in pick:
         r, s = pool[i]
-        scene = chain.scene_for(G.trial(E3, r["runup"], r["seed"], r["width"]))
+        scene = chain.scene_for(G.trial(leap, r["runup"], r["seed"], r["width"],
+                                        max_current=amps))  # fmt: skip
         m = scene.model
         d = mujoco.MjData(m)
         d.qpos[:] = s["qpos"]
@@ -289,7 +316,7 @@ def fk_mode(n: int = FK_N) -> None:
         xpos.append(p)
         xquat.append(d.xquat[bodies].copy())
         vel.append(v)
-    np.savez(OUT / "fk_cpu.npz", keys=np.array(keys), names=np.array(names),
+    np.savez(out / "fk_cpu.npz", keys=np.array(keys), names=np.array(names),
              xpos=np.array(xpos), xquat=np.array(xquat), vel=np.array(vel))  # fmt: skip
     print(f"fk_cpu.npz: {len(keys)} states, {len(names)} bodies")
 
@@ -297,21 +324,30 @@ def fk_mode(n: int = FK_N) -> None:
 # --- the 1b pilot gate --------------------------------------------------------------------------
 GATE_TRIGGER = "touch"  # the hand-off declared in RESUME.txt before any eval (offset 0)
 PILOT_1B = dict(recovered_ge=10, pit_le=40)  # STATE.md, fixed
+PILOT_1B_2A5 = dict(recovered_ge=25, pit_le=45)  # STATE.md (D), fixed: E4 at 2.5 A, 91 stayed
 
 
-def gate_mode(onnx: str | None, name: str, procs: int, *, out: Path = OUT) -> dict:
+def gate_mode(onnx: str | None, name: str, procs: int, *, out: Path = OUT, leap: str = E3,
+              leap_key: str = "e3", amps: float = G.AMPS, pilot: dict = PILOT_1B,
+              trigger: str = GATE_TRIGGER) -> dict:  # fmt: skip
     """The 1b pilot gate (STATE.md, fixed): tuning seeds 315-324, 25 cm, the 130 stand-start
     trials, E3's jump (arm A, cached as key e3), then on every jumped & stayed trial the roll
     policy `onnx` (None = Pollen's roulade.onnx) from the declared hand-off GATE_TRIGGER for W s,
     then velstand.onnx (landing_gate1a arm C). Scored with landing_roll.score(axis="pollen").
     -> <out>/gate1b_<name>.json (out: the cache folder, default step 1b's; pilot 2 uses its own,
-    with a copy of e3_arm_a.jsonl, the same E3 jump, so arm A is not re-run)"""
-    G.run_mode("e3", E3, procs, out=out, triggers=(GATE_TRIGGER,), post_onnx=onnx, c_key=name)
-    A = LR._jsonl(out / "e3_arm_a.jsonl")
-    C = LR._jsonl(out / G._c_name(name, GATE_TRIGGER))
+    with a copy of e3_arm_a.jsonl, the same E3 jump, so arm A is not re-run)
+    Step 1b-D (keyword-only): leap / leap_key / amps (the jump, its arm A cache key, the whole
+    chain's current: DEMO_2A5), pilot (the thresholds: PILOT_1B_2A5) and trigger (arm C's
+    hand-off; the gate's is GATE_TRIGGER)."""
+    G.run_mode(leap_key, leap, procs, out=out, triggers=(trigger,), post_onnx=onnx, c_key=name,
+               max_current=amps)  # fmt: skip
+    A = LR._jsonl(out / f"{leap_key}_arm_a.jsonl")
+    C = LR._jsonl(out / G._c_name(name, trigger))
+    if amps != G.AMPS:  # every row of both arms ran at this current
+        assert all(r.get("amps") == amps for r in A + C), "rows at another current"
     j = [r for r in A if r["cls"] == "j"]
     crit = ("roll", "head_top", "upright", "walkon")
-    g = dict(name=name, post_onnx=onnx or "roulade.onnx", trigger=GATE_TRIGGER, w_s=G.W,
+    g = dict(name=name, post_onnx=onnx or "roulade.onnx", trigger=trigger, w_s=G.W,
              n=len(A), jumped=sum(r["cls"] in JUMPED for r in A), stayed=len(j),
              arm_c_n=len(C), recovered=sum(bool(r.get("recovered")) for r in C),
              rec_world=sum(bool(r.get("rec_world")) for r in C),
@@ -324,10 +360,13 @@ def gate_mode(onnx: str | None, name: str, procs: int, *, out: Path = OUT) -> di
     # every jumped & stayed trial was handed over, and the roll policy took over in each
     assert g["arm_c_n"] == g["stayed"], (g["arm_c_n"], g["stayed"])
     assert g["post_fired"] == g["arm_c_n"], (g["post_fired"], g["arm_c_n"])
-    g["pilot_gate"] = dict(recovered=g["recovered"] >= PILOT_1B["recovered_ge"],
-                           pit=g["pit_after_swap"] <= PILOT_1B["pit_le"])  # fmt: skip
+    if amps != G.AMPS:
+        g.update(leap=leap, amps=amps, pilot_thresholds=pilot)
+    g["pilot_gate"] = dict(recovered=g["recovered"] >= pilot["recovered_ge"],
+                           pit=g["pit_after_swap"] <= pilot["pit_le"])  # fmt: skip
     g["pilot_pass"] = all(g["pilot_gate"].values())
-    (out / f"gate1b_{name}.json").write_text(json.dumps(g, indent=1))
+    fn = f"gate1b_{name}.json" if trigger == GATE_TRIGGER else f"gate1b_{name}_{trigger}.json"
+    (out / fn).write_text(json.dumps(g, indent=1))
     print(json.dumps(g, indent=1), flush=True)
     return g
 
@@ -347,19 +386,22 @@ def _a_id(c_row: dict) -> str:
     return c_row["id"].removesuffix(f"|{GATE_TRIGGER}")
 
 
-def sheet_mode(onnx: str | None, name: str, *, out: Path = OUT) -> list[dict]:
+def sheet_mode(onnx: str | None, name: str, *, out: Path = OUT, leap: str = E3,
+               leap_key: str = "e3", amps: float = G.AMPS) -> list[dict]:  # fmt: skip
     """Contact sheets of the gate's arm C (cache <name>_arm_c_touch.jsonl): the best and the
     typical trial (_sheet_picks), re-run in the chain with the roll ONNX at the hand-off, scored
-    again (must match the cache) -> <out>/sheets/<name>_{best,typical}.png (out default step1b)"""
+    again (must match the cache) -> <out>/sheets/<name>_{best,typical}.png (out default step1b)
+    leap / leap_key / amps (step 1b-D, keyword-only): as gate_mode's."""
     from kit02 import media as m02
 
     sz = LR.stand_z()
-    A = {r["id"]: r for r in LR._jsonl(out / "e3_arm_a.jsonl")}
+    A = {r["id"]: r for r in LR._jsonl(out / f"{leap_key}_arm_a.jsonl")}
     C = LR._jsonl(out / G._c_name(name, GATE_TRIGGER))
     log = []
     for kind, r in _sheet_picks(C, A).items():
         a0 = A[_a_id(r)]
-        t = dataclasses.replace(G.trial(E3, a0["runup"], a0["seed"]), post="roulade",
+        t = dataclasses.replace(G.trial(leap, a0["runup"], a0["seed"], max_current=amps),
+                                post="roulade",
                                 post_w=G.W, post_walk_onnx=LR.VELSTAND_POLLEN, post_onnx=onnx,
                                 post_trigger="step",
                                 post_k=a0["k_touch"] + LR.TRIG_STEPS[GATE_TRIGGER],
@@ -379,8 +421,10 @@ def sheet_mode(onnx: str | None, name: str, *, out: Path = OUT) -> list[dict]:
             k = (i + 1) // LR.DECIM
             return next((n for n, k0 in reversed(ks) if k >= k0), ks[0][0])
 
-        title = (f"{name} {kind} arm C: 1.75 A, 25 cm, seed {a0['seed']}, R {a0['runup']} m; "
-                 f"touch: yaw {a0['td_yaw']:.0f}, own roll {a0['td_roll_h']:.0f} deg, first "
+        demo = " (DEMO, sim only)" if amps != G.AMPS else ""
+        title = (f"{name} {kind} arm C: {amps:g} A{demo}, 25 cm, seed {a0['seed']}, "
+                 f"R {a0['runup']} m; touch: yaw {a0['td_yaw']:.0f}, own roll "
+                 f"{a0['td_roll_h']:.0f} deg, first "
                  f"{a0['first_body']} {a0['first_x'] * 100:.1f} cm past; roll policy at touch, "
                  f"W {G.W:g} s; t from the first far touch")  # fmt: skip
         path = LR.sheet(f"{name}_{kind}", m02.Film(o["model"], o["qpos"]), o["scene"], a, sc,
@@ -408,13 +452,38 @@ def main() -> None:
     ap.add_argument("--name", help="gate: the arm C cache key, e.g. p0300 or roulade")
     ap.add_argument("--out", help="gate / sheet: the cache folder (relative to this project); "
                     "default data/landroll/step1b")  # fmt: skip
+    ap.add_argument("--demo-2a5", action="store_true",
+                    help="step 1b-D (DEMO ONLY, sim only): E4 at 2.5 A, caches in "
+                    "data/landroll/step1b_2a5, the 2.5 A pilot gate")  # fmt: skip
+    ap.add_argument(
+        "--trigger",
+        default=GATE_TRIGGER,
+        help="gate: arm C's hand-off (touch = the gate's; touch+0.1 = step 0's)",
+    )
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    out = HERE / a.out if a.out else OUT
+    out = HERE / a.out if a.out else (OUT_2A5 if a.demo_2a5 else OUT)
+    demo = dict(DEMO_2A5) if a.demo_2a5 else {}
+    if a.demo_2a5 and a.mode in ("heading-open", "heading-closed", "heading-adopt"):
+        raise SystemExit("--demo-2a5: record / summary / fk / gate / sheet only")
     if a.mode == "gate":
-        gate_mode(str(HERE / a.onnx) if a.onnx else None, a.name, a.procs, out=out)
+        gate_mode(
+            str(HERE / a.onnx) if a.onnx else None,
+            a.name,
+            a.procs,
+            out=out,
+            trigger=a.trigger,
+            **demo,
+            **(dict(pilot=PILOT_1B_2A5) if demo else {}),
+        )
     elif a.mode == "sheet":
-        sheet_mode(str(HERE / a.onnx) if a.onnx else None, a.name, out=out)
+        sheet_mode(str(HERE / a.onnx) if a.onnx else None, a.name, out=out, **demo)
+    elif a.demo_2a5 and a.mode == "record":
+        record_mode(a.procs, tuple(a.seeds), a.heading_k, out=out, leap=E4, amps=demo["amps"])
+    elif a.demo_2a5 and a.mode == "fk":
+        fk_mode(out=out, leap=E4, amps=demo["amps"])
+    elif a.demo_2a5 and a.mode == "summary":
+        summary_mode(out=out)
     elif a.mode == "heading-open":
         heading_mode("open", a.procs)
     elif a.mode == "heading-closed":
