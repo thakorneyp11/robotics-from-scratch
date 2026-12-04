@@ -202,3 +202,87 @@ def test_gate1a_heading_roll_matches_touch_state():
     for i in range(1, 50):
         ts = LRL.touch_state({**a, "fi": i}, scene)
         assert abs(ts["td_yaw"] - yaw[i]) < 1e-9 and abs(ts["td_roll_h"] - roll[i]) < 1e-9
+
+
+# --- step 1b-R: the hand-off out of the roll policy (landing_roll.PollenRun / RollExit) ---------
+HOLD = round(LRL.EXIT_HOLD_S / DT)  # 100 physics states
+
+
+def feed(a: dict, to_until: int, far_from: int, upto: int | None = None) -> LRL.PollenRun:
+    """A PollenRun fed extract()-shaped arrays state by state: run-up contact on states
+    [0, to_until], far contact from far_from on."""
+    run = LRL.PollenRun(LRL.UPRIGHT_Z_FRAC * STAND_Z, HOLD)
+    for i in range(len(a["R"]) if upto is None else upto):
+        run.add(a["R"][i], a["sup"][i], i <= to_until, i >= far_from, a["jaw_any"][i],
+                a["head_z"][i], a["base"][i, 2])  # fmt: skip
+    return run
+
+
+def rolled(latch_at: int | None = 100) -> dict:
+    a = arrays(rot(1, full_turn(n_roll=400, n_hold=400)))
+    if latch_at is not None:
+        a["jaw_any"][latch_at], a["head_z"][latch_at] = True, -0.5
+    return a
+
+
+def test_online_rule_matches_the_offline_roll_latch_and_upright():
+    a = rolled()
+    run = feed(a, to_until=0, far_from=1)
+    sc = LRL.score(a, 0, 1, STAND_Z, axis="pollen")
+    assert sc["roll"] and sc["head_top"] and sc["upright"]
+    assert run.fi == 1 and run.i_to == 0
+    assert run.i270 == 1 + round(sc["t_roll_s"] / DT)  # the same 270-deg state
+    assert run.latch == sc["latch_pollen"]
+    assert run.ready()
+    # it fires at the first state completing HOLD upright states at/after the 270-deg index
+    ok = (LRL.signed(a["R"])["tilt"] < LRL.UPRIGHT_TILT) & (a["base"][:, 2] >= 0.9 * STAND_Z)
+    s0 = max(run.fi, run.i270)
+    first = next(i for i in range(s0 + HOLD - 1, len(ok)) if ok[i - HOLD + 1 : i + 1].all())
+    for n in (first, first + 1):  # fed up to (excluding) state n
+        assert feed(a, 0, 1, upto=n).ready() is (n > first)
+
+
+def test_online_rule_needs_the_latch_and_the_roll():
+    assert not feed(rolled(latch_at=None), 0, 1).ready()
+    half = arrays(rot(1, np.r_[np.linspace(0, np.pi, 400), np.full(400, np.pi)]))
+    half["jaw_any"][100], half["head_z"][100] = True, -0.5
+    assert not feed(half, 0, 1).ready()  # 180 deg: never past 270
+
+
+def test_online_rule_counts_from_the_take_off_not_from_the_start():
+    a = rolled()
+    # flight: no support from state 0 to 399 (the whole turn), far contact only at 400
+    a["sup"][:400] = False
+    run = feed(a, to_until=-1, far_from=400)
+    assert run.i_to is None and not run.ready()  # no run-up contact: nothing accumulates
+    assert not LRL.score(a, 0, 400, STAND_Z, axis="pollen")["roll"]
+
+
+@needs_e3
+def test_exit_rule_in_the_chain_agrees_with_the_offline_score():
+    """E3 seed 317 R 1.205 at 25 cm, roulade.onnx from the touch (step 1b's one recovered gate
+    trial): with chain.Trial.post_exit the roll window ends by the rule, after the offline 270-deg
+    state, and the stand / walk-on follow; without it, the trial is the fixed-window one."""
+    import functools
+
+    base = chain.run(chain.Trial(0.25, 1.205, str(SPRINT), leap=str(E3), max_current=1.75,
+                                 seed=317, record=True))  # fmt: skip
+    a0 = LRL.extract(base["qpos"], chain.scene_for(chain.Trial(0.25, 1.205, str(SPRINT))))
+    k_touch = a0["fi"] // LRL.DECIM + 1
+    kw = dict(post="roulade", post_trigger="step", post_k=k_touch, post_w=LRL.EXIT_CAP_S,
+              post_walk_onnx=LRL.VELSTAND_POLLEN)  # fmt: skip
+    ex = functools.partial(LRL.RollExit, stand_z=STAND_Z)
+    t = chain.Trial(0.25, 1.205, str(SPRINT), leap=str(E3), max_current=1.75, seed=317,
+                    record=True, post_exit=ex, **kw)  # fmt: skip
+    out = chain.run(t)
+    s = out["summary"]
+    assert s["post_exit_reason"] == "rule" and s["stand_k0"] == s["post_exit_k"]
+    a = LRL.extract(out["qpos"], chain.scene_for(t))
+    sc = LRL.score(a, a["i_to"], a["fi"], STAND_Z, axis="pollen")
+    assert sc["roll"] and sc["head_top"]
+    assert a["fi"] + round(sc["t_roll_s"] / DT) <= LRL.DECIM * s["post_exit_k"] - 1
+    n = LRL.DECIM * s["post_exit_k"]
+    fixed = chain.run(chain.Trial(0.25, 1.205, str(SPRINT), leap=str(E3), max_current=1.75,
+                                  seed=317, record=True, **kw))  # fmt: skip
+    assert "post_exit_k" not in fixed["summary"]
+    assert np.array_equal(out["qpos"][:n], fixed["qpos"][:n])  # identical up to the exit

@@ -142,6 +142,12 @@ class Trial:
     # (post session, sim) -> session that wraps the post-phase policy (a residual on the roll, an
     # open-loop program). Applied to the "post" phase only; the stand / walk-on keep the walk.
     post_wrap: object = None
+    # Part 4 step 1b-R (keyword-only, None = off: the post phase lasts post_w): a factory
+    # scene -> detector with .physics(qpos) (fed every physics state from the trial's start) and
+    # .done() (asked at each control step of the post phase); the post phase ends at the first
+    # control step done() is True, or at post_w (the cap), whichever comes first
+    # (landing_roll.RollExit: roll >= 270 deg own frame + head latch + upright 0.5 s).
+    post_exit: object = None
 
 
 class ResidualSession:
@@ -481,6 +487,8 @@ def run(t: Trial) -> dict:
         if t.post_wrap is not None:
             post_sess = t.post_wrap(post_sess, sim)
     post_end = t.post_w + t.post_stand_s + t.post_walk_s
+    exit_det = t.post_exit(scene) if t.post is not None and t.post_exit is not None else None
+    exit_k = exit_reason = None
 
     def live_d() -> float:
         return float(scene.edge_x - d.qpos[sim.base_q])
@@ -547,6 +555,8 @@ def run(t: Trial) -> dict:
             qpos_phys.append(s.data.qpos.copy())
         if t.probe:
             probe_step()
+        if exit_det is not None:
+            exit_det.physics(s.data.qpos)
 
     phase = "walkback" if t.start == "walk" else "settle"
     t_phase = 0.0
@@ -615,7 +625,11 @@ def run(t: Trial) -> dict:
         elif phase == "leap" and t.post is not None and post_fires():
             phase, t_phase, t_post = "post", 0.0, time
             freeze(f"post_{t.post}", post_sess)
-        elif phase == "post" and t_phase >= t.post_w - 1e-9:
+        elif phase == "post" and (t_phase >= t.post_w - 1e-9
+                                  or (exit_det is not None and exit_det.done())):  # fmt: skip
+            if exit_det is not None:
+                exit_k = k
+                exit_reason = "rule" if exit_det.done() else "cap"
             phase, t_phase = "stand", 0.0
             freeze("post_stand", walk_sess)
         elif phase == "stand" and t_phase >= t.post_stand_s - 1e-9:
@@ -691,6 +705,8 @@ def run(t: Trial) -> dict:
         out["summary"].update(post_fired=t_post is not None, post_k0=first["post"],
                               post_t0=t_post, stand_k0=first["stand"],
                               walkon_k0=first["walkon"])  # fmt: skip
+        if exit_det is not None:
+            out["summary"].update(post_exit_k=exit_k, post_exit_reason=exit_reason)
     if t.probe:
         arr = {k: np.asarray(v) for k, v in ph.items()}
         out["summary"].update(jump_quality(arr, scene.edge_x, scene.far_x, md.SIM_DT))

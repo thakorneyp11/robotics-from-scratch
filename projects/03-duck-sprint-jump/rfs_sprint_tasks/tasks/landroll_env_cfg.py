@@ -112,6 +112,29 @@ LANDROLL2_TASKS = {TASK_LANDROLL2_1A75: (BAM_DEFAULT_CURRENT_A, "landing_e3")}
 # same value). The warm-start actor (roulade.onnx) was trained at 1.75 A-class servos.
 TASK_LANDROLL2_2A5_DEMO = "Rfs-LandRoll2-2A5-Demo-MicroDuck"
 LANDROLL2_DEMO_TASKS = {TASK_LANDROLL2_2A5_DEMO: (DEMO_CURRENT_A, "landing_e4")}
+# step 1b-R (STATE.md "owner: FALLBACK, REDESIGNED", fixed): LandRoll2 (outcome, finite horizon,
+# the critic's time-left + spawn flag) + a potential-based crawl term for the COM's first
+# CRAWL_CAP (0.4 m) past the far edge, clawed back on a pit fall; a 6 s episode; terrain rows at
+# the bank's widths (20 / 22.5 cm); the bank landing_e3r = E3's CPU landings at 20 and 22.5 cm,
+# feet / leg first only (landroll_bank.py build --landroll-r).
+#   W_CRAWL 4 units for the 0.4 m (10 units / m). Why that size (arithmetic, not measured):
+#   - half the roll's progress pay (roulade_progress 8 for a full turn): the roll stays the prize;
+#   - under a pit fall (FALL_W: -10), and a crawl that ends in the pit is clawed back: no crawl is
+#     worth risking the pit;
+#   - above what a ~2 s crawl costs in the regularisers that bite on it: roulade_lateral_vel -0.5 x
+#     v_y^2 at 0.2 m/s all lateral (the landings are yawed ~67 deg) is 0.04 units over 2 s;
+#     roulade_sagittal -0.1 x (w_x^2 + w_z^2) at 1 rad/s is 0.2; action_rate -0.4 x |da|^2 at 0.1
+#     to 0.3 rad per joint per step is 0.1 to 1.0; flatness (-0.5 on its side) is paid lying still;
+#   - on top of landroll_away (2 units for the COM's first 10 cm, kept unchanged: it overlaps the
+#     crawl's first 10 cm, which then pays 3 units).
+#   Discounting (gamma 0.99): paid over the first ~2 s it is worth ~1.5-4 at the spawn, the
+#   outcome at 6 s ~ +1 / -0.5 (0.99^300 = 0.05): the critic sees the crawl first, by design (the
+#   feasibility search's recoveries all crawled first).
+TASK_LANDROLL3_1A75 = "Rfs-LandRoll3-1A75-MicroDuck"
+LANDROLL3_TASKS = {TASK_LANDROLL3_1A75: (BAM_DEFAULT_CURRENT_A, "landing_e3r")}
+LANDROLL3_WIDTHS = (0.20, 0.225)
+LANDROLL3_EPISODE_S = 6.0
+W_CRAWL = 4.0
 OUTCOME_WIN, OUTCOME_LOSE = 20.0, -10.0  # units at the time-out (lose = a pit fall's FALL_W)
 UPRIGHT_Z_FRAC = 0.9  # landing_roll.UPRIGHT_Z_FRAC: the gate's z >= 0.9 x stand height
 EPISODE_LENGTH_S = 5.0  # the vendor's (a paced roll ~2 s + rise ~1.5 s + settle)
@@ -160,6 +183,8 @@ def make_landroll_env_cfg(
     handoff_share: float = HANDOFF_SHARE,
     away: bool = True,
     outcome: bool = False,
+    crawl: bool = False,
+    episode_length_s: float = EPISODE_LENGTH_S,
 ) -> ManagerBasedRlEnvCfg:
     """`bank_prob` / `handoff_offset` / `handoff_share`: the spawn mix (eval: bank_prob 1.0,
     handoff_share 1.0 replays one hand-off). `away`: the edge term and its clawback.
@@ -174,9 +199,13 @@ def make_landroll_env_cfg(
                          the outcome again and again)
       critic obs         head_command slots 1 / 2 = episode share left / bank-spawn flag
                          (mdp_landroll.edge_time_obs), so the value sees the end and whether it
-                         pays; the actor's obs is unchanged"""
+                         pays; the actor's obs is unchanged
+
+    `crawl` (step 1b-R, Rfs-LandRoll3): + landroll_crawl (W_CRAWL x the potential difference of
+    clip(COM x - x_far, 0, CRAWL_CAP) / CRAWL_CAP) and its clawback on a pit fall, + the
+    landroll_crawl_stats log. `episode_length_s`: the episode (and the twist's resampling time)."""
     cfg = make_sprint_env_cfg(play=play, max_current=max_current, upright=False)
-    cfg.episode_length_s = EPISODE_LENGTH_S
+    cfg.episode_length_s = episode_length_s
     cfg.sim.nconmax = max(cfg.sim.nconmax or 0, NCONMAX)
 
     # --- terrain: the leap tile, one row per bank width ------------------------------------
@@ -261,7 +290,7 @@ def make_landroll_env_cfg(
     tw = cfg.commands["twist"]
     for k, v in _ROULADE_TWIST.items():
         setattr(tw.ranges, k, v)
-    tw.resampling_time_range = (EPISODE_LENGTH_S, EPISODE_LENGTH_S * 2)
+    tw.resampling_time_range = (episode_length_s, episode_length_s * 2)
     cfg.observations["actor"].terms["head_command"] = ObservationTermCfg(
         func=microduck_mdp.zero_command_padding, params={"dim": 4}
     )
@@ -294,7 +323,27 @@ def make_landroll_env_cfg(
             cfg.curriculum["landroll_outcome_stats"] = CurriculumTermCfg(
                 func=mdp_landroll.landroll_outcome_stats
             )
+
+    # --- step 1b-R: the crawl ------------------------------------------------------------------
+    if crawl:
+        cap = mdp_landroll.CRAWL_CAP
+        cfg.rewards["landroll_crawl"] = _rt(mdp_landroll.landroll_crawl, W_CRAWL, cap=cap)
+        cfg.rewards["landroll_crawl_clawback"] = _rt(mdp_landroll.landroll_crawl_clawback, -1.0,
+                                                     weight=W_CRAWL, cap=cap)  # fmt: skip
+        if not play:
+            cfg.curriculum["landroll_crawl_stats"] = CurriculumTermCfg(
+                func=mdp_landroll.landroll_crawl_stats
+            )
     return cfg
+
+
+def make_landroll3_env_cfg(play: bool = False, max_current: float = BAM_DEFAULT_CURRENT_A,
+                           bank: str = "landing_e3r", **kw) -> ManagerBasedRlEnvCfg:  # fmt: skip
+    """Rfs-LandRoll3 (step 1b-R): LandRoll2 + the crawl, a 6 s episode, rows at 20 / 22.5 cm.
+    kw: make_landroll_env_cfg's keywords (eval: bank_prob, handoff_share)."""
+    kw = {"fixed_widths": LANDROLL3_WIDTHS, "episode_length_s": LANDROLL3_EPISODE_S, **kw}
+    return make_landroll_env_cfg(play=play, max_current=max_current, bank=bank, outcome=True,
+                                 crawl=True, **kw)  # fmt: skip
 
 
 RL_CFGS = {
@@ -306,5 +355,8 @@ RL_CFGS = {
     ),
     TASK_LANDROLL2_2A5_DEMO: dataclasses.replace(  # DEMO ONLY, sim only (2.5 A)
         _rl_cfg("rfs_landroll2_2a5_demo"), max_iterations=1500, save_interval=100
+    ),
+    TASK_LANDROLL3_1A75: dataclasses.replace(
+        _rl_cfg("rfs_landroll3_1a75"), max_iterations=1500, save_interval=100
     ),
 }

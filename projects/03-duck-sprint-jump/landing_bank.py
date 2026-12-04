@@ -72,6 +72,14 @@ E3 = "data/training/leapspot2_1a75/iter_1500.onnx"
 # step 1b-D, DEMO ONLY (sim only; the real XL330 may not take 2.5 A): E4 at 2.5 A
 E4 = "data/training/leapspot2_2a5_demo/iter_0700.onnx"
 OUT_2A5 = HERE / "data/landroll/step1b_2a5"
+# step 1b-R (STATE.md "owner: FALLBACK, REDESIGNED", fixed): E3 at 20 cm (recorded into OUT_R)
+# and 22.5 cm (step 1b's rows), feet / leg first (the first far-touch body; the bank records
+# ankle_left, ankle_right, hip_l, jaw_soft, leg, trunk_base: "foot" never occurs). The same
+# constants as landroll_bank.R_SOURCES / R_FIRST (its check looks up fk_mode's keys in the bank)
+OUT_R = HERE / "data/landroll/step1b_R"
+R_SOURCES = ((OUT_R, 0.2), (OUT, 0.225))
+R_FIRST = ("ankle_left", "ankle_right", "leg", "foot")
+R_WIDTHS = (0.20, 0.225)
 DEMO_2A5 = dict(leap=E4, leap_key="e4", amps=2.5)  # landing_rank.RUNS["e4"]
 HEADING_SEEDS = tuple(range(10))
 HEADING_R = (1.2, 1.23, 1.26)
@@ -235,30 +243,32 @@ def _bank_one(job: dict) -> dict:
 
 
 def record_mode(procs: int, seeds: tuple[int, int], heading_k: float, *, out: Path = OUT,
-                leap: str | None = None, amps: float = G.AMPS) -> None:  # fmt: skip
+                leap: str | None = None, amps: float = G.AMPS,
+                widths: tuple[float, ...] = BANK_WIDTHS) -> None:  # fmt: skip
     """leap / amps (step 1b-D, keyword-only): another jump and current (None: E3 at 1.75 A, the
-    rows as step 1b recorded them); out: the cache folder."""
+    rows as step 1b recorded them); out: the cache folder. widths (step 1b-R, keyword-only): the
+    gaps recorded (1b-R: 0.20 alone, into data/landroll/step1b_R)."""
     lo, hi = seeds
     if not (0 <= lo <= hi <= 299):
         raise SystemExit("bank seeds: 0-299 only (315-324 tune, 400-409 spent, 500-509 gate)")
     jobs = [dict(id=f"{w}|{s}|{r}", width=w, seed=s, runup=r, heading_k=heading_k)
-            for s in range(lo, hi + 1) for w in BANK_WIDTHS for r in L.LIP_R]  # fmt: skip
+            for s in range(lo, hi + 1) for w in widths for r in L.LIP_R]  # fmt: skip
     if leap is not None:
         for j in jobs:
             j.update(leap=leap, amps=amps)
     out.mkdir(parents=True, exist_ok=True)
     LR._run_pool(_bank_one, jobs, out / "bank_cpu.jsonl", procs)
-    summary_mode(out=out)
+    summary_mode(out=out, widths=widths)
 
 
-def summary_mode(*, out: Path = OUT) -> dict:
+def summary_mode(*, out: Path = OUT, widths: tuple[float, ...] = BANK_WIDTHS) -> dict:
     rows = LR._jsonl(out / "bank_cpu.jsonl")
     man = dict(trials=len(rows), heading_k=sorted({r["heading_k"] for r in rows}),
                leap=sorted({r.get("leap", E3) for r in rows}),
                amps=sorted({r.get("amps", G.AMPS) for r in rows}),
                seeds=[min(r["seed"] for r in rows), max(r["seed"] for r in rows)] if rows else [],
                offsets=list(OFFSETS), per_width={})  # fmt: skip
-    for w in BANK_WIDTHS:
+    for w in widths:
         rr = [r for r in rows if r["width"] == w]
         jr = [r for r in rr if r["cls"] in JUMPED]
         st = [s for r in jr for s in r["states"]]
@@ -282,7 +292,16 @@ def summary_mode(*, out: Path = OUT) -> dict:
 FK_N = 512
 
 
-def fk_mode(n: int = FK_N, *, out: Path = OUT, leap: str = E3, amps: float = G.AMPS) -> None:
+def rows_r() -> list[dict]:
+    """Step 1b-R's bank rows (landroll_bank.rows_r's): the jumped rows of each R_SOURCES file at
+    its width whose first far-touch body is in R_FIRST."""
+    return [r for src, w in R_SOURCES for r in LR._jsonl(src / "bank_cpu.jsonl")
+            if r["cls"] in JUMPED and abs(r["width"] - w) < 1e-9
+            and r["first_body"] in R_FIRST]  # fmt: skip
+
+
+def fk_mode(n: int = FK_N, *, out: Path = OUT, leap: str = E3, amps: float = G.AMPS,
+            rows: list[dict] | None = None) -> None:  # fmt: skip
     """The transplant check's CPU side: n bank states (rng 0), each set on its own trial's CPU
     scene (mj_forward): every robot body's link position past the far edge (x - far_x, y, z),
     its quaternion, and its link-origin velocity (mj_objectVelocity, mjOBJ_XBODY, world:
@@ -291,7 +310,8 @@ def fk_mode(n: int = FK_N, *, out: Path = OUT, leap: str = E3, amps: float = G.A
     1b-D, keyword-only): the bank's folder, jump and current."""
     import mujoco
 
-    rows = [r for r in LR._jsonl(out / "bank_cpu.jsonl") if r["cls"] in JUMPED]
+    if rows is None:  # (step 1b-R, keyword-only: rows_r(), the filtered two-width rows)
+        rows = [r for r in LR._jsonl(out / "bank_cpu.jsonl") if r["cls"] in JUMPED]
     pool = [(r, s) for r in rows for s in r["states"]]
     pick = np.random.default_rng(0).choice(len(pool), size=min(n, len(pool)), replace=False)
     keys, xpos, xquat, vel = [], [], [], []
@@ -441,10 +461,157 @@ def sheet_mode(onnx: str | None, name: str, *, out: Path = OUT, leap: str = E3,
     return log
 
 
+# --- the 1b-R pilot gate -------------------------------------------------------------------------
+R_GATE = dict(rate_ge=0.25, x_roulade=2.0)  # STATE.md 1b-R, fixed: both at 22.5 cm
+R_VERDICT_W = 0.225
+R_SHEET_T = (-0.2, 7.0, 0.2)  # s from the first far touch: the crawl, the late roll and the swap
+
+
+def _wk(w: float) -> str:
+    return "w" + f"{w * 100:g}".replace(".", "")  # 0.2 -> w20, 0.225 -> w225
+
+
+def _q(v: list[float]) -> dict | None:
+    if not v:
+        return None
+    return {k: round(float(np.quantile(v, q)), 3) for k, q in
+            (("p10", 0.1), ("p50", 0.5), ("p90", 0.9), ("max", 1.0))}  # fmt: skip
+
+
+def gate_r_width(onnx: str | None, name: str, procs: int, w: float, *, out: Path = OUT_R) -> dict:
+    """One width of the 1b-R gate: arm A (E3, the 130 stand-start trials, key e3_<w>), then on every
+    jumped & stayed trial the roll ONNX from the touch (o = 0) until landing_roll.RollExit fires
+    (roll >= 270 own frame + latch + upright EXIT_HOLD_S) or EXIT_CAP_S, then velstand.onnx 1 s at
+    zero and 3 s at vx 0.3 (cache <name>_<w>_arm_c_touch.jsonl), scored landing_roll.score(axis=
+    "pollen")."""
+    from collections import Counter
+
+    key, ck = f"e3_{_wk(w)}", f"{name}_{_wk(w)}"
+    G.run_mode(key, E3, procs, width=w, out=out, triggers=(GATE_TRIGGER,), post_onnx=onnx,
+               post_w=LR.EXIT_CAP_S, c_key=ck, post_exit_hold_s=LR.EXIT_HOLD_S)  # fmt: skip
+    A = LR._jsonl(out / f"{key}_arm_a.jsonl")
+    C = LR._jsonl(out / G._c_name(ck, GATE_TRIGGER))
+    j = [r for r in A if r["cls"] == "j"]
+    fl = {r["id"] for r in j if r["first_body"] in R_FIRST}
+    rec = [r for r in C if r.get("recovered")]
+    rule = [r for r in C if r.get("exit_reason") == "rule"]
+    crit = ("roll", "head_top", "upright", "walkon")
+    g = dict(width=w, n=len(A), jumped=sum(r["cls"] in JUMPED for r in A), stayed=len(j),
+             arm_c_n=len(C), recovered=len(rec),
+             rate=round(len(rec) / len(j), 4) if j else None,
+             rec_world=sum(bool(r.get("rec_world")) for r in C),
+             **{f"c_{k}": sum(bool(r.get(k)) for r in C) for k in crit},
+             upright_any=sum(bool(r.get("upright_any")) for r in C),
+             pit_after_handoff=sum(r["fell_in_pit"] for r in C),
+             pit_phase=dict(Counter(str(r.get("pit_phase")) for r in C if r["fell_in_pit"])),
+             post_fired=sum(bool(r.get("post_fired")) for r in C),
+             exit_reason=dict(Counter(str(r.get("exit_reason")) for r in C)),
+             exit_s_rule=_q([r["exit_s"] for r in rule]),
+             exit_s_touch_rule=_q([r["exit_s_touch"] for r in rule]),
+             rule_exits_recovered=sum(bool(r.get("recovered")) for r in rule),
+             exit_inconsistent=sum(r.get("exit_consistent") is False for r in C),
+             first_body_stayed=dict(Counter(r["first_body"] for r in j)),
+             feet_leg=dict(stayed=len(fl), recovered=sum(_a_id(r) in fl for r in rec)),
+             med_rot_pollen_deg=_med([r["rot_pollen"] for r in C
+                                      if r.get("rot_pollen") is not None]),
+             recovered_ids=sorted(_a_id(r) for r in rec))  # fmt: skip
+    fls = g["feet_leg"]
+    fls["rate"] = round(fls["recovered"] / fls["stayed"], 4) if fls["stayed"] else None
+    assert g["arm_c_n"] == g["stayed"], (g["arm_c_n"], g["stayed"])
+    assert g["post_fired"] == g["arm_c_n"], (g["post_fired"], g["arm_c_n"])
+    return g
+
+
+def gate_r_mode(onnx: str | None, name: str, procs: int, *, out: Path = OUT_R) -> dict:
+    """The 1b-R pilot gate (STATE.md, fixed): gate_r_width at 20 and 22.5 cm; PASS iff at 22.5 cm
+    recovered >= 25 % of jumped & stayed AND recovered >= 2 x roulade.onnx's count there (the
+    baseline row: --name roulade, no --onnx, run first). -> <out>/gate1bR_<name>.json"""
+    g = dict(name=name, post_onnx=onnx or "roulade.onnx", trigger=GATE_TRIGGER,
+             exit_hold_s=LR.EXIT_HOLD_S, cap_s=LR.EXIT_CAP_S, widths={})  # fmt: skip
+    for w in R_WIDTHS:
+        g["widths"][_wk(w)] = gate_r_width(onnx, name, procs, w, out=out)
+        print(json.dumps(g["widths"][_wk(w)]), flush=True)
+    v = g["widths"][_wk(R_VERDICT_W)]
+    if name == "roulade":
+        rou = v["recovered"]
+    else:
+        rou = json.loads((out / "gate1bR_roulade.json").read_text())["widths"][_wk(R_VERDICT_W)][
+            "recovered"
+        ]
+    g["roulade_recovered_225"] = rou
+    g["pilot_gate"] = dict(rate=v["recovered"] >= R_GATE["rate_ge"] * v["stayed"],
+                           vs_roulade=v["recovered"] >= R_GATE["x_roulade"] * rou)  # fmt: skip
+    g["pilot_pass"] = all(g["pilot_gate"].values())
+    if rou == 0:
+        g["note"] = "roulade recovered 0 at 22.5 cm: 2 x 0 = 0, any count meets the second test"
+    (out / f"gate1bR_{name}.json").write_text(json.dumps(g, indent=1))
+    print(json.dumps({k: v for k, v in g.items() if k != "widths"}, indent=1), flush=True)
+    return g
+
+
+def sheet_r_mode(onnx: str | None, name: str, *, out: Path = OUT_R, w: float = R_VERDICT_W
+                 ) -> list[dict]:  # fmt: skip
+    """1b-R contact sheets (the gate's arm C at width w, cache <name>_<w>_arm_c_touch.jsonl): the
+    best and the typical trial (_sheet_picks' rules), re-run with the exit rule, scored again (must
+    match the cache) -> <out>/sheets/<name>_<w>_{best,typical}.png, frames R_SHEET_T."""
+    import functools
+
+    from kit02 import media as m02
+
+    sz = LR.stand_z()
+    A = {r["id"]: r for r in LR._jsonl(out / f"e3_{_wk(w)}_arm_a.jsonl")}
+    C = LR._jsonl(out / G._c_name(f"{name}_{_wk(w)}", GATE_TRIGGER))
+    log = []
+    for kind, r in _sheet_picks(C, A).items():
+        a0 = A[_a_id(r)]
+        t = dataclasses.replace(G.trial(E3, a0["runup"], a0["seed"], w), post="roulade",
+                                post_w=LR.EXIT_CAP_S, post_walk_onnx=LR.VELSTAND_POLLEN,
+                                post_onnx=onnx, post_trigger="step",
+                                post_k=a0["k_touch"] + LR.TRIG_STEPS[GATE_TRIGGER], themed=True,
+                                post_exit=functools.partial(LR.RollExit, stand_z=sz,
+                                                            hold_s=LR.EXIT_HOLD_S))  # fmt: skip
+        o = chain.run(t)
+        a = LR.extract(o["qpos"], chain.scene_for(t))
+        s = o["summary"]
+        walk = ((LR.DECIM * s["walkon_k0"] - 1, len(o["qpos"]) - 1)
+                if s["walkon_k0"] is not None else None)  # fmt: skip
+        sc = LR.score(a, a["i_to"], a["fi"], sz, walk, axis="pollen")
+        sc["_i0"] = a["i_to"]
+        ks = [("leap", 0)] + [(k.replace("post", "roll"), s[f"{k}_k0"])
+                              for k in ("post", "stand", "walkon")
+                              if s[f"{k}_k0"] is not None]  # fmt: skip
+
+        def phases(i, ks=ks):
+            k = (i + 1) // LR.DECIM
+            return next((n for n, k0 in reversed(ks) if k >= k0), ks[0][0])
+
+        ex = G.exit_fields(s, o["steps"], a["fi"], sc)
+        title = (f"{name} {kind}: 1.75 A, {w * 100:g} cm, seed {a0['seed']}, R {a0['runup']} m; "
+                 f"touch: yaw {a0['td_yaw']:.0f}, own roll {a0['td_roll_h']:.0f} deg, first "
+                 f"{a0['first_body']} {a0['first_x'] * 100:.1f} cm past; roll policy at touch "
+                 f"until the exit rule ({ex['exit_reason']}, {ex['exit_s']} s), then velstand; "
+                 f"t from the first far touch")  # fmt: skip
+        path = LR.sheet(f"{name}_{_wk(w)}_{kind}", m02.Film(o["model"], o["qpos"]), o["scene"], a,
+                        sc, a["fi"], phases, title, out=out, t_range=R_SHEET_T)  # fmt: skip
+        same = (sc["recovered"] == r["recovered"]
+                and abs(sc["rot_pollen"] - r["rot_pollen"]) < 1e-6
+                and ex["exit_k"] == r["exit_k"])  # fmt: skip
+        row = dict(kind=kind, file=str(path.relative_to(HERE)), id=r["id"], matches_cached=same,
+                   fell_in_pit=bool(s["fell_in_pit"]), **ex,
+                   **{k: sc[k] for k in ("rot_pollen", "latch_pollen", "roll", "upright",
+                                         "up_start_s", "walkon", "walk_dx",
+                                         "recovered")})  # fmt: skip
+        log.append(row)
+        print(json.dumps(row, default=str), flush=True)
+    (out / f"sheets_{name}_{_wk(w)}.json").write_text(json.dumps(log, indent=1, default=str))
+    return log
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("mode", choices=("heading-open", "heading-closed", "heading-adopt", "record",
-                                     "summary", "fk", "gate", "sheet"))  # fmt: skip
+                                     "summary", "fk", "gate", "sheet", "gate-r",
+                                     "sheet-r"))  # fmt: skip
     ap.add_argument("--procs", type=int, default=12)
     ap.add_argument("--heading-k", type=float, default=0.0)
     ap.add_argument("--seeds", type=int, nargs=2, default=list(BANK_SEEDS))
@@ -460,7 +627,21 @@ def main() -> None:
         default=GATE_TRIGGER,
         help="gate: arm C's hand-off (touch = the gate's; touch+0.1 = step 0's)",
     )
+    ap.add_argument("--widths", type=float, nargs="+",
+                    help="record / summary (step 1b-R): the gaps")  # fmt: skip
+    ap.add_argument(
+        "--landroll-r",
+        action="store_true",
+        help="fk (step 1b-R): the filtered 20 + 22.5 cm rows -> step1b_R/fk_cpu.npz",
+    )
+    ap.add_argument("--width", type=float, default=R_VERDICT_W, help="sheet-r: the gap")
     a = ap.parse_args()
+    if a.mode == "gate-r":  # step 1b-R: caches in data/landroll/step1b_R
+        gate_r_mode(str(HERE / a.onnx) if a.onnx else None, a.name, a.procs)
+        return
+    if a.mode == "sheet-r":
+        sheet_r_mode(str(HERE / a.onnx) if a.onnx else None, a.name, w=a.width)
+        return
     OUT.mkdir(parents=True, exist_ok=True)
     out = HERE / a.out if a.out else (OUT_2A5 if a.demo_2a5 else OUT)
     demo = dict(DEMO_2A5) if a.demo_2a5 else {}
@@ -480,6 +661,8 @@ def main() -> None:
         sheet_mode(str(HERE / a.onnx) if a.onnx else None, a.name, out=out, **demo)
     elif a.demo_2a5 and a.mode == "record":
         record_mode(a.procs, tuple(a.seeds), a.heading_k, out=out, leap=E4, amps=demo["amps"])
+    elif a.mode == "fk" and a.landroll_r:
+        fk_mode(out=OUT_R, rows=rows_r())
     elif a.demo_2a5 and a.mode == "fk":
         fk_mode(out=out, leap=E4, amps=demo["amps"])
     elif a.demo_2a5 and a.mode == "summary":
@@ -490,6 +673,12 @@ def main() -> None:
         heading_mode("closed", a.procs)
     elif a.mode == "heading-adopt":
         adopt_mode(a.heading_k, a.procs)
+    elif a.mode in ("record", "summary") and a.widths:  # step 1b-R: --out / --widths
+        w = tuple(a.widths)
+        if a.mode == "record":
+            record_mode(a.procs, tuple(a.seeds), a.heading_k, out=out, widths=w)
+        else:
+            summary_mode(out=out, widths=w)
     elif a.mode == "record":
         record_mode(a.procs, tuple(a.seeds), a.heading_k)
     elif a.mode == "fk":

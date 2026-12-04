@@ -52,6 +52,14 @@ E3 = "data/training/leapspot2_1a75/iter_1500.onnx"
 # step 1b-D (DEMO ONLY, sim only): landing_bank.DEMO_2A5's jump and current, its cache folder
 DEMO_2A5 = dict(src=HERE / "data/landroll/step1b_2a5", bank_name="landing_e4",
                 leap="data/training/leapspot2_2a5_demo/iter_0700.onnx", amps=2.5)  # fmt: skip
+# step 1b-R (STATE.md, fixed): E3's CPU landings at 20 cm (data/landroll/step1b_R, recorded for
+# 1b-R) and 22.5 cm (step 1b's rows), feet / leg first only (the first far-touch body; the bank
+# records ankle_left, ankle_right, hip_l, jaw_soft, leg, trunk_base: "foot" never occurs) ->
+# data/bank/landing_e3r.pt. landing_bank.R_SOURCES / R_FIRST hold the same (the CPU side's fk).
+STEP1B_R = HERE / "data/landroll/step1b_R"
+R_SOURCES = ((STEP1B_R, 0.2), (STEP1B, 0.225))
+R_FIRST = ("ankle_left", "ankle_right", "leg", "foot")
+R_WIDTHS = (0.20, 0.225)
 TASK = "Rfs-LandRoll-1A75-MicroDuck"
 JUMPED = "hij"
 CLS_CODE = {c: i for i, c in enumerate("abcdefghij")}
@@ -81,6 +89,30 @@ def _rows(src: Path = STEP1B, leap: str = E3, amps: float = 1.75):
                 yield r
 
 
+def rows_r():
+    """Step 1b-R's bank rows: every R_SOURCES file's jumped E3 rows at its width whose first far
+    touch is R_FIRST's (feet / leg first)."""
+    for src, w in R_SOURCES:
+        for r in _rows(src):
+            if abs(r["width"] - w) < 1e-9 and r["first_body"] in R_FIRST:
+                yield r
+
+
+def counts_r() -> dict:
+    """Per width: jumped trials, stayed (class j), and how many of each pass the filter."""
+    out = {}
+    for src, w in R_SOURCES:
+        rr = [r for r in _rows(src) if abs(r["width"] - w) < 1e-9]
+        keep = [r for r in rr if r["first_body"] in R_FIRST]
+        out[f"{w:.3f}"] = dict(
+            jumped=len(rr), stayed=sum(r["cls"] == "j" for r in rr),
+            first_body={b: sum(r["first_body"] == b for r in rr)
+                        for b in sorted({r["first_body"] for r in rr})},
+            kept_jumped=len(keep), kept_stayed=sum(r["cls"] == "j" for r in keep),
+            kept_states=sum(len(r["states"]) for r in keep))  # fmt: skip
+    return out
+
+
 def joint_map(gpu_joint_names) -> list[int]:
     """CPU joint index (0..27) for each mjlab robot joint, by name."""
     gpu = [n.split("/")[-1] for n in gpu_joint_names]
@@ -100,14 +132,15 @@ def transplant(qpos: np.ndarray, qvel: np.ndarray, far_x: float, jmap: list[int]
 
 
 def build(jmap: list[int] | None = None, *, src: Path = STEP1B, leap: str = E3,
-          amps: float = 1.75) -> dict:  # fmt: skip
-    """src / leap / amps (step 1b-D, keyword-only): the CPU bank's folder, jump and current."""
+          amps: float = 1.75, rows=None) -> dict:  # fmt: skip
+    """src / leap / amps (step 1b-D, keyword-only): the CPU bank's folder, jump and current.
+    rows (step 1b-R, keyword-only): the CPU rows themselves (rows_r()), in place of src's."""
     jmap = jmap if jmap is not None else list(range(len(CPU_JOINTS)))
     cols = {k: [] for k in ("qpos", "qvel", "last_action", "prev_action", "obs", "width", "offset",
                             "com_x", "acc", "acc_max", "latch", "seed", "runup", "cls",
                             "td_yaw", "td_roll_h", "first_x", "fell_in_pit")}  # fmt: skip
     keys = []
-    for r in _rows(src, leap, amps):
+    for r in _rows(src, leap, amps) if rows is None else rows:
         for s in r["states"]:
             q, v = transplant(s["qpos"], s["qvel"], r["far_x"], jmap)
             cols["qpos"].append(q)
@@ -135,7 +168,9 @@ def build(jmap: list[int] | None = None, *, src: Path = STEP1B, leap: str = E3,
         else:
             bank[k] = torch.tensor(a, dtype=torch.long)
     bank["keys"] = keys
-    bank["meta"] = dict(source=str(src / "bank_cpu.jsonl"), cpu_joints=CPU_JOINTS,
+    source = (str(src / "bank_cpu.jsonl") if rows is None
+              else [f"{s_ / 'bank_cpu.jsonl'} @ {w}" for s_, w in R_SOURCES])  # fmt: skip
+    bank["meta"] = dict(source=source, cpu_joints=CPU_JOINTS,
                         jmap=list(jmap), leap=leap,
                         max_current=amps, chain="landing_gate1a.trial (stand start, as trained)",
                         frame="x past the far edge, y off the centre, z above top")  # fmt: skip
@@ -162,9 +197,12 @@ def manifest(bank: dict) -> dict:
 
 
 def build_mode(*, src: Path = STEP1B, bank_name: str = "landing_e3", leap: str = E3,
-               amps: float = 1.75) -> None:  # fmt: skip
-    """Keyword-only (step 1b-D): the CPU bank's folder, the GPU bank's name, its jump, current."""
-    bank = build(src=src, leap=leap, amps=amps)
+               amps: float = 1.75, landroll_r: bool = False) -> None:  # fmt: skip
+    """Keyword-only (step 1b-D): the CPU bank's folder, the GPU bank's name, its jump, current.
+    landroll_r (step 1b-R): rows_r() -> landing_e3r (+ the filter counts in its manifest)."""
+    bank = build(src=src, leap=leap, amps=amps, rows=rows_r() if landroll_r else None)
+    if landroll_r:
+        bank["meta"].update(first_bodies=R_FIRST, widths=R_WIDTHS)
     path = BANK.parent / f"{bank_name}.pt"
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(bank, path)
@@ -172,12 +210,15 @@ def build_mode(*, src: Path = STEP1B, bank_name: str = "landing_e3", leap: str =
     man["file"] = str(path.relative_to(HERE))
     if amps != 1.75:
         man.update(leap=leap, max_current=amps)
+    if landroll_r:
+        man.update(first_bodies=list(R_FIRST), filter_counts=counts_r())
     (BANK.parent / f"{bank_name}_manifest.json").write_text(json.dumps(man, indent=1))
     print(json.dumps(man, indent=1))
 
 
 def check_mode(device: str, per_width: int = 400, *, src: Path = STEP1B,
-               bank_name: str = "landing_e3", amps: float = 1.75) -> None:  # fmt: skip
+               bank_name: str = "landing_e3", amps: float = 1.75,
+               fixed_widths: tuple[float, ...] | None = None) -> None:  # fmt: skip
     """The env's OWN reset path does the transplant: a LandRoll play env (bank_prob 1, the spawn
     noise zero) whose sampler is pinned to the fk_cpu.npz rows (each env gets a row of its own
     tile's width), then env.reset(): reset_landroll_state writes the state, the hand-off command
@@ -187,7 +228,8 @@ def check_mode(device: str, per_width: int = 400, *, src: Path = STEP1B,
     o + 1 row's last action, where the bank has it) against the CPU's o + 1 state (root and
     joints): the lip / x_far and the first control step's dynamics. src / bank_name / amps (step
     1b-D, keyword-only): fk_cpu.npz's folder (the output goes there too), the bank, the env's
-    servo current."""
+    servo current. fixed_widths (step 1b-R, keyword-only): the env's terrain rows (None: the
+    task default, 22.5 / 25 / 27.5 cm)."""
     import rfs_sprint_tasks.tasks  # noqa: F401
     from mjlab.envs import ManagerBasedRlEnv
     from rfs_sprint_tasks.tasks import mdp_landroll
@@ -203,8 +245,9 @@ def check_mode(device: str, per_width: int = 400, *, src: Path = STEP1B,
     need = int(torch.bincount(fk_wi, minlength=len(widths)).max())
     n = len(widths) * max(per_width, need + 64)
 
+    kw = {} if fixed_widths is None else dict(fixed_widths=fixed_widths)
     cfg = make_landroll_env_cfg(play=True, max_current=amps, bank=bank_name, bank_prob=1.0,
-                                handoff_share=1.0)  # fmt: skip
+                                handoff_share=1.0, **kw)  # fmt: skip
     cfg.events["reset_landroll"].params.update(yaw_noise=0.0, x_noise=0.0, y_noise=0.0)
     cfg.scene.num_envs = n
     env = ManagerBasedRlEnv(cfg=cfg, device=device)
@@ -316,6 +359,15 @@ def check_mode(device: str, per_width: int = 400, *, src: Path = STEP1B,
     )  # fmt: skip
     if amps != 1.75:
         res.update(bank=bank_name, max_current=amps)
+    if fixed_widths is not None:
+        tiles = (x_far - origins[:, 0] - 0.5).cpu()  # geometry.ORIGIN_BACK: the near edge
+        res.update(
+            bank=bank_name,
+            fixed_widths=list(fixed_widths),
+            bank_widths=sorted(round(float(x), 4) for x in widths.tolist()),
+            env_tile_widths=sorted({round(float(x), 3) for x in tiles.tolist()}),
+            spawn_width_err_max=float((bank["width"][k] - tiles).abs().max()),
+        )
     (src / "transplant_check.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
     env.close()
@@ -330,9 +382,15 @@ def main() -> None:
         action="store_true",
         help="step 1b-D (DEMO ONLY, sim only): E4 at 2.5 A -> landing_e4",
     )
+    ap.add_argument("--landroll-r", action="store_true",
+                    help="step 1b-R: 20 + 22.5 cm, feet / leg first -> landing_e3r")  # fmt: skip
     a = ap.parse_args()
     d = DEMO_2A5 if a.demo_2a5 else {}
-    if a.mode == "build":
+    if a.landroll_r and a.mode == "build":
+        build_mode(bank_name="landing_e3r", landroll_r=True)
+    elif a.landroll_r:
+        check_mode(a.device, src=STEP1B_R, bank_name="landing_e3r", fixed_widths=R_WIDTHS)
+    elif a.mode == "build":
         build_mode(**d)
     else:
         check_mode(a.device, **{k: v for k, v in d.items() if k != "leap"})

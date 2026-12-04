@@ -68,6 +68,18 @@ tl.TASKS["landroll2_2a5_demo"] = dict(
     init_checkpoint=INIT_PT,
 )
 
+# step 1b-R: Rfs-LandRoll3 (LandRoll2 + the crawl, 6 s, 20 / 22.5 cm, the feet / leg-first bank
+# landing_e3r); the same init as pilots 1 and 2 and 1b-D (--critic-warmup 50)
+tl.TASKS["landroll3_1a75"] = dict(
+    tl._LEAP,
+    iterations=1500,
+    task_id="Rfs-LandRoll3-1A75-MicroDuck",
+    experiment="rfs_landroll3_1a75",
+    unit="duck-landroll3-1a75",
+    run_name="landroll3_1a75_s42",
+    init_checkpoint=INIT_PT,
+)
+
 
 def build_init() -> dict:
     import torch

@@ -294,6 +294,77 @@ def landroll_away_clawback(env, weight: float, asset_cfg: SceneEntityCfg = _ROBO
     return weight * s["away_paid"] * term / env.step_dt
 
 
+# --- step 1b-R: the crawl (LandRoll3) -----------------------------------------------------------
+CRAWL_CAP = 0.40  # m: the feasibility search's recoveries crawled 0.4-0.6 m onto the platform
+
+
+def _crawl_phi(env, asset, cap: float) -> torch.Tensor:
+    """The potential, in units of 1: clip(COM x - x_far, 0, cap) / cap."""
+    return (mdp_leap._com_x(asset) - landroll_state(env)["x_far"]).clamp(0.0, cap) / cap
+
+
+def _update_crawl(env, asset, cap: float) -> dict:
+    """Once per control step (step-guarded): crawl_gain = phi(now) - phi(previous step); on the
+    first step of an episode (episode_length_buf <= 1: mjlab counts the step before the rewards)
+    the previous potential is set to the current one and the gain is 0, for every spawn kind, so
+    nothing is paid for where the spawn put the duck. crawl_paid = phi(now) - phi(first step), the
+    episode's total so far."""
+    s = landroll_state(env)
+    step = int(env.common_step_counter)
+    if s.get("crawl_step") == step:
+        return s
+    s["crawl_step"] = step
+    phi = _crawl_phi(env, asset, cap)
+    if "crawl_prev" not in s:
+        s["crawl_prev"], s["crawl_first"] = phi.clone(), phi.clone()
+    first = env.episode_length_buf <= 1
+    s["crawl_prev"] = torch.where(first, phi, s["crawl_prev"])
+    s["crawl_first"] = torch.where(first, phi, s["crawl_first"])
+    s["crawl_gain"] = phi - s["crawl_prev"]
+    s["crawl_prev"] = phi
+    s["crawl_paid"] = phi - s["crawl_first"]
+    return s
+
+
+def landroll_crawl(env, cap: float = CRAWL_CAP, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+    """Potential-based (gamma 1) crawl term: phi(s') - phi(s), phi = clip(COM x - x_far, 0, cap)
+    / cap, so an episode pays phi(end) - phi(start) in units of the weight whatever the path
+    (rocking back and forth nets 0; moving back toward the gap costs what moving away paid).
+    Clawed back on a pit fall by landroll_crawl_clawback."""
+    s = _update_crawl(env, env.scene[asset_cfg.name], cap)
+    return s["crawl_gain"] / env.step_dt
+
+
+def landroll_crawl_clawback(env, weight: float, cap: float = CRAWL_CAP,
+                            asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:  # fmt: skip
+    """Cost (weight -1), in reward units: on the step an episode terminates (pit, NaN; not the
+    time-out) the episode's net crawl pay so far if positive (max(phi(now) - phi(first), 0)), x
+    its weight: a crawl that ends in the pit nets nothing. Must come after landroll_crawl."""
+    s = _update_crawl(env, env.scene[asset_cfg.name], cap)
+    term = env.termination_manager.terminated.float()
+    return weight * s["crawl_paid"].clamp(min=0.0) * term / env.step_dt
+
+
+def landroll_crawl_stats(env, env_ids: torch.Tensor) -> dict[str, torch.Tensor]:
+    """Logging (LandRoll3), over the bank episodes finishing now: the mean net crawl potential
+    gained (phi(end) - phi(first step), units of 1 = CRAWL_CAP m; before any clawback), the share
+    that ended >= half the cap past their first-step potential, and the same mean for those that
+    timed out."""
+    s = landroll_state(env)
+    ids = env_ids.to(env.device, dtype=torch.long)
+    ran = env.episode_length_buf[ids] > 0
+    bank = (s["bank_idx"][ids] >= 0) & ran
+    nb = max(int(bank.sum()), 1)
+    z = torch.zeros(env.num_envs, device=env.device)
+    paid = s.get("crawl_paid", z)[ids]
+    tout = env.termination_manager.time_outs[ids] & bank
+    return {
+        "bank_crawl": (paid * bank).sum() / nb,
+        "bank_crawl_half": ((paid >= 0.5) & bank).sum() / nb,
+        "bank_crawl_timeout": (paid * tout).sum() / max(int(tout.sum()), 1),
+    }
+
+
 # --- pilot 2: the end-of-episode outcome (bank spawns) ----------------------------------------
 OUTCOME_ROLL_DEG = 270.0  # landing_roll.ROLL_DEG
 OUTCOME_TILT_DEG = 20.0  # landing_roll.UPRIGHT_TILT

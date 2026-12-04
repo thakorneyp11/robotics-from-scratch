@@ -276,6 +276,130 @@ def score(a: dict, i0: int, ref: int, stand_z: float, walk: tuple[int, int] | No
     return out
 
 
+EXIT_HOLD_S = 0.5  # step 1b-R (STATE.md, fixed): upright this long before the swap to velstand
+EXIT_CAP_S = 5.0  # ... and the roll policy's window at most this long
+
+
+class PollenRun:
+    """The online form of score(axis="pollen")'s roll, latch and upright tests, fed one state at a
+    time (pure: no sim). add(R, sup, to, far, jaw_any, head_z, z) per recorded physics state, as
+    extract() builds them; ready() is True once (1) the first far contact fi and the take-off i_to
+    (the last run-up contact before it) are known, (2) the running sum from i_to of body omega_y
+    x SIM_DT x support x flatness (state i's term needs state i + 1, as extract's forward
+    difference) has reached ROLL_DEG, (3) the head latch has fired on that sum (jaw contact, sum
+    in HEAD_LATCH_DEG, head-top axis down), and (4) a run of `hold` consecutive states, all at or
+    after max(fi, the 270-deg index), has tilt < UPRIGHT_TILT and z >= z_min. Each of (1)-(4)
+    reads the same arrays score() reads, so an online True implies score()'s roll and head_top
+    and a 270-deg time at or before it."""
+
+    def __init__(self, z_min: float, hold: int):
+        self.z_min, self.hold = z_min, hold
+        self.R, self.sup, self.to, self.jaw, self.head_z, self.ok = [], [], [], [], [], []
+        self.fi = self.i_to = self.i270 = None
+        self.acc, self.i_acc, self.latch, self.fired = 0.0, None, False, None
+        self.lo, self.hi = (math.radians(v) for v in HEAD_LATCH_DEG)
+
+    def add(self, R, sup, to, far, jaw_any, head_z, z) -> None:
+        i = len(self.R)
+        self.R.append(np.asarray(R, float))
+        self.sup.append(bool(sup))
+        self.to.append(bool(to))
+        self.jaw.append(bool(jaw_any))
+        self.head_z.append(float(head_z))
+        tilt = math.degrees(math.acos(min(1.0, max(-1.0, float(R[2][2])))))
+        self.ok.append(tilt < UPRIGHT_TILT and z >= self.z_min)
+        if self.fi is None and far:
+            self.fi = i
+            prior = [j for j in range(i) if self.to[j]]
+            self.i_to = prior[-1] if prior else None
+            self.i_acc = self.i_to
+        while self.i_acc is not None and self.i_acc + 1 < len(self.R):
+            self._accumulate(self.i_acc)
+            self.i_acc += 1
+
+    def _accumulate(self, j: int) -> None:
+        R0, R1 = self.R[j], self.R[j + 1]
+        rel = R1 @ R0.T
+        v = 0.5 * np.array([rel[2, 1] - rel[1, 2], rel[0, 2] - rel[2, 0], rel[1, 0] - rel[0, 1]])
+        s = float(np.linalg.norm(v))
+        th = math.atan2(s, (float(np.trace(rel)) - 1.0) / 2.0)
+        w = v * (th / max(s, 1e-12) if s > 1e-12 else 1.0) / SIM_DT
+        wb_y = float((R0.T @ w)[1])
+        flat = float(_smooth((FLAT_ZERO - abs(R0[2, 1])) / (FLAT_ZERO - FLAT_FULL)))
+        self.acc += wb_y * SIM_DT * float(self.sup[j]) * flat
+        if self.i270 is None and self.acc >= math.radians(ROLL_DEG):
+            self.i270 = j
+        if (self.jaw[j] and self.lo < self.acc < self.hi
+                and self.head_z[j] < -HEAD_TOP_DOWN_MIN):  # fmt: skip
+            self.latch = True
+
+    def ready(self) -> bool:
+        if self.fired is not None:
+            return True
+        if self.i270 is None or not self.latch:
+            return False
+        s0 = max(self.fi, self.i270)
+        ok = np.asarray(self.ok[s0:], bool)
+        if len(ok) < self.hold:
+            return False
+        c = np.r_[0, np.cumsum(ok)]
+        if ((c[self.hold :] - c[: -self.hold]) == self.hold).any():
+            self.fired = len(self.R) - 1
+            return True
+        return False
+
+
+class RollExit:
+    """Step 1b-R's hand-off out of the roll policy (chain.Trial.post_exit = functools.partial(
+    RollExit, stand_z=...)): extract()'s per-state quantities from every physics state of the
+    trial (its own MjData, mj_forward on the recorded qpos, the same contact tests), fed into a
+    PollenRun with z_min = UPRIGHT_Z_FRAC x stand_z and hold = hold_s / SIM_DT states."""
+
+    def __init__(self, scene, stand_z: float, hold_s: float = EXIT_HOLD_S):
+        import mujoco
+
+        self._mj = mujoco
+        m = self.m = scene.model
+        self.d = mujoco.MjData(m)
+        self.box = {scene.takeoff_geom: "takeoff", scene.landing_geom: "landing",
+                    scene.floor_geom: "pit"}  # fmt: skip
+        self.robot = m.geom_bodyid != 0
+        self.trunk, self.jaw_id = m.body("trunk_base").id, m.body("jaw_soft").id
+        self.bq = int(m.joint("trunk_base_freejoint").qposadr[0])
+        self.run = PollenRun(UPRIGHT_Z_FRAC * stand_z, round(hold_s / SIM_DT))
+        self.pending: list[np.ndarray] = []
+
+    def physics(self, qpos) -> None:
+        self.pending.append(np.array(qpos, copy=True))
+
+    def _feed(self, q: np.ndarray) -> None:
+        m, d = self.m, self.d
+        d.qpos[:] = q
+        self._mj.mj_forward(m, d)
+        sup = to = far = jaw = False
+        for k in range(d.ncon):
+            con = d.contact[k]
+            for a, b in ((con.geom1, con.geom2), (con.geom2, con.geom1)):
+                if a not in self.box or not self.robot[b]:
+                    continue
+                sup = True
+                if self.box[a] == "takeoff":
+                    to = True
+                else:
+                    far = True
+                if m.geom_bodyid[b] == self.jaw_id:
+                    jaw = True
+        R = d.xmat[self.trunk].reshape(3, 3).copy()
+        head_z = (d.xmat[self.jaw_id].reshape(3, 3) @ HEAD_TOP_AXIS)[2]
+        self.run.add(R, sup, to, far, jaw, head_z, float(q[self.bq + 2]))
+
+    def done(self) -> bool:
+        for q in self.pending:
+            self._feed(q)
+        self.pending.clear()
+        return self.run.ready()
+
+
 def touch_state(a: dict, scene) -> dict:
     """0.1: the signed state on arrival (the step into the first far touch fi: rates over
     fi-1 -> fi), and the time series every control step over [fi - 0.2 s, fi + 0.5 s]."""
@@ -726,17 +850,17 @@ def pick_sheets() -> list[dict]:
 
 
 def sheet(name: str, film, scene: dict, a: dict, sc: dict, ref: int, phases, title: str, *,
-          out: Path | None = None) -> Path:  # fmt: skip
+          out: Path | None = None, t_range: tuple | None = None) -> Path:  # fmt: skip
     """Frames every SHEET_T[2] s from SHEET_T[0] to SHEET_T[1] around state index `ref`, each
     with its time from ref, the gated forward rotation accumulated so far, tilt, trunk z and
     the phase; under a title and the trial's gate verdicts. Written to <out>/sheets/ (default
-    OUT, step 0's folder)."""
+    OUT, step 0's folder). t_range (step 1b-R, keyword-only): (t0, t1, dt) in place of SHEET_T."""
     from common import compose, theme, video
 
     import leap_media as lm
 
     h, w = SHEET_TILE
-    t0, t1, dt = SHEET_T
+    t0, t1, dt = SHEET_T if t_range is None else t_range
     ts = np.arange(t0, t1 + 1e-9, dt)
     i0 = sc["_i0"]
     g = np.degrees(np.cumsum(a["w"][i0:, 1] * SIM_DT * a["sup"][i0:]))

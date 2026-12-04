@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import functools
 import json
 from pathlib import Path
 
@@ -166,6 +167,31 @@ def _post_k(A: dict, trigger: str) -> int | None:
     return A["k_touch"] + {**LR.TRIG_STEPS, **LATE_TRIGGERS}[trigger]
 
 
+def exit_fields(s: dict, steps: list[dict], fi: int | None, sp: dict | None) -> dict:
+    """Step 1b-R (arm C with chain.Trial.post_exit): how the roll policy's window ended ("rule":
+    landing_roll.RollExit fired; "cap": post_w ran out; None: the trial ended first, e.g. a pit
+    fall), when (s after the hand-off, and after the first far touch: the last physics state the
+    rule had seen), where a pit fall happened (the phase of the first control step whose trunk
+    root is lg.PIT_MARGIN below the tops, as chain's t_pit; s after the hand-off), and whether the
+    offline score agrees with a rule exit (exit_consistent: roll and head_top True and the 270-deg
+    time at or before the exit; None when the rule did not fire)."""
+    k0, kx = s.get("post_k0"), s.get("post_exit_k")
+    dt = LR.DECIM * LR.SIM_DT
+    out = dict(exit_reason=s.get("post_exit_reason"), exit_k=kx,
+               exit_s=(kx - k0) * dt if kx is not None and k0 is not None else None,
+               exit_s_touch=((LR.DECIM * kx - 1 - fi) * LR.SIM_DT
+                             if kx is not None and fi is not None else None),
+               pit_phase=None, pit_s=None, exit_consistent=None)  # fmt: skip
+    pit = next((r for r in steps if r["base"][2] < -chain.lg.PIT_MARGIN), None)
+    if pit is not None:
+        out["pit_phase"] = pit["phase"]
+        out["pit_s"] = (pit["k"] - k0) * dt if k0 is not None else None
+    if out["exit_reason"] == "rule" and sp is not None:
+        out["exit_consistent"] = bool(sp["roll"] and sp["head_top"] and sp["t_roll_s"] is not None
+                                      and sp["t_roll_s"] <= out["exit_s_touch"] + 1e-9)  # fmt: skip
+    return out
+
+
 def _arm_c(job: dict) -> dict:
     A = job["a"]
     trig = job.get("trigger", TRIGGER)
@@ -175,6 +201,11 @@ def _arm_c(job: dict) -> dict:
                             post="roulade", post_w=job.get("post_w", W),
                             post_walk_onnx=LR.VELSTAND_POLLEN, post_onnx=job.get("post_onnx"),
                             post_trigger="step", post_k=_post_k(A, trig))  # fmt: skip
+    hold = job.get("exit_hold_s")  # step 1b-R: the hand-off out of the roll policy
+    if hold is not None:
+        t = dataclasses.replace(t, post_exit=functools.partial(LR.RollExit,
+                                                               stand_z=job["stand_z"],
+                                                               hold_s=hold))  # fmt: skip
     out = chain.run(t)
     s, qs = out["summary"], out["qpos"]
     a = LR.extract(qs, chain.scene_for(t))
@@ -189,6 +220,8 @@ def _arm_c(job: dict) -> dict:
                    offset_s=(t.post_k - A["k_touch"]) * LR.DECIM * LR.SIM_DT)  # fmt: skip
     if a["fi"] is None or a["i_to"] is None:
         row.update(recovered=False, rec_world=False, no_touch=True)
+        if hold is not None:
+            row.update(exit_fields(s, out["steps"], a["fi"], None))
         return row
     walk = (LR.DECIM * s["walkon_k0"] - 1, len(qs) - 1) if s["walkon_k0"] is not None else None
     sp = LR.score(a, a["i_to"], a["fi"], job["stand_z"], walk, axis="pollen")
@@ -196,6 +229,8 @@ def _arm_c(job: dict) -> dict:
     row.update(sp)
     row.update(rec_world=sw["recovered"], roll_world=sw["roll"], head_top_w=sw["head_top"],
                upright_world=sw["upright"], walkon_world=sw["walkon"])  # fmt: skip
+    if hold is not None:
+        row.update(exit_fields(s, out["steps"], a["fi"], sp))
     return row
 
 
@@ -253,7 +288,8 @@ def summarise(key: str, *, out: Path = OUT, trigger: str = TRIGGER) -> dict:
 def run_mode(key: str, onnx: str, procs: int, *, seeds=SEEDS, width: float = WIDTH,
              out: Path = OUT, triggers=(TRIGGER,), diag: bool = False, heading_k: float = 0.0,
              post_onnx: str | None = None, post_w: float = W,
-             c_key: str | None = None, max_current: float = AMPS) -> None:  # fmt: skip
+             c_key: str | None = None, max_current: float = AMPS,
+             post_exit_hold_s: float | None = None) -> None:  # fmt: skip
     """The gate (defaults: step 1a's). Keyword-only: the seeds, the gap width, the output folder,
     the arm C hand-offs (TRIGGER, LR.TRIG_STEPS / LATE_TRIGGERS keys or "com3"; none: arm A
     only) and --diag's extra arm A states (diag_states). Arm A rows are cached per key.
@@ -261,7 +297,9 @@ def run_mode(key: str, onnx: str, procs: int, *, seeds=SEEDS, width: float = WID
     post_w (arm C's roll policy and window; None = roulade.onnx, W) and c_key (arm C's file
     key, default the arm A key: several roll policies against one arm A cache; with c_key the
     1a summary is not written). Step 1b-D: max_current (both arms' trials, the whole chain; E4
-    2.5)."""
+    2.5). Step 1b-R: post_exit_hold_s (None = off): arm C's roll window ends by
+    landing_roll.RollExit (hold this long upright after the roll + latch) or at post_w; its rows
+    get exit_fields()."""
     out.mkdir(parents=True, exist_ok=True)
     if not (HERE / onnx).exists():
         raise SystemExit(f"no {onnx}")
@@ -283,6 +321,8 @@ def run_mode(key: str, onnx: str, procs: int, *, seeds=SEEDS, width: float = WID
         extra["post_w"] = post_w
     if max_current != AMPS:
         extra["max_current"] = max_current
+    if post_exit_hold_s is not None:
+        extra["exit_hold_s"] = post_exit_hold_s
     for trig in triggers:
         jobs = [dict(id=r["id"] if trig == TRIGGER else f"{r['id']}|{trig}", a=r, onnx=onnx,
                      stand_z=sz, **extra) for r in A if r["cls"] == "j"]  # fmt: skip

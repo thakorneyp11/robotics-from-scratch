@@ -494,3 +494,147 @@ def test_demo_env_spawns_the_e4_bank_at_2a5(env_demo):
     assert torch.allclose(q[:, 0] - s["x_far"], bank["qpos"][k, 0], atol=0.002)
     assert torch.allclose(q[:, 7:], bank["qpos"][k, 7:], atol=1e-5)
     assert torch.allclose(env_demo.action_manager.action, bank["last_action"][k])
+
+
+# --- step 1b-R: LandRoll3 (the crawl, 6 s, 20 / 22.5 cm, the feet / leg-first bank) -------------
+def crawl_env(n=1):
+    env, com = fake_env()
+    env.episode_length_buf = torch.zeros(n, dtype=torch.long)
+    env.termination_manager.time_outs = torch.zeros(n, dtype=torch.bool)
+    return env, com
+
+
+def crawl_episode(xs, terminate_last=False, env=None):
+    """One episode, COM x past the far edge = xs[i] on control step i + 1 -> reward units paid
+    (crawl + clawback) per step."""
+    env, com = env or crawl_env()
+    env.episode_length_buf[:] = 0
+    out = []
+    for i, x in enumerate(xs):
+        env.common_step_counter += 1
+        env.episode_length_buf += 1
+        com[:, 1, 0] = 1.0 + x
+        env.termination_manager.terminated[:] = terminate_last and i == len(xs) - 1
+        r = R.W_CRAWL * M.landroll_crawl(env) - M.landroll_crawl_clawback(env, R.W_CRAWL)
+        out.append(float(r[0]) * DT)
+    return out, env
+
+
+def test_crawl_pays_the_potential_difference_from_the_first_step():
+    cap = M.CRAWL_CAP
+    r, _ = crawl_episode([0.0, 0.1, 0.2, 0.4, 0.6])
+    assert r[0] == 0.0  # the first step only sets the potential
+    assert sum(r) == pytest.approx(R.W_CRAWL)  # 0 -> the cap: W, nothing past it
+    assert r[1] == pytest.approx(R.W_CRAWL * 0.1 / cap)
+    r, _ = crawl_episode([0.2, 0.3])  # spawned 0.2 m in: paid only for the 0.1 it moved
+    assert sum(r) == pytest.approx(R.W_CRAWL * 0.1 / cap)
+    r, _ = crawl_episode([0.5, 0.45, 0.7])  # a Pollen-like spawn past the cap: nothing
+    assert sum(r) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_crawl_cannot_be_farmed_by_rocking():
+    r, _ = crawl_episode([0.0, 0.1, 0.0, 0.1, 0.0, 0.1, 0.0])
+    assert sum(r) == pytest.approx(0.0, abs=1e-6)
+    r, _ = crawl_episode([0.0, -0.05, -0.1])  # behind the edge: the potential stays 0
+    assert sum(r) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_crawl_is_clawed_back_on_a_pit_fall_and_not_on_the_time_out():
+    r, _ = crawl_episode([0.0, 0.1, 0.3, 0.35], terminate_last=True)
+    assert sum(r) == pytest.approx(0.0, abs=1e-6)
+    r, _ = crawl_episode([0.3, 0.2, 0.25], terminate_last=True)  # net backwards: kept negative
+    assert sum(r) == pytest.approx(-R.W_CRAWL * 0.05 / M.CRAWL_CAP)
+    env, _ = crawl_env()
+    env.termination_manager.time_outs[:] = True
+    r, _ = crawl_episode([0.0, 0.2], env=(env, env.scene["robot"].data.data.subtree_com))
+    assert sum(r) == pytest.approx(R.W_CRAWL * 0.5)
+
+
+def test_crawl_restarts_with_the_episode_and_is_step_guarded():
+    r, env = crawl_episode([0.0, 0.3])
+    r2, _ = crawl_episode([0.0, 0.1], env=(env, env.scene["robot"].data.data.subtree_com))
+    assert r2[0] == 0.0  # the drop from 0.3 to 0.0 across the reset costs nothing
+    assert sum(r2) == pytest.approx(R.W_CRAWL * 0.1 / M.CRAWL_CAP)
+    v1 = float(M.landroll_crawl(env)[0])  # same control step: the same gain, no new update
+    assert float(M.landroll_crawl(env)[0]) == v1
+
+
+def test_crawl_stats_read_the_episode_net_potential():
+    env, com = crawl_env(n=1)
+    crawl_episode([0.0, 0.2], env=(env, com))
+    M.landroll_state(env)["bank_idx"][:] = 0
+    env.termination_manager.time_outs[:] = True
+    st = M.landroll_crawl_stats(env, torch.arange(1))
+    assert float(st["bank_crawl"]) == pytest.approx(0.5)
+    assert float(st["bank_crawl_half"]) == 1.0
+    assert float(st["bank_crawl_timeout"]) == pytest.approx(0.5)
+
+
+def test_landroll3_cfg_is_landroll2_plus_the_crawl_6s_at_the_bank_widths():
+    base = R.make_landroll_env_cfg(outcome=True)
+    cfg = R.make_landroll3_env_cfg()
+    assert set(cfg.rewards) - set(base.rewards) == {"landroll_crawl", "landroll_crawl_clawback"}
+    for k, t in base.rewards.items():
+        assert (cfg.rewards[k].weight, cfg.rewards[k].params) == (t.weight, t.params), k
+    c, cb = cfg.rewards["landroll_crawl"], cfg.rewards["landroll_crawl_clawback"]
+    assert c.weight == R.W_CRAWL == 4.0 and c.params["cap"] == M.CRAWL_CAP == 0.4
+    assert cb.weight == -1.0 and cb.params["weight"] == R.W_CRAWL
+    assert cfg.episode_length_s == 6.0 and base.episode_length_s == 5.0
+    assert cfg.commands["twist"].resampling_time_range == (6.0, 12.0)
+    assert cfg.is_finite_horizon
+    assert cfg.observations["critic"].terms["head_command"].func is M.edge_time_obs
+    assert list(cfg.observations["actor"].terms) == list(base.observations["actor"].terms)
+    gen = cfg.scene.terrain.terrain_generator
+    assert gen.sub_terrains["leap_0"].fixed_widths == R.LANDROLL3_WIDTHS == (0.20, 0.225)
+    assert gen.num_rows == 2
+    assert cfg.events["reset_landroll"].params["bank_path"].endswith("landing_e3r.pt")
+    assert {"landroll_crawl_stats", "landroll_outcome_stats"} <= set(cfg.curriculum)
+    assert "landroll_crawl_stats" not in R.make_landroll3_env_cfg(play=True).curriculum
+    # the defaults of the shared builder are unchanged
+    assert "landroll_crawl" not in base.rewards and "landroll_crawl_stats" not in base.curriculum
+
+
+def test_landroll3_task_registered():
+    import rfs_sprint_tasks.tasks  # noqa: F401
+    from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
+    from rfs_sprint_tasks.tasks.warmup import CriticWarmupRunner
+
+    t = R.TASK_LANDROLL3_1A75
+    assert t == "Rfs-LandRoll3-1A75-MicroDuck" and t in list_tasks()
+    cfg = load_env_cfg(t)
+    assert cfg.episode_length_s == 6.0 and "landroll_crawl" in cfg.rewards
+    assert _amps(cfg) == 1.75
+    assert load_rl_cfg(t).experiment_name == "rfs_landroll3_1a75"
+    assert load_runner_cls(t) is CriticWarmupRunner
+
+
+BANK_R = Path(R.bank_path("landing_e3r"))
+
+
+@pytest.fixture(scope="module")
+def env3():
+    if not BANK_R.exists():
+        pytest.skip(f"no bank at {BANK_R} (landroll_bank.py build --landroll-r)")
+    cfg = R.make_landroll3_env_cfg(play=True, bank_prob=1.0, handoff_share=1.0)
+    cfg.scene.num_envs = 8
+    e = ManagerBasedRlEnv(cfg=cfg, device=DEVICE)
+    yield e
+    e.close()
+
+
+def test_landroll3_env_spawns_feet_or_leg_first_states_at_their_own_width(env3):
+    env3.reset()
+    bank = env3._landroll_bank
+    assert set(bank["meta"]["first_bodies"]) == {"ankle_left", "ankle_right", "leg", "foot"}
+    assert sorted(round(float(w), 3) for w in bank["widths"]) == [0.2, 0.225]
+    s = M.landroll_state(env3)
+    k = s["bank_idx"]
+    assert (k >= 0).all() and (bank["offset"][k] == 0).all()
+    w = s["x_far"] - (env3.scene.env_origins[:, 0] + 0.5)
+    assert torch.allclose(bank["width"][k], w, atol=0.003)
+    assert {round(float(x), 3) for x in w} <= {0.2, 0.225}
+    assert env3.max_episode_length == 300
+    zero = torch.zeros(8, env3.action_manager.total_action_dim, device=env3.device)
+    env3.step(zero)
+    idx = env3.reward_manager.active_terms.index("landroll_crawl")
+    assert float(env3.reward_manager._step_reward[:, idx].abs().max()) == 0.0  # first step
