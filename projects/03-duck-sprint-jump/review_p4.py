@@ -1,5 +1,6 @@
 """Part 4 demo candidates (round p4): the landing roll, for the owner to pick from. Everything is
-written to data/review/candidates/p4/ (gitignored); nothing in media/ is touched.
+written to data/review/candidates/p4/ (gitignored); only --publish copies the owner's picks
+(PICKS) into media/roll/.
 
 The policy: data/training/landroll3_1a75_full/iter_1499.onnx (the full run's selected checkpoint,
 data/landroll/step1b_full/selection.json). The sequence is the 1b-R full gate's arm C
@@ -33,6 +34,7 @@ checked against its row, cache p4/cache/rerun.jsonl).
   uv run --no-sync python review_p4.py --rerun [--procs 12]     (CPU)
   uv run --no-sync python review_p4.py [--only D3,D1]            (EGL renders, one at a time)
   uv run --no-sync python review_p4.py --chart | --pick-list | --zip
+  uv run --no-sync python review_p4.py --publish                 (the picks -> media/roll/)
 """
 
 from __future__ import annotations
@@ -636,6 +638,27 @@ def make_zip() -> Path:
     return ZIP
 
 
+# the owner's picks (2026-12-05) -> the README's media
+PICKS = {
+    "D1.gif": "media/roll/walkback_roll_22cm.gif",
+    "D1t.gif": "media/roll/walkback_roll_22cm_tracked.gif",
+    "landing_roll_chart.png": "media/roll/landing_roll_chart.png",
+}
+
+
+def publish() -> None:
+    """Copy the picked files (render them first) to their README paths."""
+    import shutil
+
+    for name, dst in PICKS.items():
+        src = OUT / name
+        if not src.exists():
+            raise SystemExit(f"{name}: {rc.rel(src)} missing; render it first")
+        (HERE / dst).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, HERE / dst)
+        print(f"{name} -> {dst} ({src.stat().st_size // 1024} kB)", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--rerun", action="store_true", help="CPU: re-run every recovered row")
@@ -645,7 +668,11 @@ def main() -> None:
     ap.add_argument("--chart", action="store_true")
     ap.add_argument("--pick-list", action="store_true")
     ap.add_argument("--zip", action="store_true")
+    ap.add_argument("--publish", action="store_true", help="copy the picks (PICKS) into media/")
     a = ap.parse_args()
+    if a.publish:
+        publish()
+        return
     OUT.mkdir(parents=True, exist_ok=True)
     if a.rerun:
         rerun(min(a.procs, 12))

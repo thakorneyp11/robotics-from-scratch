@@ -290,6 +290,113 @@ Compute: three leap runs of 1500 PPO iterations (4096 envs) at 3637–4062 s eac
 
 Compute: the two full take-off spot runs took 4055 s (1.75 A) and 4249 s (2.5 A demo) on an RTX 4080, each 1550 PPO iterations with 4096 envs. The eight pilots took 758–1328 s each.
 
+## Part 4 · the landing roll
+
+![the whole stunt at 1.75 A: walk back, sprint, jump 22.5 cm, roll, stand, walk on](media/roll/walkback_roll_22cm.gif)
+
+![the same trial on a tracking camera](media/roll/walkback_roll_22cm_tracked.gif)
+
+*The whole stunt at the real robot's 1.75 A limit, in the sim: walk back to a 1.22 m run-up, sprint, jump 22.5 cm, land left foot first, roll forward over the head, stand up and walk on.*
+- *It rolls 312° in its own frame, is upright 1.49 s after the first far touch, and then walks on 0.38 m in 3 s.*
+- *Fixed cameras above, the same trial on a tracking camera below (`review_p4.py`, D1 and D1t). The walk back runs at 2×, and everything from just before take-off to the hand-over to velstand at 0.25×.*
+- *This is rare. From the walk-back, 2 of 65 trials recover end to end, and 15 of the 65 jump and stay. The two recoveries, seeds 502 and 503, are near-twins: both hand over at the same control step and stand at the same moment. Seed 500 gives the same outcome on all 13 of its run-ups, so the 65 trials are effectively 53 distinct ones.*
+
+**Question:** Part 3's jump lands and tips over. Can the duck land into a forward roll that sheds the momentum, stand back up, and walk on? The owner's rule for a **recovery** was fixed before any run. After a jump that stays, the duck must:
+1. roll forward at least 270° in its own frame, with the head touching down on the way (Pollen's head latch);
+2. then, within 4 s of the first far touch, stay upright for 1 s: tilt under 20°, with the trunk at least 0.9 × its standing height of 0.1157 m;
+3. then walk on at least 0.3 m in 3 s without tilting past 45°.
+
+"Own frame" is Pollen's measure: the trunk's body-frame pitch rate, counted only while the duck touches a surface. The owner chose it after step 0.
+
+**Build:**
+- **The sequence** (`chain.py`, 01's CPU sim in the training-like setting): Part 3's take-off spot jump at 1.75 A (iteration 1500), unchanged. At the first far touch a roll policy takes over, then Pollen's `velstand.onnx` stands 1 s and walks at 0.3 m/s. The chain's own walk failed the walk-on (step 0), so velstand does it.
+- **Step 0, the touchdown** (`landing_roll.py`; 25 cm, the 57 trials of 130 that jump and stay, seeds 315–324):
+  - The duck lands on the lip (first touch 0.0 cm past the edge, median).
+  - In its own heading frame it leans back 22° and is rolled 44° onto its left side.
+  - Its yaw is −69° at touch against −32° at take-off, so it twists in flight.
+  - It arrives at 1.41 m/s forward and 1.28 m/s down.
+  - The first body on the far top is a hip in 38 of the 57.
+- **Step 0, Pollen's roll:** `roulade.onnx`, Microduck's trained forward roll, recovers 5 of 5 times from standing in our sim.
+  - Handed the landing duck anywhere from the apex to 0.1 s after the touch, it recovers at most 2 of 57 (step 0's world-axis count; 1 of 57 by the own-frame rule).
+  - In 50–55 of the 57 it falls back into the gap.
+  - Its actor loads exactly into our trainer's shape (max difference 2e-6), so it is the warm start for every roll policy below.
+- **Step 1a, land square first** (`Rfs-LeapSquare-1A75`): a fine-tune of the jump.
+  - **Reward:** pays once at the clear for a small yaw and side roll, pays for landing past the lip, and costs twisting in flight.
+  - **The pilot passed its gate by the letter:** 63 jumped and stayed (57 before), the median own-frame roll at touch fell from 44.2° to 35.5°, and roulade recovered 13 instead of 1.
+  - **But the yaw did not move:** 66.9° against 68.6° at touch, 0 of 63 within 20°. The first touch moved only from 1.2 to 1.6 mm past the lip.
+  - **The 13 did not replicate:** on fresh seeds 400–409 it was 6 of 64, against 4 of 61 before. The full-run gate (yaw and roll at touch ≤ 20°, ≥ 11 % recovered) failed there at 63.9°, 35.5° and 9.4 %, so no full run.
+- **Why it stayed yawed** (`landing_gate1a.py --diag`, `eval_leap.py square`): a GPU-vs-CPU sim gap.
+  - On the CPU the sprint has already turned about 28° right by the switch to the leap, and the flight adds about 40° more.
+  - On the GPU, where it trains, the same policy approaching yawed takes off rolled and turns back toward square in flight.
+- **Step 1b, train the roll from the CPU's own landings** (`landing_bank.py`, `landroll_bank.py`, `Rfs-LandRoll-1A75`):
+  - **The bank:** 79,948 landing states, 11 around the first far touch from each of the 7,268 CPU trials that jumped (seeds 0–299, 22.5, 25 and 27.5 cm). They are moved into the GPU robot with a body-position error of at most 5.5e-7 m (spawns not shifted sideways to fit the tile).
+  - **Reward:** Pollen's roll rewards (own frame, the head latch, a landing term, a stand term), and −10 for a pit fall.
+  - **Warm start:** roulade.onnx's actor, with a critic warm-up.
+- **The feasibility search** (`landing_feas.py`; CPU, no learning): asks whether these 1.75 A, 25 cm landings can be recovered at all.
+  - **Method:** 20 landings fixed before the search; CMA-ES over a correction added to roulade.onnx from the hand-off; scored by the full rule, walk-on included.
+  - **7 of 20 recover** (roulade alone: 1). By the first body to touch, feet or leg first recover 6 of 6, and hip or trunk first 1 of 14.
+  - **The motions it found** crawl 0.4–0.6 m onto the platform on their side for about 2 s, then roll on flat ground, upright 2.7–3.8 s after the touch.
+  - **They are knife-edge:** 0 of 5 work on a neighbouring landing. Open-loop programs alone recover 0 of the 13 failures.
+- **The redesign** (`Rfs-LandRoll3-1A75`), from that evidence:
+  - gaps of 20 and 22.5 cm instead of 25;
+  - training only from feet- or leg-first landings: a new 20 cm bank plus the 22.5 cm rows, 4,292 trials × 11 = 47,212 states;
+  - a crawl reward for moving the COM from 0 to 0.4 m past the far edge, taken back on a pit fall;
+  - a 6 s episode;
+  - in the chain, an exit rule instead of a fixed 3 s window: the roll policy runs until the 270° roll, the head latch and 0.5 s upright, capped at 5 s, then velstand takes over.
+- **The full run** resumes the redesign's pilot at iteration 349 and trains to 1499 (1151 more iterations).
+  - **Checkpoint:** chosen on the tuning seeds by a rule fixed before the run (the most recoveries at 22.5 cm). That was 1499, with 29 of 86.
+  - **The sweep is noisy:** 16–20 at most checkpoints from 500 to 1300, 26 at 1100, 15 at 1400.
+
+**Every Part 4 pilot and gate.** Each gate was fixed before its run. Pilots are 350 iterations (50 of them critic-only) on seeds 315–324; "recovered" is the owner's rule; "pit" is a fall into the gap after the hand-off to the roll policy.
+
+| attempt | what changed | result against its gate |
+|---|---|---|
+| roulade.onnx at the touch (25 cm) | nothing trained | 1 recovered of 57, 56 pit |
+| 1a: land square, pilot (`leapsquare_1a75_pilot`) | the jump fine-tuned to land square | 63 stayed, roll at touch 35.5°, 13 recovered. **Passed by the letter**, but the yaw stayed at 67°. On fresh seeds 400–409, 6 of 64; the full gate failed, so no full run. |
+| 1b pilot 1 (`landroll_1a75_pilot`, 25 cm) | a roll policy trained from the CPU landings | 2 recovered (≥ 10 needed), 50 pit (≤ 40). Failed. 49 of the 50 fall in after the swap to velstand: the policy lies still on the lip. |
+| 1b pilot 2 (`landroll2_1a75_pilot`) | + an end-of-episode reward: +20 for roll and upright, else −10 | 2 recovered (the same 2 trials), 45 pit. Failed; the stop rule sent it to the owner. |
+| 1b 2.5 A demo pilot (`landroll2_2a5_demo_pilot`; **sim only, the real XL330 may not take it**) | Part 3's 2.5 A jump, its own bank (85,129 states) | 7 of 91 recovered (≥ 25 needed), 58 pit (≤ 45); roulade alone 6, 82 pit. Failed. |
+| feasibility search (CPU) | no learning | 7 of 20 recoverable; feet or leg first 6 of 6, hip or trunk 1 of 14 |
+| redesign pilot (`landroll3_1a75_pilot`) | 20–22.5 cm, feet/leg-first states, the crawl reward, the exit rule | 22.5 cm: 15 of 86 = 17.4 %, against 25 % needed (**failed**); the second test, at least 2× roulade's 4, passed. Every recovery landed feet or leg first (15 of 40; 0 of 46 others). The owner ran the full run anyway. |
+| redesign full run (`landroll3_1a75_full`, 1151 more) | | **37 of 98 = 37.8 % on fresh seeds 500–509, against 25 %. Passed.** |
+
+**Result:** at 1.75 A in the sim, the roll policy recovers 37 of the 98 landings that stay at 22.5 cm and 67 of 99 at 20 cm. Pollen's roll recovers 12 and 15 of the same trials. Fresh seeds 500–509 × 13 run-ups from a standstill, never used for selection (`data/landroll/step1b_full/full_gate.json`).
+
+| recovered / jumped and stayed, fresh seeds 500–509 | 20 cm | 22.5 cm |
+|---|---|---|
+| **our roll policy** (iteration 1499) | **67 / 99** | **37 / 98** |
+| of those, landing feet or leg first | 66 / 84 | 36 / 55 |
+| of those, landing hip or trunk first | 1 / 15 | 1 / 43 |
+| Pollen's roulade.onnx, the same trials | 15 / 99 | 12 / 98 |
+| fell into the gap after the hand-off: ours / roulade | 15 / 58 | 33 / 79 |
+| the whole stunt from the walk-back start (seeds 500–504), recovered of **all** 65 trials: ours / roulade | not run | 2 of 65 / 0 of 65 |
+
+- **The gate** was 25 % of the jumps that stay at 22.5 cm, fixed at the redesign, before the full run. It is set at 22.5 cm, not the 25 cm that Part 4 started at. 37.8 % passes.
+  - The 50 % target proposed at the start of Part 4 is not met (49 of 98 needed). The owner never confirmed it.
+- **From the walk-back** (the whole stunt, seeds 500–504 × the same 13 run-ups, 65 trials at 22.5 cm): 23 jump, 15 stay and 2 recover, so 2 of 65 end to end and 2 of 15 that stayed. Roulade recovers none.
+- **The failures at 22.5 cm** (61): 33 fall into the gap, 28 of them in velstand's stand after the roll policy reached its 5 s cap. They lie on the lip, and standing up pulls them in.
+
+![recovered share at 20 and 22.5 cm](media/roll/landing_roll_chart.png)
+
+**Surprise:** the roll was never the hard part; getting off the lip was.
+- Every failed pilot learned the same thing: lie still on the lip. Nearly every pit fall came after the hand-over to velstand, rarely inside the roll.
+- The GPU episode is the roll policy alone, with no velstand, so lying still scored well there.
+- The feasibility search showed what works instead: crawl onto the platform first, then roll.
+- What touches first decides it. Feet or leg first recover 6 of 6 in the search and 36 of 55 in the result; hip or trunk first 1 of 14 and 1 of 43.
+
+**What is not claimed:**
+- **The real robot.** Everything is in the sim.
+- **A hardware trigger.** The sim hands over at the true first far touch; the robot would need to sense it.
+- **25 cm at 1.75 A.** It is not solved there; the result is at 20 and 22.5 cm.
+- **Hip- or trunk-first landings.** They almost never recover (1 of 43 at 22.5 cm), and the jump lands that way in 43 of 98 trials at 22.5 cm.
+- **That training and the CPU agree.** At the end of training, 0.70 of the GPU episodes that start from a banked landing succeed (`data/landroll/step1b_full/curve.json`, iterations 1450–1499). Those are feet- or leg-first landings at 20 and 22.5 cm, with the roll policy alone and no walk-on, so this is not the same population as the CPU's 37 of 98. The CPU's feet- or leg-first rates (66 of 84, 36 of 55) are closer to it.
+  - Whether the two sims agree trial by trial was not measured.
+  - The step 1a yaw gap was measured, but its cause inside the sims was not found.
+- **A 2.5 A roll.** The 2.5 A demo pilot failed, and a 2.5 A roll is not done.
+- **The 50 % target.** It is a proposal, not confirmed by the owner.
+
+Compute: the full run took 3255 s on an RTX 4080 (1151 PPO iterations, 4096 envs). The five 350-iteration pilots took 971–1124 s each. The CPU feasibility search took 4729 s (residual, 6 processes) and 5726 s (open loop, 5 processes).
+
 ## Commands
 
 ```bash
@@ -345,3 +452,30 @@ uv run --no-sync python review_candidates.py --publish      # copy the owner's p
 uv run --no-sync python jump_media.py                       # chart, training chart, heroes
 uv run --no-sync python readme_charts.py                    # the three README charts, from data/
 ```
+
+Part 4, the landing roll (pilots: `--iterations 350 --critic-warmup 50 --memory-max 12G --run-name NAME`):
+
+```bash
+uv run --no-sync python landing_roll.py touchdown           # also stand, probe: step 0
+$P train_leap.py --task leapsquare_1a75 --launch --iterations 350 --critic-warmup 50 --run-name leapsquare_1a75_pilot
+uv run --no-sync python landing_gate1a.py run --key p349 --onnx data/training/leapsquare_1a75_pilot/iter_0349.onnx
+uv run --no-sync python landing_gate1a.py run --key e3_w20 --width 0.20 --diag --out data/landroll/step1a_diag --onnx ...  # the twist
+uv run --no-sync python landing_bank.py record --procs 12    # the 22.5-27.5 cm CPU landing bank; then fk
+$P landroll_bank.py build                                    # then check: the GPU bank, the transplant check
+$P train_landroll.py init                                    # the warm start from roulade.onnx
+$P train_landroll.py --task landroll_1a75 --launch ...       # pilots 1 and 2 (landroll2_1a75), 2.5 A demo (landroll2_2a5_demo)
+uv run --no-sync python landing_bank.py gate --onnx data/training/landroll_1a75_pilot/iter_0349.onnx --name p0349
+uv run --no-sync python landing_feas.py search --variant a --procs 6  # then --variant b --failed-of a; summary
+uv run --no-sync python landing_bank.py record --widths 0.20 --out data/landroll/step1b_R --procs 6  # the 20 cm bank
+uv run --no-sync python landing_bank.py fk --landroll-r
+$P landroll_bank.py build --landroll-r                       # then check --landroll-r: feet/leg-first only
+$P train_landroll.py --task landroll3_1a75 --launch --iterations 350 --critic-warmup 50 --memory-max 12G --run-name landroll3_1a75_pilot
+$P train_landroll.py --task landroll3_1a75_full --launch --memory-max 12G  # resumes the pilot's model_349
+uv run --no-sync python landing_bank.py gate-r --onnx data/training/landroll3_1a75_full/iter_1499.onnx --name s1499 --out data/landroll/step1b_full/fresh --gate-seeds 500 509
+uv run --no-sync python landing_bank.py gate-r --onnx ... --name s1499 --out data/landroll/step1b_full/walk --gate-seeds 500 504 --widths 0.225 --start walk
+uv run --no-sync python landing_bank.py gate-r --name roulade --out data/landroll/step1b_full/fresh --gate-seeds 500 509  # no --onnx: roulade.onnx
+uv run --no-sync python review_p4.py --rerun                 # then the films, --chart, --pick-list
+uv run --no-sync python review_p4.py --publish              # copy the owner's picks to media/roll/
+```
+
+The tuning sweep, the checkpoint selection and the full gate's summary ran in helper scripts under `data/landroll/step1b_full/scripts/` (gitignored); each checkpoint was gated with the `gate-r` line above, with `--widths 0.225 --out data/landroll/step1b_full/tuning` and the default seeds 315–324.
