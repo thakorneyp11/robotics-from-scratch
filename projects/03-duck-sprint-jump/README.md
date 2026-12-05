@@ -80,7 +80,7 @@ Compute: three runs of 1500 PPO iterations (4096 envs) at 3271–3320 s each on 
 
 ![the 1.75 A leap: walk back, sprint, leap 22.5 cm](media/leap/walkback_22cm.gif)
 
-*The whole stunt at the real robot's 1.75 A limit: walk back about 0.93 m from the edge, sprint, leap 22.5 cm, land on the right foot. Afterwards it tips onto its side (max tilt 138° in the 2 s after landing). It is the one clean landing in 96 walk-back trials at this width (`review_candidates.py`, A8).*
+*The whole stunt at 1.75 A (the XL330's factory current limit; the real Microduck runs at 1.0 A): walk back about 0.93 m from the edge, sprint, leap 22.5 cm, land on the right foot. Afterwards it tips onto its side (max tilt 138° in the 2 s after landing). It is the one clean landing in 96 walk-back trials at this width (`review_candidates.py`, A8).*
 
 **Question:** chained to that sprint, how wide a gap can a trained leap cross, landing in any pose and staying on the far platform? And can the duck know its own limit: walk back to the run-up it needs, or refuse?
 
@@ -212,7 +212,7 @@ Compute: three leap runs of 1500 PPO iterations (4096 envs) at 3637–4062 s eac
 
 ![the same trial on a tracking camera](media/jump/walkback_25cm_tracked.gif)
 
-*The whole stunt at the real robot's 1.75 A limit: walk back about 1.25 m from the edge, sprint, jump 25 cm.*
+*The whole stunt at 1.75 A (the XL330's factory current limit; the real Microduck runs at 1.0 A): walk back about 1.25 m from the edge, sprint, jump 25 cm.*
 - *It takes off upward at 0.40 m/s, rises 0.8 cm, and lands left foot first on the far top, clear of the far wall.*
 - *It then tips over (max tilt 118° in the 2 s after landing).*
 - *Fixed cameras above, the same trial on a tracking camera below (`review_candidates.py`, C12 and C13).*
@@ -296,7 +296,7 @@ Compute: the two full take-off spot runs took 4055 s (1.75 A) and 4249 s (2.5 A 
 
 ![the same trial on a tracking camera](media/roll/walkback_roll_22cm_tracked.gif)
 
-*The whole stunt at the real robot's 1.75 A limit, in the sim: walk back to a 1.22 m run-up, sprint, jump 22.5 cm, land left foot first, roll forward over the head, stand up and walk on.*
+*The whole stunt at 1.75 A (the XL330's factory current limit; the real Microduck runs at 1.0 A), in the sim: walk back to a 1.22 m run-up, sprint, jump 22.5 cm, land left foot first, roll forward over the head, stand up and walk on.*
 - *It rolls 312° in its own frame, is upright 1.49 s after the first far touch, and then walks on 0.38 m in 3 s.*
 - *Fixed cameras above, the same trial on a tracking camera below (`review_p4.py`, D1 and D1t). The walk back runs at 2×, and everything from just before take-off to the hand-over to velstand at 0.25×.*
 - *This is rare. From the walk-back, 2 of 65 trials recover end to end, and 15 of the 65 jump and stay. The two recoveries, seeds 502 and 503, are near-twins: both hand over at the same control step and stand at the same moment. Seed 500 gives the same outcome on all 13 of its run-ups, so the 65 trials are effectively 53 distinct ones.*
