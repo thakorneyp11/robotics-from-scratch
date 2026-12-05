@@ -397,85 +397,103 @@ Compute: the two full take-off spot runs took 4055 s (1.75 A) and 4249 s (2.5 A 
 
 Compute: the full run took 3255 s on an RTX 4080 (1151 PPO iterations, 4096 envs). The five 350-iteration pilots took 971–1124 s each. The CPU feasibility search took 4729 s (residual, 6 processes) and 5726 s (open loop, 5 processes).
 
+## Code layout
+
+```
+demo.py              make demo's entry point
+experiments/         the code, one package; reused by later projects as rfs03 (from rfs03.core import chain)
+  core/              chain (the whole stunt on the CPU), kit02 (02's film kit), limits, paths
+  sprint/            Part 1: replays, results, films, the sprint trainer and GPU eval
+  leap/              Part 2: leap geometry and research, banks, the leap trainer and GPU eval
+  jump/              Part 3 and the head throw: jump searches, take-off search, landing ranking, films
+  landing/           Part 4: the landing roll, its banks, gates, feasibility search and trainer
+  review/            demo candidates, README charts, packaging
+rfs_sprint_tasks/    the mjlab tasks, installed editable in microduck_rl's venv
+scripts/             shell pipelines (GPU queue, pilot gates, selection grids)
+tests/               make test
+```
+
 ## Commands
 
 ```bash
 make demo P=03-duck-sprint-jump
 ```
 
-`demo.py` only renders. It needs the training exports and measurements first. Part 1, the sprint:
+`demo.py` only renders. It needs the training exports and measurements first. Every command below runs from this folder (`cd projects/03-duck-sprint-jump`); the `$P` lines run in microduck_rl's venv. Part 1, the sprint:
 
 ```bash
 P=../01-duck-brain/vendor/microduck_rl/.venv/bin/python
-$P train_sprint.py --task sprint_any_1a0 --launch           # or gpu_queue.sh <tasks...>
-uv run --no-sync python sprint_results.py --gpu             # GPU evals, CPU replays, report
-uv run --no-sync python sim_ablation.py --iter 700          # which sim setting matters
-uv run --no-sync python demo.py --deliverables              # all media
-uv run --no-sync python package.py                          # data/package/*.zip
+$P -m experiments.sprint.train_sprint --task sprint_any_1a0 --launch   # or scripts/gpu_queue.sh <tasks...>
+uv run --no-sync python -m experiments.sprint.sprint_results --gpu     # GPU evals, CPU replays, report
+uv run --no-sync python -m experiments.sprint.sim_ablation --iter 700  # which sim setting matters
+uv run --no-sync python demo.py --deliverables                         # all media
+uv run --no-sync python -m experiments.review.package                  # data/package/*.zip
 ```
 
 Part 2, the leap, and the standing head throw:
 
 ```bash
-$P record_bank.py --bank any_1a75                           # the sprint states the leap starts from
-TRAIN=train_leap.py ./gpu_queue.sh leap_upright_1a0 leap_any_1a0 leap_any_1a75
-$P eval_leap.py handoff --task leap_upright_1a0             # the hand-off check
-$P eval_leap.py grid --task leap_any_1a75 --run <run dir> --iters ...  # GPU grid
-uv run --no-sync python feasibility.py table --run leap_any_1a75 --iter 1499
-uv run --no-sync python leap_results.py --cpu               # data/leap/report.txt
-uv run --no-sync python leap_ceiling.py --sprint upright_1a0
-uv run --no-sync python leap_media.py                       # chart, feasibility, hero, compare
-uv run --no-sync python jump_ceiling.py stand --objective distance_feet --arms head locked
-uv run --no-sync python jump_ceiling.py standgap            # the edge test
-uv run --no-sync python jump_ceiling.py headstill           # the same legs, head held still
-uv run --no-sync python jump_ceiling.py run --sprint any_1a75 --arm head  # then check: fired from the sprint
-uv run --no-sync python leap_research.py standbl [--arm locked]  # on the training robot
+$P -m experiments.leap.record_bank --bank any_1a75                                # the sprint states the leap starts from
+TRAIN=experiments.leap.train_leap scripts/gpu_queue.sh leap_upright_1a0 leap_any_1a0 leap_any_1a75
+$P -m experiments.leap.eval_leap handoff --task leap_upright_1a0                  # the hand-off check
+$P -m experiments.leap.eval_leap grid --task leap_any_1a75 --run <run dir> --iters ...  # GPU grid
+uv run --no-sync python -m experiments.leap.feasibility table --run leap_any_1a75 --iter 1499
+uv run --no-sync python -m experiments.leap.leap_results --cpu                    # data/leap/report.txt
+uv run --no-sync python -m experiments.leap.leap_ceiling --sprint upright_1a0
+uv run --no-sync python -m experiments.leap.leap_media                            # chart, feasibility, hero, compare
+uv run --no-sync python -m experiments.leap.research_film SEED                    # one gap trial, slow-motion side view
+uv run --no-sync python -m experiments.jump.jump_ceiling stand --objective distance_feet --arms head locked
+uv run --no-sync python -m experiments.jump.jump_ceiling standgap                 # the edge test
+uv run --no-sync python -m experiments.jump.jump_ceiling headstill                # the same legs, head held still
+uv run --no-sync python -m experiments.jump.jump_ceiling run --sprint any_1a75 --arm head  # then check: fired from the sprint
+uv run --no-sync python -m experiments.leap.leap_research standbl [--arm locked]  # on the training robot
 ```
 
 Part 3, the jump (pilots: add `--iterations 300` or `350 --run-name NAME`):
 
 ```bash
-$P train_leap.py --task leapspot2_1a75 --launch --iterations 1550 --critic-warmup 50
-$P train_leap.py --task leapspot2_2a5_demo --launch --iterations 1550 --critic-warmup 50
-$P train_leap.py --task leapjump_1a75 --launch --iterations 300 --run-name leapjump_1a75_pilot  # v3; also leapspot_1a75
-./jump_pilot_gate.sh leapjump_1a75_pilot leapjump_1a75 any_1a75  # a v3 pilot's gate
-./jump_spot_gate.sh leapspot_1a75_pilot                    # a take-off spot pilot's gate
-./jump_spot_select.sh select leapspot2_1a75                 # the selection grid per checkpoint
-./jump_spot_select.sh report leapspot2_1a75 1500            # fresh seeds 315-324
-./jump_spot_select.sh select leapspot2_2a5_demo 2.5         # the same for the 2.5 A demo
-uv run --no-sync python leap_research.py lip               # also tuck, decompose, budget
-uv run --no-sync python takeoff_search.py search            # then gate: the scripted running take-off
-uv run --no-sync python current_test.py stand              # also sprint, leaps: what 2.5 A changes untrained
-uv run --no-sync python landing_rank.py                     # landing poses, upright test
-uv run --no-sync python review_candidates.py [--round 2]    # the films and the walk-back grids
-uv run --no-sync python review_candidates.py --publish      # copy the owner's picks to media/
-uv run --no-sync python jump_media.py                       # chart, training chart, heroes
-uv run --no-sync python readme_charts.py                    # the three README charts, from data/
+$P -m experiments.leap.train_leap --task leapspot2_1a75 --launch --iterations 1550 --critic-warmup 50
+$P -m experiments.leap.train_leap --task leapspot2_2a5_demo --launch --iterations 1550 --critic-warmup 50
+$P -m experiments.leap.train_leap --task leapjump_1a75 --launch --iterations 300 --run-name leapjump_1a75_pilot  # v3; also leapspot_1a75
+scripts/jump_pilot_gate.sh leapjump_1a75_pilot leapjump_1a75 any_1a75        # a v3 pilot's gate
+scripts/jump_spot_gate.sh leapspot_1a75_pilot                                # a take-off spot pilot's gate
+scripts/jump_spot_select.sh select leapspot2_1a75                            # the selection grid per checkpoint
+scripts/jump_spot_select.sh report leapspot2_1a75 1500                       # fresh seeds 315-324
+scripts/jump_spot_select.sh select leapspot2_2a5_demo 2.5                    # the same for the 2.5 A demo
+uv run --no-sync python -m experiments.leap.leap_research lip                # also tuck, decompose, budget
+uv run --no-sync python -m experiments.jump.takeoff_search search            # then gate: the scripted running take-off
+uv run --no-sync python -m experiments.jump.current_test stand               # also sprint, leaps: what 2.5 A changes untrained
+uv run --no-sync python -m experiments.jump.landing_rank                     # landing poses, upright test
+uv run --no-sync python -m experiments.review.review_candidates [--round 2]  # the films and the walk-back grids
+uv run --no-sync python -m experiments.review.review_candidates --publish    # copy the owner's picks to media/
+uv run --no-sync python -m experiments.jump.jump_media                       # chart, training chart, heroes
+uv run --no-sync python -m experiments.review.readme_charts                  # the three README charts, from data/
 ```
 
 Part 4, the landing roll (pilots: `--iterations 350 --critic-warmup 50 --memory-max 12G --run-name NAME`):
 
 ```bash
-uv run --no-sync python landing_roll.py touchdown           # also stand, probe: step 0
-$P train_leap.py --task leapsquare_1a75 --launch --iterations 350 --critic-warmup 50 --run-name leapsquare_1a75_pilot
-uv run --no-sync python landing_gate1a.py run --key p349 --onnx data/training/leapsquare_1a75_pilot/iter_0349.onnx
-uv run --no-sync python landing_gate1a.py run --key e3_w20 --width 0.20 --diag --out data/landroll/step1a_diag --onnx ...  # the twist
-uv run --no-sync python landing_bank.py record --procs 12    # the 22.5-27.5 cm CPU landing bank; then fk
-$P landroll_bank.py build                                    # then check: the GPU bank, the transplant check
-$P train_landroll.py init                                    # the warm start from roulade.onnx
-$P train_landroll.py --task landroll_1a75 --launch ...       # pilots 1 and 2 (landroll2_1a75), 2.5 A demo (landroll2_2a5_demo)
-uv run --no-sync python landing_bank.py gate --onnx data/training/landroll_1a75_pilot/iter_0349.onnx --name p0349
-uv run --no-sync python landing_feas.py search --variant a --procs 6  # then --variant b --failed-of a; summary
-uv run --no-sync python landing_bank.py record --widths 0.20 --out data/landroll/step1b_R --procs 6  # the 20 cm bank
-uv run --no-sync python landing_bank.py fk --landroll-r
-$P landroll_bank.py build --landroll-r                       # then check --landroll-r: feet/leg-first only
-$P train_landroll.py --task landroll3_1a75 --launch --iterations 350 --critic-warmup 50 --memory-max 12G --run-name landroll3_1a75_pilot
-$P train_landroll.py --task landroll3_1a75_full --launch --memory-max 12G  # resumes the pilot's model_349
-uv run --no-sync python landing_bank.py gate-r --onnx data/training/landroll3_1a75_full/iter_1499.onnx --name s1499 --out data/landroll/step1b_full/fresh --gate-seeds 500 509
-uv run --no-sync python landing_bank.py gate-r --onnx ... --name s1499 --out data/landroll/step1b_full/walk --gate-seeds 500 504 --widths 0.225 --start walk
-uv run --no-sync python landing_bank.py gate-r --name roulade --out data/landroll/step1b_full/fresh --gate-seeds 500 509  # no --onnx: roulade.onnx
-uv run --no-sync python review_p4.py --rerun                 # then the films, --chart, --pick-list
-uv run --no-sync python review_p4.py --publish              # copy the owner's picks to media/roll/
+uv run --no-sync python -m experiments.landing.landing_roll touchdown          # also stand, probe: step 0
+$P -m experiments.leap.train_leap --task leapsquare_1a75 --launch --iterations 350 --critic-warmup 50 --run-name leapsquare_1a75_pilot
+uv run --no-sync python -m experiments.landing.landing_gate1a run --key p349 --onnx data/training/leapsquare_1a75_pilot/iter_0349.onnx
+uv run --no-sync python -m experiments.landing.landing_gate1a run --key e3_w20 --width 0.20 --diag --out data/landroll/step1a_diag --onnx ...  # the twist
+uv run --no-sync python -m experiments.landing.landing_bank record --procs 12  # the 22.5-27.5 cm CPU landing bank; then fk
+$P -m experiments.landing.landroll_bank build                                  # then check: the GPU bank, the transplant check
+$P -m experiments.landing.train_landroll init                                  # the warm start from roulade.onnx
+$P -m experiments.landing.landroll_eval baseline [--ckpt PT]                   # also parity, matched: a roll policy in the GPU env
+$P -m experiments.landing.train_landroll --task landroll_1a75 --launch ...     # pilots 1 and 2 (landroll2_1a75), 2.5 A demo (landroll2_2a5_demo)
+uv run --no-sync python -m experiments.landing.landing_bank gate --onnx data/training/landroll_1a75_pilot/iter_0349.onnx --name p0349
+uv run --no-sync python -m experiments.landing.landing_feas search --variant a --procs 6  # then --variant b --failed-of a; summary
+uv run --no-sync python -m experiments.landing.landing_bank record --widths 0.20 --out data/landroll/step1b_R --procs 6  # the 20 cm bank
+uv run --no-sync python -m experiments.landing.landing_bank fk --landroll-r
+$P -m experiments.landing.landroll_bank build --landroll-r                     # then check --landroll-r: feet/leg-first only
+$P -m experiments.landing.train_landroll --task landroll3_1a75 --launch --iterations 350 --critic-warmup 50 --memory-max 12G --run-name landroll3_1a75_pilot
+$P -m experiments.landing.train_landroll --task landroll3_1a75_full --launch --memory-max 12G  # resumes the pilot's model_349
+uv run --no-sync python -m experiments.landing.landing_bank gate-r --onnx data/training/landroll3_1a75_full/iter_1499.onnx --name s1499 --out data/landroll/step1b_full/fresh --gate-seeds 500 509
+uv run --no-sync python -m experiments.landing.landing_bank gate-r --onnx ... --name s1499 --out data/landroll/step1b_full/walk --gate-seeds 500 504 --widths 0.225 --start walk
+uv run --no-sync python -m experiments.landing.landing_bank gate-r --name roulade --out data/landroll/step1b_full/fresh --gate-seeds 500 509  # no --onnx: roulade.onnx
+uv run --no-sync python -m experiments.review.review_p4 --rerun                # then the films, --chart, --pick-list
+uv run --no-sync python -m experiments.review.review_p4 --publish              # copy the owner's picks to media/roll/
 ```
 
 The tuning sweep, the checkpoint selection and the full gate's summary ran in helper scripts under `data/landroll/step1b_full/scripts/` (gitignored); each checkpoint was gated with the `gate-r` line above, with `--widths 0.225 --out data/landroll/step1b_full/tuning` and the default seeds 315–324.
