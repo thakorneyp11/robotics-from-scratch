@@ -48,10 +48,10 @@ Modes (outputs under data/landroll/step0/, gitignored; JSONL caches append and s
              arm A row: chain.Trial post_trigger "step"), windows 2 and 3 s.
   summary    the tables (stdout + summary.json).
 
-  uv run --no-sync python landing_roll.py stand [--procs 12]
-  uv run --no-sync python landing_roll.py touchdown [--procs 12]
-  uv run --no-sync python landing_roll.py probe [--keys e3 e4] [--procs 12]
-  uv run --no-sync python landing_roll.py summary
+  uv run --no-sync python -m experiments.landing.landing_roll stand [--procs 12]
+  uv run --no-sync python -m experiments.landing.landing_roll touchdown [--procs 12]
+  uv run --no-sync python -m experiments.landing.landing_roll probe [--keys e3 e4] [--procs 12]
+  uv run --no-sync python -m experiments.landing.landing_roll summary
 """
 
 from __future__ import annotations

@@ -31,10 +31,12 @@ These pick rules are fixed here before any trial is rendered. Ranking metrics th
 not hold (D4's tilt) come from the re-run pass (--rerun: every recovered row re-run on the CPU,
 checked against its row, cache p4/cache/rerun.jsonl).
 
-  uv run --no-sync python review_p4.py --rerun [--procs 12]     (CPU)
-  uv run --no-sync python review_p4.py [--only D3,D1]            (EGL renders, one at a time)
-  uv run --no-sync python review_p4.py --chart | --pick-list | --zip
-  uv run --no-sync python review_p4.py --publish                 (the picks -> media/roll/)
+  uv run --no-sync python -m experiments.review.review_p4 --rerun [--procs 12]     (CPU)
+  (EGL renders, one at a time)
+  uv run --no-sync python -m experiments.review.review_p4 [--only D3,D1]
+  uv run --no-sync python -m experiments.review.review_p4 --chart | --pick-list | --zip
+  (the picks -> media/roll/)
+  uv run --no-sync python -m experiments.review.review_p4 --publish
 """
 
 from __future__ import annotations

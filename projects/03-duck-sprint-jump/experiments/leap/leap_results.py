@@ -9,7 +9,7 @@ Sources:
 Best checkpoint per run = the widest gap crossed in >= 2 of 3 CPU runs at R = SELECT_R; ties go
 to the summed crossed count. The reference sim is replayed for the best checkpoint only.
 
-  uv run --no-sync python leap_results.py [--cpu] [--runs leap_upright_1a0 ...]
+  uv run --no-sync python -m experiments.leap.leap_results [--cpu] [--runs leap_upright_1a0 ...]
 """
 
 from __future__ import annotations

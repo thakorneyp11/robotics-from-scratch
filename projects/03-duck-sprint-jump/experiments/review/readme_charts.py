@@ -15,7 +15,7 @@ the producing script printed, where there is one.
 It also prints the numbers the README quotes from these files, and each GPU training run's
 iterations and wall time (data/training/<run>/metrics.jsonl, wall_s at the last iteration).
 
-  uv run --no-sync python readme_charts.py [--only walkback,head,landing,numbers]
+  uv run --no-sync python -m experiments.review.readme_charts [--only walkback,head,landing,numbers]
 """
 
 from __future__ import annotations

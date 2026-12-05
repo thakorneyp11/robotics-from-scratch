@@ -17,8 +17,9 @@ stride's own surge does not count as running speed:
            gait has an aerial phase; walking has none)
 A run "fell" if the trunk tilted past 70 deg (mjlab's fell_over).
 
-    uv run --no-sync python sprint.py            # sweep -> data/sprint.parquet, prints a table
-    uv run --no-sync python sprint.py --report   # table only
+    # sweep -> data/sprint.parquet, prints a table
+    uv run --no-sync python -m experiments.sprint.sprint
+    uv run --no-sync python -m experiments.sprint.sprint --report   # table only
 """
 
 from __future__ import annotations

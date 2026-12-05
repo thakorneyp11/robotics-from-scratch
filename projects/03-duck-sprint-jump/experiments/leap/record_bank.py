@@ -2,8 +2,8 @@
 
 Runs in microduck_rl's venv (GPU, mjlab), like eval_sprint.py:
 
-  P=projects/01-duck-brain/vendor/microduck_rl/.venv/bin/python
-  $P projects/03-duck-sprint-jump/record_bank.py --bank upright_1a0 [--envs 1024]
+  cd projects/03-duck-sprint-jump; P=../01-duck-brain/vendor/microduck_rl/.venv/bin/python
+  $P -m experiments.leap.record_bank --bank upright_1a0 [--envs 1024]
 
 For each bank, the frozen sprint checkpoint it is chained to runs in its own sprint task's play
 env (DR on, as in training) from 02's standing spawn for T_S seconds. Before every control step

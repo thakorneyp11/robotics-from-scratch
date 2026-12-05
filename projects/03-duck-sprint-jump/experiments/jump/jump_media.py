@@ -16,7 +16,8 @@ Outputs, media/jump/ (part 1 media/ and part 2 media/leap/ are never touched):
   stack_map_jump.png                                       (skills)
 then the zips data/package/rfs-03-duck-sprint-jump-jump-<theme>.zip, each < 30 MB.
 
-  uv run --no-sync python jump_media.py [--only hero,long,chart,stills,training,how,explainer,
+  uv run --no-sync python -m experiments.jump.jump_media \
+      [--only hero,long,chart,stills,training,how,explainer,
                                           stack,package,sheets]
 (sheets: contact sheets of every film, data/package/sheets/, for review; not packaged)
 """
@@ -240,7 +241,10 @@ RULE = "landing rule: first touch a foot, trunk tilt < 45° for 2 s"
 @lru_cache
 def ranking() -> dict:
     if not RANK.exists():
-        raise SystemExit("missing data/package/landing_rank.json (uv run python landing_rank.py)")
+        raise SystemExit(
+            "missing data/package/landing_rank.json "
+            "(uv run python -m experiments.jump.landing_rank)"
+        )
     return json.loads(RANK.read_text())["groups"]
 
 

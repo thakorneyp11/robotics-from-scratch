@@ -25,12 +25,13 @@ Measured with landing_roll.py's code:
 Outputs data/landroll/step1a/<key>_arm_a.jsonl, <key>_arm_c.jsonl (resumable: rows are appended
 and skipped by id), <key>_gate.json; `compare` prints the table of every key done.
 
-  uv run --no-sync python landing_gate1a.py run --key e3 \
+  uv run --no-sync python -m experiments.landing.landing_gate1a run --key e3 \
       --onnx data/training/leapspot2_1a75/iter_1500.onnx
-  uv run --no-sync python landing_gate1a.py run --key p349 \
+  uv run --no-sync python -m experiments.landing.landing_gate1a run --key p349 \
       --onnx data/training/leapsquare_1a75_pilot/iter_0349.onnx
-  uv run --no-sync python landing_gate1a.py compare
-  uv run --no-sync python landing_gate1a.py sheet --key p349 --onnx ...  # typical arm C landing
+  uv run --no-sync python -m experiments.landing.landing_gate1a compare
+  # typical arm C landing
+  uv run --no-sync python -m experiments.landing.landing_gate1a sheet --key p349 --onnx ...
 
 The step 1a diagnosis (data/landroll/step1a_diag/; keyword-only, every default above unchanged):
 --seeds / --width / --out pick the trial set and the output folder; --diag also stores, on
@@ -42,9 +43,11 @@ jump_square reads it), and the control step at which the COM is COM_PAST past th
 --triggers runs arm C at other hand-offs (touch+0.2, touch+0.3, com3), each in its own file;
 `decompose` prints where the yaw and the roll come from.
 
-  uv run --no-sync python landing_gate1a.py run --key e3_w20 --width 0.20 --diag \
+  uv run --no-sync python -m experiments.landing.landing_gate1a run --key e3_w20 --width 0.20 \
+      --diag \
       --out data/landroll/step1a_diag --onnx data/training/leapspot2_1a75/iter_1500.onnx
-  uv run --no-sync python landing_gate1a.py decompose --key e3_w20 --out data/landroll/step1a_diag
+  uv run --no-sync python -m experiments.landing.landing_gate1a decompose --key e3_w20 \
+      --out data/landroll/step1a_diag
 """
 
 from __future__ import annotations

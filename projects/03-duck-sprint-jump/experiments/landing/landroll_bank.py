@@ -4,9 +4,9 @@ check into the mjlab robot.
 
 Runs in microduck_rl's venv (GPU, mjlab), like record_bank.py:
 
-  P=projects/01-duck-brain/vendor/microduck_rl/.venv/bin/python
-  $P projects/03-duck-sprint-jump/landroll_bank.py build    # -> data/bank/landing_e3.pt + manifest
-  $P projects/03-duck-sprint-jump/landroll_bank.py check    # needs landing_bank.py fk first
+  cd projects/03-duck-sprint-jump; P=../01-duck-brain/vendor/microduck_rl/.venv/bin/python
+  $P -m experiments.landing.landroll_bank build    # -> data/bank/landing_e3.pt + manifest
+  $P -m experiments.landing.landroll_bank check    # needs landing_bank.py fk first
 
 build: every state of every trial that jumped, mapped joint by joint BY NAME from the CPU model
 (01's MicroduckSim on 03's gap scene: CPU_JOINTS, the order landing_bank.py recorded) into the
@@ -27,8 +27,8 @@ Writes data/landroll/step1b/transplant_check.json.
 data/landroll/step1b_2a5 (landing_bank.py record --demo-2a5: E4 at 2.5 A) into
 data/bank/landing_e4.pt, checked in a LandRoll play env at 2.5 A on that bank.
 
-  $P projects/03-duck-sprint-jump/landroll_bank.py build --demo-2a5
-  $P projects/03-duck-sprint-jump/landroll_bank.py check --demo-2a5
+  $P -m experiments.landing.landroll_bank build --demo-2a5
+  $P -m experiments.landing.landroll_bank check --demo-2a5
 """
 
 import argparse

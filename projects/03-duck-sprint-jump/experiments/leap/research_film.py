@@ -2,8 +2,9 @@
 `--pre` s before take-off to `--post` s after it. Default: the v2 leap (leap_any_1a75 iteration
 1499) at 25 cm from R 1.2 m, 0.25 s before to 0.6 s after, 4x slow (the research film).
 
-  uv run --no-sync python research_film.py SEED
-  uv run --no-sync python research_film.py SEED --onnx data/training/RUN/iter_NNNN.onnx \
+  uv run --no-sync python -m experiments.leap.research_film SEED
+  uv run --no-sync python -m experiments.leap.research_film SEED \
+      --onnx data/training/RUN/iter_NNNN.onnx \
       --runup 1.23 --pre 1.0 --post 1.5 --speed 0.5 --name e3_25cm_s310
 """
 

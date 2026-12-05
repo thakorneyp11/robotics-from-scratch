@@ -30,11 +30,12 @@ the pit). Ceiling (fixed before the run) = the widest width with jq_stayed >= 3/
 `baseline`: the trained leaps (iteration 1499) and the sprint alone, same widths and seeds:
 how many of their crossings are jumps by this definition.
 
-  uv run --no-sync python jump_ceiling.py stand [--procs 16]
-  uv run --no-sync python jump_ceiling.py run --sprint any_1a0 --arm head [--procs 16]
-  uv run --no-sync python jump_ceiling.py check --sprint any_1a0 --arm head
-  uv run --no-sync python jump_ceiling.py baseline
-  uv run --no-sync python jump_ceiling.py report
+  uv run --no-sync python -m experiments.jump.jump_ceiling stand [--procs 16]
+  uv run --no-sync python -m experiments.jump.jump_ceiling run --sprint any_1a0 --arm head \
+      [--procs 16]
+  uv run --no-sync python -m experiments.jump.jump_ceiling check --sprint any_1a0 --arm head
+  uv run --no-sync python -m experiments.jump.jump_ceiling baseline
+  uv run --no-sync python -m experiments.jump.jump_ceiling report
 """
 
 from __future__ import annotations

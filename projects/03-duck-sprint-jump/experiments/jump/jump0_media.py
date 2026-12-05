@@ -14,7 +14,7 @@ outcome is recomputed and compared with its stored row in
 data/jump0/standgap_rise_feet_distance_feet.json; mismatches are printed, not hidden.
 Every number drawn on a frame comes from that recomputed row or from the replay on screen.
 
-  uv run --no-sync python jump0_media.py [--only sheet,gif,compare] [--check-only]
+  uv run --no-sync python -m experiments.jump.jump0_media [--only sheet,gif,compare] [--check-only]
 """
 
 from __future__ import annotations

@@ -18,7 +18,7 @@ a 2.5 A firmware limit binds only near stall, above it the PWM clamp limits the 
             (pop 16, 150 gens), then its gate (25 / 30 cm, run-ups x seeds 300-314)
   report    the comparison tables from the saved data
 
-  uv run --no-sync python current_test.py MODE [--procs 12]
+  uv run --no-sync python -m experiments.jump.current_test MODE [--procs 12]
 """
 
 from __future__ import annotations

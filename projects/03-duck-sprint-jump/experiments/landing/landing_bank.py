@@ -42,12 +42,13 @@ at 2.5 A (landing_rank.RUNS["e4"]), the caches in data/landroll/step1b_2a5/ (arm
 2.5 A pilot gate PILOT_1B_2A5 (STATE.md, fixed: recovered >= 25 AND pit after the swap <= 45);
 --trigger runs gate's arm C at another hand-off (the baseline at step 0's touch+0.1).
 
-  uv run --no-sync python landing_bank.py heading-open
-  uv run --no-sync python landing_bank.py heading-adopt --heading-k 1.5
-  uv run --no-sync python landing_bank.py record [--heading-k K] [--seeds 0 299]
-  uv run --no-sync python landing_bank.py summary
-  uv run --no-sync python landing_bank.py record --demo-2a5 --procs 6
-  uv run --no-sync python landing_bank.py gate --demo-2a5 --procs 6 --name roulade
+  uv run --no-sync python -m experiments.landing.landing_bank heading-open
+  uv run --no-sync python -m experiments.landing.landing_bank heading-adopt --heading-k 1.5
+  uv run --no-sync python -m experiments.landing.landing_bank record [--heading-k K] [--seeds 0 299]
+  uv run --no-sync python -m experiments.landing.landing_bank summary
+  uv run --no-sync python -m experiments.landing.landing_bank record --demo-2a5 --procs 6
+  uv run --no-sync python -m experiments.landing.landing_bank gate --demo-2a5 --procs 6 \
+      --name roulade
 """
 
 from __future__ import annotations

@@ -27,7 +27,7 @@ Measured on the whole-robot COM at 200 Hz, forward = world +x:
   rolled     the trunk turned >= 300 deg about its pitch axis (a full roll)
   upright    tilt < 25 deg and trunk > 9 cm, 3 s after the trick window ends
 
-    uv run --no-sync python momentum.py
+    uv run --no-sync python -m experiments.sprint.momentum
 """
 
 from __future__ import annotations

@@ -6,7 +6,7 @@ The two CPU sim settings disagree on the sprint (sprint_results.py): the referen
 lagged one control step, as mjlab trains). This turns the four on one at a time from the
 reference setting, and off one at a time from "as trained", on one checkpoint, 3 seeds each.
 
-  uv run --no-sync python sim_ablation.py --run sprint_any_1a0 --iter 700
+  uv run --no-sync python -m experiments.sprint.sim_ablation --run sprint_any_1a0 --iter 700
 """
 
 from __future__ import annotations

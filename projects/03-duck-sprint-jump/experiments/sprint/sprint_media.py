@@ -6,7 +6,8 @@ data/results.json / data/results.parquet (sprint_results.py) or from the replay 
 Built on 02's film kit (installed `story`, `media`, `skills`): the two-panel chapter film, tile
 grids, GIF size control; the camera here tracks the duck (a sprint leaves any fixed frame).
 
-  uv run --no-sync python sprint_media.py [--quick] [--only chart,hero,long,training,skills]
+  uv run --no-sync python -m experiments.sprint.sprint_media [--quick] \
+      [--only chart,hero,long,training,skills]
 """
 
 from __future__ import annotations

@@ -18,9 +18,10 @@ scores below every one that does; a non-jump scores below every jump, graded by 
 (slope for CMA). Not vz or rise: the scripted take-off had the highest vz and the lowest height.
 Each candidate: the mean over K run-ups from 1.200-1.260 m (phase-mixed), seeds outside the gate.
 
-  uv run --no-sync python takeoff_search.py search [--procs 16] [--restarts 3] [--gens 60]
-  uv run --no-sync python takeoff_search.py gate [--procs 16]
-  uv run --no-sync python takeoff_search.py film WIDTH SEED
+  uv run --no-sync python -m experiments.jump.takeoff_search search [--procs 16] [--restarts 3] \
+      [--gens 60]
+  uv run --no-sync python -m experiments.jump.takeoff_search gate [--procs 16]
+  uv run --no-sync python -m experiments.jump.takeoff_search film WIDTH SEED
 """
 
 from __future__ import annotations

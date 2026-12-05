@@ -15,8 +15,8 @@ All CPU (chain.py), the training-like sim, on seeds never used to pick the check
    the jump-and-miss count and the refused-but-feasible count (table crossed rate >= MIN_RATE at
    R_MAX on the crossed outcome... reported, not used).
 
-  uv run --no-sync python feasibility.py table  --run leap_upright_1a0 --iter 1200
-  uv run --no-sync python feasibility.py trials --run leap_upright_1a0 --iter 1200
+  uv run --no-sync python -m experiments.leap.feasibility table  --run leap_upright_1a0 --iter 1200
+  uv run --no-sync python -m experiments.leap.feasibility trials --run leap_upright_1a0 --iter 1200
 """
 
 from __future__ import annotations

@@ -17,7 +17,8 @@ metrics.jsonl, data/sprint.parquet, data/momentum.parquet, the ONNX file itself,
 code, or the replay on screen (sprint_replay.run, full=True keeps each step's obs / action /
 target).
 
-  uv run --no-sync python sprint_films.py [--quick] [--only explainer,how,sensor,stack]
+  uv run --no-sync python -m experiments.sprint.sprint_films [--quick] \
+      [--only explainer,how,sensor,stack]
 """
 
 from __future__ import annotations

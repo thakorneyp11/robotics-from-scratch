@@ -39,7 +39,8 @@ touches the run-up box before the first landing or pit contact): speed, live dis
 time (no contact at all); first touchdown x past the take-off edge (any robot geom, on the
 landing box), COM rise above its take-off height.
 
-  uv run --no-sync python chain.py --sprint data/training/sprint_upright_1a0/iter_0800.onnx \
+  uv run --no-sync python -m experiments.core.chain \
+      --sprint data/training/sprint_upright_1a0/iter_0800.onnx \
       --width 0.15 --runup 1.2 --seeds 0 1 2
 """
 

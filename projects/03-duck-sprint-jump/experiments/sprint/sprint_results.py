@@ -1,9 +1,11 @@
 """Every sprint number, in one place: GPU evals, CPU replays, the best checkpoint per run, the
 servo-limit analysis and the comparison with the existing policies.
 
-  uv run --no-sync python sprint_results.py --gpu   # run the missing GPU evals first (eval_sprint)
-  uv run --no-sync python sprint_results.py         # CPU replays (cached), aggregate, report
-  uv run --no-sync python sprint_results.py --report
+  # run the missing GPU evals first (eval_sprint)
+  uv run --no-sync python -m experiments.sprint.sprint_results --gpu
+  # CPU replays (cached), aggregate, report
+  uv run --no-sync python -m experiments.sprint.sprint_results
+  uv run --no-sync python -m experiments.sprint.sprint_results --report
 
 Sources, per checkpoint of each run:
   gpu         eval_sprint.py: 64 envs, one 5 s episode each, the task's play env (mjlab)

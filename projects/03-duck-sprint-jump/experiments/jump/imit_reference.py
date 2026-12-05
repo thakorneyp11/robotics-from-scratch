@@ -20,7 +20,7 @@ ceiling.simulate (02's sim: reference BAM, groundcontact robot, no backlash, fro
 
 The GPU task maps the columns to its own joints BY NAME (mdp_leap.load_reference).
 
-  uv run --no-sync python imit_reference.py
+  uv run --no-sync python -m experiments.jump.imit_reference
 """
 
 from __future__ import annotations

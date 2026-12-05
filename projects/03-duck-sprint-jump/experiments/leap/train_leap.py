@@ -4,9 +4,9 @@
 Runs in microduck_rl's venv (rfs_duck_tasks and rfs_sprint_tasks are installed there editable),
 after record_bank.py has written the task's bank:
 
-  P=projects/01-duck-brain/vendor/microduck_rl/.venv/bin/python
-  $P projects/03-duck-sprint-jump/train_leap.py --task leap_upright_1a0 --launch --dry-run
-  $P projects/03-duck-sprint-jump/train_leap.py --task leap_upright_1a0 --launch
+  cd projects/03-duck-sprint-jump; P=../01-duck-brain/vendor/microduck_rl/.venv/bin/python
+  $P -m experiments.leap.train_leap --task leap_upright_1a0 --launch --dry-run
+  $P -m experiments.leap.train_leap --task leap_upright_1a0 --launch
 
 The leapjump_* tasks (reward v3, the real jump) warm-start from the trained v2 leap of the same
 run-up instead (rfs_leap_any_1a75 / rfs_leap_any model_1499.pt).

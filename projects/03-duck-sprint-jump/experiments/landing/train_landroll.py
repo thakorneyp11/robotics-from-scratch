@@ -5,9 +5,9 @@ each with an ONNX export, a probe check and a metrics row; iter_init.onnx before
 
 Runs in microduck_rl's venv, after landroll_bank.py build has written data/bank/landing_e3.pt:
 
-  P=projects/01-duck-brain/vendor/microduck_rl/.venv/bin/python
-  $P projects/03-duck-sprint-jump/train_landroll.py init            # the warm-start checkpoint
-  $P projects/03-duck-sprint-jump/train_landroll.py --task landroll_1a75 --launch \
+  cd projects/03-duck-sprint-jump; P=../01-duck-brain/vendor/microduck_rl/.venv/bin/python
+  $P -m experiments.landing.train_landroll init            # the warm-start checkpoint
+  $P -m experiments.landing.train_landroll --task landroll_1a75 --launch \
       --iterations 300 --critic-warmup 50 --memory-max 12G --run-name landroll_1a75_pilot
 
 init: the actor = Pollen's roulade.onnx (data/landroll/step0/roulade_actor_state_dict.pt: its

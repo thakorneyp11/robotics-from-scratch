@@ -46,13 +46,15 @@ restarted search replays CMA-ES deterministically and reuses them):
   best_<v>.jsonl (each new best per landing, with params), result_<v>.json, summary.json,
   neighbours.jsonl (extra: a winner replayed on its cluster's other run-ups), sheets/.
 
-  uv run --no-sync python landing_feas.py picks
-  uv run --no-sync python landing_feas.py baseline [--procs 6]
-  uv run --no-sync python landing_feas.py search --variant a [--procs 6] [--ids ...]
-  uv run --no-sync python landing_feas.py search --variant b --failed-of a
-  uv run --no-sync python landing_feas.py summary
-  uv run --no-sync python landing_feas.py neighbours
-  uv run --no-sync python landing_feas.py sheet --variant a --id e3|318|1.2 --name recovered
+  uv run --no-sync python -m experiments.landing.landing_feas picks
+  uv run --no-sync python -m experiments.landing.landing_feas baseline [--procs 6]
+  uv run --no-sync python -m experiments.landing.landing_feas search --variant a [--procs 6] \
+      [--ids ...]
+  uv run --no-sync python -m experiments.landing.landing_feas search --variant b --failed-of a
+  uv run --no-sync python -m experiments.landing.landing_feas summary
+  uv run --no-sync python -m experiments.landing.landing_feas neighbours
+  uv run --no-sync python -m experiments.landing.landing_feas sheet --variant a --id e3|318|1.2 \
+      --name recovered
 """
 
 from __future__ import annotations

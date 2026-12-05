@@ -10,7 +10,7 @@ at the widths around its reach for crossed / stayed.
 
 Reach of the residual-free sprint (x0 = 0) is evaluated first, so the gain is explicit.
 
-  uv run --no-sync python leap_ceiling.py --sprint upright_1a0 [--gens 40 --pop 16]
+  uv run --no-sync python -m experiments.leap.leap_ceiling --sprint upright_1a0 [--gens 40 --pop 16]
 """
 
 from __future__ import annotations

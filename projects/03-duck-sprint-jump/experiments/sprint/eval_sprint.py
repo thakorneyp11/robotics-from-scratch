@@ -2,8 +2,8 @@
 
 Runs in microduck_rl's venv (like train_sprint.py):
 
-  P=projects/01-duck-brain/vendor/microduck_rl/.venv/bin/python
-  $P projects/03-duck-sprint-jump/eval_sprint.py --task Rfs-Sprint-Any-MicroDuck \
+  cd projects/03-duck-sprint-jump; P=../01-duck-brain/vendor/microduck_rl/.venv/bin/python
+  $P -m experiments.sprint.eval_sprint --task Rfs-Sprint-Any-MicroDuck \
       --run <run dir> --iters 0 100 300 --envs 64 --out data/eval/sprint_any_1a0
   $P ... --ckpt velstand=<path/model_2999.pt>     # any checkpoint with the same layout
 

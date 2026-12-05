@@ -3,9 +3,9 @@ the env's own state at the episode's end.
 
 Runs in microduck_rl's venv:
 
-  P=projects/01-duck-brain/vendor/microduck_rl/.venv/bin/python
-  $P projects/03-duck-sprint-jump/landroll_eval.py baseline [--ckpt PT] [--name roulade]
-  $P projects/03-duck-sprint-jump/landroll_eval.py parity   [--ckpt PT]
+  cd projects/03-duck-sprint-jump; P=../01-duck-brain/vendor/microduck_rl/.venv/bin/python
+  $P -m experiments.landing.landroll_eval baseline [--ckpt PT] [--name roulade]
+  $P -m experiments.landing.landroll_eval parity   [--ckpt PT]
 
 baseline  Rfs-LandRoll-1A75-MicroDuck as it trains (play=False: its DR, obs noise and delays, its
           spawn mix: 85 % bank, half of those at the hand-off offset, 15 % Pollen's spawns past

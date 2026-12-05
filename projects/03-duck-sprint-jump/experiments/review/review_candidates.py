@@ -36,7 +36,7 @@ an entry in manifest.json (merged: --only rewrites only its own entries). The tr
 kept in cache/*.jsonl. Every number drawn or written is measured by the filmed trial, or read
 from the data file the entry names.
 
-  uv run --no-sync python review_candidates.py [--only A3,B2,...] [--procs 12]
+  uv run --no-sync python -m experiments.review.review_candidates [--only A3,B2,...] [--procs 12]
 """
 
 from __future__ import annotations

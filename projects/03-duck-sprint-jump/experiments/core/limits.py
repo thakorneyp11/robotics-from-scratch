@@ -13,7 +13,8 @@ For one CPU replay (sprint_replay.run) this reports, per servo: the share of con
 the envelope (|tau| >= 95 % of tau_max at its speed), the peak speed against no-load, and the
 share of steps past the corner speed (where the voltage, not the current limit, binds).
 
-  uv run --no-sync python limits.py --onnx data/training/sprint_any_1a0/iter_1499.onnx --amps 1.0
+  uv run --no-sync python -m experiments.core.limits \
+      --onnx data/training/sprint_any_1a0/iter_1499.onnx --amps 1.0
 """
 
 from __future__ import annotations

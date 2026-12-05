@@ -17,7 +17,8 @@ A missing data file skips what needs it and says which command makes it.
   compare      one width, standing at R = 1.2 m: the sprint alone, the sprint then 02's leap, the
                new leap at 1.0 A and at 1.75 A; then one planner card per run
 
-  uv run --no-sync python leap_media.py [--quick] [--only chart,feasibility,hero,compare]
+  uv run --no-sync python -m experiments.leap.leap_media [--quick] \
+      [--only chart,feasibility,hero,compare]
       [--hero-run leap_any_1a75] [--hero-width 0.20] [--hero-runup 0.3] [--seed N]
       [--compare-width 0.15] [--data DIR] [--out DIR]
 """

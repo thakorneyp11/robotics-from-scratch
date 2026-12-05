@@ -21,7 +21,8 @@ forward progress of the whole-robot COM along the trigger-time heading, lateral 
 change, tilt, trunk height, whole-robot and sole contact, plus per servo: joint speed (through
 the backlash, what the encoder reads), BAM torque and peak current.
 
-  uv run --no-sync python sprint_replay.py --onnx data/training/sprint_any_1a0/iter_1499.onnx \
+  uv run --no-sync python -m experiments.sprint.sprint_replay \
+      --onnx data/training/sprint_any_1a0/iter_1499.onnx \
       --amps 1.0 --seeds 0 1 2
 """
 

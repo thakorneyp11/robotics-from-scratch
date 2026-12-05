@@ -13,9 +13,9 @@ what each lever buys (d z / d vx, d vz, d take-off x).
 `standbl`: the standing head-throw search (jump_ceiling Part A, objective distance_feet) on the
 backlash robot, and the no-backlash best re-scored on it.
 
-  uv run --no-sync python leap_research.py decompose [--procs 16]
-  uv run --no-sync python leap_research.py budget
-  uv run --no-sync python leap_research.py standbl [--procs 16]
+  uv run --no-sync python -m experiments.leap.leap_research decompose [--procs 16]
+  uv run --no-sync python -m experiments.leap.leap_research budget
+  uv run --no-sync python -m experiments.leap.leap_research standbl [--procs 16]
 """
 
 from __future__ import annotations

@@ -12,7 +12,7 @@ succeed AND land best). The rule was fixed in data/STATE.md before any trial was
 Writes data/package/landing_rank.json (every candidate's measurement, the order per group, and
 the winner). The re-run must reproduce the report row (same class, same first-touch body).
 
-  uv run --no-sync python landing_rank.py [--procs 12]
+  uv run --no-sync python -m experiments.jump.landing_rank [--procs 12]
 """
 
 from __future__ import annotations

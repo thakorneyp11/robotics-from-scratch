@@ -11,7 +11,7 @@
 
 Writes data/leap/step0_walk.parquet and data/leap/step0_baselines.parquet, prints a report.
 
-  uv run --no-sync python leap_step0.py [--report]
+  uv run --no-sync python -m experiments.leap.leap_step0 [--report]
 """
 
 from __future__ import annotations

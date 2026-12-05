@@ -9,7 +9,7 @@ limit), written to data/package/.
   rfs-03-duck-sprint-jump-explainer.zip     explainer.mp4
   rfs-03-duck-sprint-jump-skills.zip        skills.mp4/.gif, stack_map.png
 
-  uv run --no-sync python package.py
+  uv run --no-sync python -m experiments.review.package
 """
 
 from __future__ import annotations

@@ -3,10 +3,10 @@ from 0 to the end, each with an ONNX export, a probe check and a metrics row.
 
 Runs in microduck_rl's venv (rfs_duck_tasks and rfs_sprint_tasks are installed there editable):
 
-  P=projects/01-duck-brain/vendor/microduck_rl/.venv/bin/python
-  $P projects/03-duck-sprint-jump/train_sprint.py --task sprint_any_1a0 --launch --dry-run
-  $P projects/03-duck-sprint-jump/train_sprint.py --task sprint_any_1a0 --launch
-  $P projects/03-duck-sprint-jump/train_sprint.py --export <run dir | run name> --task ...
+  cd projects/03-duck-sprint-jump; P=../01-duck-brain/vendor/microduck_rl/.venv/bin/python
+  $P -m experiments.sprint.train_sprint --task sprint_any_1a0 --launch --dry-run
+  $P -m experiments.sprint.train_sprint --task sprint_any_1a0 --launch
+  $P -m experiments.sprint.train_sprint --export <run dir | run name> --task ...
 
 Outputs: data/training/<task or run name>/iter_NNNN.onnx, iter_NNNN_probe.npz, exports.jsonl,
 metrics.jsonl, and data/training/<run name>.log. Warm start: 01's VelStand (iteration 2999).

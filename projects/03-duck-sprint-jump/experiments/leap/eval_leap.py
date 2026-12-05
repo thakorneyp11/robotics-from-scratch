@@ -1,9 +1,9 @@
 """GPU eval of leap checkpoints (mjlab), and the hand-off check. Runs in microduck_rl's venv:
 
-  P=projects/01-duck-brain/vendor/microduck_rl/.venv/bin/python
-  $P projects/03-duck-sprint-jump/eval_leap.py grid --task leap_upright_1a0 \
+  cd projects/03-duck-sprint-jump; P=../01-duck-brain/vendor/microduck_rl/.venv/bin/python
+  $P -m experiments.leap.eval_leap grid --task leap_upright_1a0 \
       --run <run dir> --iters 0 100 300 [--zero-iters 0] --out data/eval/leap_upright_1a0
-  $P projects/03-duck-sprint-jump/eval_leap.py handoff --task leap_upright_1a0
+  $P -m experiments.leap.eval_leap handoff --task leap_upright_1a0
 
 grid: one row per width in leap_geometry.W_GRID, REPS envs each, the bank state handed over at
 the switch distance (d0 = D_SWITCH) from two parts of the sprint: "top" (t in 1.3-3.0 s, top
