@@ -315,16 +315,24 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   const groups = ORDER.map((g) => ({ g, joints: meta.joints.map((j, i) => ({ j, i })).filter(({ j }) => groupOf(meta, j.body_id) === g) }))
   const bam = frame?.bam ?? null
 
+  const readout = (
+    <>
+      <Caps>{stand ? 'on a stand · base pinned in the air (UI aid, not robot physics)' : 'on the floor · free base'}</Caps>
+      <div className="font-mono text-[11px] text-muted-foreground">
+        policy off · t {(frame?.time ?? 0).toFixed(2)} s · click a part to pick its joint
+      </div>
+    </>
+  )
+
   return (
     <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
+      {/* narrow screens: the readout sits above the view, never over the duck's head */}
+      <div className="space-y-1 border-b border-border px-4 py-2 min-[900px]:hidden" data-testid="readout-strip">
+        {readout}
+      </div>
       <div className="relative h-[48svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:flex-[60]">
         <div ref={host} className="absolute inset-0" />
-        <div className="pointer-events-none absolute top-2.5 left-4 max-w-[calc(100%-13rem)] space-y-1 max-[899px]:top-12 max-[899px]:max-w-[calc(100%-2rem)]">
-          <Caps>{stand ? 'on a stand · base pinned in the air (UI aid, not robot physics)' : 'on the floor · free base'}</Caps>
-          <div className="font-mono text-[11px] text-muted-foreground">
-            policy off · t {(frame?.time ?? 0).toFixed(2)} s · click a part to pick its joint
-          </div>
-        </div>
+        <div className="pointer-events-none absolute top-2.5 left-4 hidden max-w-[calc(100%-13rem)] space-y-1 min-[900px]:block">{readout}</div>
         <div className="absolute top-1.5 right-2 flex items-center gap-3">
           <button type="button" aria-pressed={ghost} onClick={() => setGhost(!ghost)} className={cn('font-mono text-[11px] uppercase tracking-[var(--rfs-tracking)]', ghost ? 'text-primary' : 'text-muted-foreground hover:text-foreground', TOUCH)}>
             ghost {ghost ? 'on' : 'off'}

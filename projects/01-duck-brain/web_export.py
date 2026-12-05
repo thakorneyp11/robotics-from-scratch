@@ -17,9 +17,10 @@ storage):
               Weights are stored (in, out) row-major for every duck.
 and web/assets.json (committed): per duck, every file's path, size and sha256, plus a version
 hash over all of them, and per scene the files that scene needs (`scene_files`), so the site
-downloads only the scene in use. --fixtures also writes web/public/assets/fixtures/ (not in the
-manifest): MLP parity cases (onnxruntime outputs on traced observations); for Open Duck, a 3 s
-DuckSim walk with obs / action / ctrl / qpos / contacts at every control step; for the
+downloads only the scene in use. --fixtures also writes web/fixtures/ (gitignored, outside
+public/ so the site build never ships it, not in the manifest): MLP parity cases
+(onnxruntime outputs on traced observations); for Open Duck, a 3 s DuckSim walk
+with obs / action / ctrl / qpos / contacts at every control step; for the
 Microduck, MicroduckSim runs (reference walk with BAM per physics step, as_trained on the
 ground-contact robot, a left kick, a held roulade) and each scene's BAM-converted model arrays.
 """
@@ -1128,7 +1129,7 @@ def mlp_fixture(name: str, obs: np.ndarray, assets: Path, source: str) -> dict:
     return out
 
 
-def open_fixtures(assets: Path) -> dict[str, Path]:
+def open_fixtures(assets: Path, fixtures: Path) -> dict[str, Path]:
     from ducks import open_duck as od
 
     def command(t: float) -> np.ndarray:
@@ -1160,7 +1161,7 @@ def open_fixtures(assets: Path) -> dict[str, Path]:
         }
         for r in recs
     ]
-    d = assets / "fixtures" / "open"
+    d = fixtures / "open"
     rollout = {
         "duck": "open",
         "protocol": f"DuckSim default Config (seed None), command 0 for {ROLLOUT_STAND_S} s "
@@ -1305,11 +1306,11 @@ def micro_run(cfg, seconds: float, phys_steps: int, ball: str | None = None) -> 
     }
 
 
-def micro_fixtures(assets: Path) -> dict[str, Path]:
+def micro_fixtures(assets: Path, fixtures: Path) -> dict[str, Path]:
     from ducks import microduck as md
     from fetch_vendor import MICRO_POLICIES
 
-    d = assets / "fixtures" / "micro"
+    d = fixtures / "micro"
     stand, vx = ROLLOUT_STAND_S, MICRO_FIXTURE_VX
     P = lambda f: str(MICRO_POLICIES / f)  # noqa: E731
     runs = {
@@ -1440,7 +1441,7 @@ def main() -> None:
         "--web",
         type=Path,
         default=WEB,
-        help="web app folder: writes <web>/assets.json and <web>/public/assets/",
+        help="web app folder: writes <web>/assets.json, <web>/public/assets/ (and <web>/fixtures/)",
     )
     args = p.parse_args()
     web: Path = args.web.resolve()
@@ -1463,7 +1464,7 @@ def main() -> None:
     )
     if args.fixtures:
         for name in names:
-            paths = (open_fixtures if name == "open" else micro_fixtures)(assets)
+            paths = (open_fixtures if name == "open" else micro_fixtures)(assets, web / "fixtures")
             for k, path in paths.items():
                 print(f"  fixture {name}/{k}: {path.stat().st_size / 1e3:.0f} kB")
             mlp = json.loads(paths["mlp"].read_text())

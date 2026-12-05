@@ -22,6 +22,8 @@ export type OverlayState = Record<OverlayKind | 'labels', boolean>
 const VIEW_DIR = new THREE.Vector3(0.78, -0.55, 0.34).normalize() // 3/4 front-left, slightly above
 const CLICK_PX = 5 // pointer travel below this is a click, above it an orbit drag
 const NARROW_PX = 640 // below this width only the IMU, feet and selected-joint labels show
+const LABEL_TOP = 44 // px kept clear for the corner caption and the Reset view button
+const NARROW_FRAME = 1.35 // narrow views frame the duck looser: a gutter for each label column
 
 function humanJoint(name: string): string {
   return name.replace(/_/g, ' ')
@@ -36,6 +38,8 @@ export class DissectView {
   private readonly ray = new THREE.Raycaster()
   private readonly pickable = new Set<number>()
   private readonly colours: { light: string; selected: string }
+  private readonly micro: boolean
+  private readonly feetSensed: boolean
   private target = 0 // explode target, 0..1
   private hover: number | null = null
   private selected: number | null = null
@@ -60,6 +64,8 @@ export class DissectView {
   ) {
     this.stage = stage
     this.cb = cb
+    this.micro = meta.duck === 'micro'
+    this.feetSensed = !!meta.feet_sensed
     this.colours = { light: rfsColor('fg'), selected: rfsColor('accent') }
     this.tree = new BodyTree(mj, model, { dark: rfsColor('dim'), light: rfsColor('fg'), selected: rfsColor('accent') }, meta.visual_groups)
     stage.scene.add(this.tree.root)
@@ -126,7 +132,8 @@ export class DissectView {
     const cam = this.stage.camera
     const vfov = THREE.MathUtils.degToRad(cam.fov)
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * cam.aspect)
-    const dist = (r * 1.08) / Math.sin(Math.min(vfov, hfov) / 2)
+    const loose = this.stage.width < NARROW_PX && this.overlayState.labels ? NARROW_FRAME : 1
+    const dist = (r * 1.08 * loose) / Math.sin(Math.min(vfov, hfov) / 2)
     const pos = c.clone().addScaledVector(VIEW_DIR, dist)
     if (snap) {
       cam.position.copy(pos)
@@ -233,13 +240,15 @@ export class DissectView {
   private refreshLabels(): void {
     const s = this.overlayState
     const narrow = this.stage.width < NARROW_PX
+    // short names on the view; the side panel's "What it senses" carries the detail
+    this.labels.setBounds({ top: LABEL_TOP, bottom: this.micro ? (narrow ? 34 : 22) : 10 })
     const specs: LabelSpec[] = []
     if (s.labels) {
       for (const a of this.overlays.anchors) {
         const sel = a.body === this.selected
-        if (a.kind === 'imu' && s.imu) specs.push({ id: a.id, text: narrow ? (a.id === 'imu' ? 'IMU' : 'head IMU') : a.text, tone: 'fg', leader: true })
+        if (a.kind === 'imu' && s.imu) specs.push({ id: a.id, text: a.id === 'imu' ? 'IMU' : narrow ? 'Head IMU' : 'Head IMU · not observed', tone: 'fg', leader: true })
         if (a.kind === 'axis' && s.imu && !narrow) specs.push({ id: a.id, text: a.text, tone: 'muted', leader: false })
-        if (a.kind === 'foot' && s.feet) specs.push({ id: a.id, text: a.text, tone: 'fg', leader: true })
+        if (a.kind === 'foot' && s.feet) specs.push({ id: a.id, text: this.footText(a.id, narrow), tone: 'fg', leader: true })
         if (a.kind === 'joint' && s.axes && (!narrow || sel)) {
           specs.push({ id: a.id, text: humanJoint(a.text), tone: sel ? 'accent' : 'muted', leader: true })
         }
@@ -247,6 +256,13 @@ export class DissectView {
     }
     this.labels.set(specs)
     if (!s.labels) this.labels.layout(new Map(), this.stage.width, this.stage.height)
+  }
+
+  /** "Foot switch · L" where the policy reads one, "Foot contact L · sim only" where it doesn't. */
+  private footText(id: string, narrow: boolean): string {
+    const side = id.endsWith('left') ? 'L' : 'R'
+    if (narrow) return `Foot ${side}`
+    return this.feetSensed ? `Foot switch · ${side}` : `Foot contact ${side} · sim only`
   }
 
   dispose(): void {

@@ -1,6 +1,6 @@
 // src/sim/openDuckSim.ts against the Python port: fixtures/open/rollout.json is a DuckSim walk
 // (default Config: stand 1 s, then vx 0.15 m/s) with the state each control step sensed and what it
-// did. Written by `web_export.py --fixtures` into public/assets/ (gitignored), so this skips without it.
+// did. Written by `web_export.py --fixtures` into web/fixtures/ (gitignored), so this skips without it.
 //   1. teacher-forced: our physics under DuckSim's own ctrl, qpos compared at every control step
 //   2. closed loop: our sensing + TS policy from the same start; obs and action compared per step
 // RFS_PARITY_OUT=<file.json> also writes the per-step differences.
@@ -15,7 +15,8 @@ import { getMujoco, loadModel, type Mujoco } from '../src/sim/mujoco'
 import { OpenDuckSim, SIM_DT } from '../src/sim/openDuckSim'
 
 const ASSETS = resolve(import.meta.dirname, '../public/assets')
-const FIXTURE = join(ASSETS, 'fixtures', 'open', 'rollout.json')
+const FIXTURES = resolve(import.meta.dirname, '../fixtures')
+const FIXTURE = join(FIXTURES, 'open', 'rollout.json')
 const HAVE = !!manifest.ducks.open && existsSync(FIXTURE) && existsSync(join(ASSETS, 'open', manifest.ducks.open.entry))
 
 interface Step {

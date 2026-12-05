@@ -5,6 +5,7 @@ An open-ended series of robotics projects, one folder each under `projects/NN-sl
 ## Layout
 ```
 common/               shared demo kit: render · video · theme · scene · compose · cards
+common/web/           tokens.css for web pages, generated from theme.py (`make tokens`)
 projects/NN-slug/     one project: demo.py, README.md, pyproject.toml (its own deps), media/
 projects/_template/   copied by `make new`
 scripts/              render check, project scaffolding
@@ -28,6 +29,7 @@ tests/                tests for common/ (a project's own tests: projects/NN-slug
   - **Type:** IBM Plex Sans for titles and sentences, IBM Plex Mono for live numbers (`mono=True`) and small labels (`label(..., caps=True)`: uppercase, letter-spaced). Nothing smaller than 1/40 of the frame height.
   - **Shape:** square corners, no pills or rounded boxes; separation is a 1 px `LINE` hairline. The lit panel or tile gets a left `ACCENT` bar (`compose.accent_bar`, `grid(..., highlight=k)`); its text stays `FG`. Labels over footage have no background (`backing=True` only if unreadable).
   - **Charts:** horizontal grid only, mono ticks (`theme.style_axes`), lines labelled at their end (`theme.end_label`) instead of a legend, `ACCENT` on the result, a title that states the finding, one finding per image. Heatmaps use `rfs_seq` (`PANEL → ACCENT`).
+- **Web pages** (01's Duck Lab is the pattern): a project's site lives in `projects/NN-slug/web/` (Vite, React, TypeScript, Tailwind v4, shadcn/ui, npm). Styling comes only from `common/web/tokens.css`; `tests/test_style.py` fails on colour literals, Tailwind palette colours or rounded corners in web sources, and on a stale tokens.css. Large assets (meshes, policies) are not committed: an exporter writes them to the gitignored `web/public/assets/` and a committed `web/assets.json` lists each file's sha256, which the site checks as it loads. A live sim in the browser is held to the Python port with parity tests. Dev server on 127.0.0.1 only; for remote review it is shared over the owner's tailnet with `tailscale serve`, never publicly. Deploys (Vercel, assets on Cloudflare R2) need the owner's go-ahead.
 - **GIF size:** keep hero GIFs under ~5 MB. Moving cameras over the grid floor inflate GIFs, so prefer a fixed camera for the hero loop.
 - **Numbers:** never put a number in a README, card or post that wasn't measured by the code in the repo.
 - **Git:** `media/*.gif` and `media/chart.png` are committed; `*.mp4`, `vendor/` (third-party clones), `data/` and `*.parquet` are ignored.

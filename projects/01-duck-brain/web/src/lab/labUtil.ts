@@ -5,6 +5,10 @@ import { SIM_DT } from '@/sim/openDuckSim' // Open Duck's 2 ms: the default step
 /** Buttons ≥ 44 px on narrow screens (touch targets), compact on desktop. */
 export const TOUCH = 'max-[899px]:min-h-11 max-[899px]:min-w-11'
 
+/** Open Duck's walk protocol, as experiments.py runs it (STAND = 1.0 s, VX = 0.15 m/s): its
+ *  meta.json has no protocol block (the Microduck's carries meta.protocol). */
+export const OPEN_PROTOCOL = { stand_s: 1.0, vx: 0.15 }
+
 export const SPEEDS = [
   { id: 1, label: '1×' },
   { id: 0.25, label: '0.25×' },

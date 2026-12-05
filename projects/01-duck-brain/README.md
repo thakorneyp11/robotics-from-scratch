@@ -11,6 +11,24 @@
 4. Measure what each sim-vs-robot difference does, retrain both from scratch with their own training code, and test every checkpoint.
 5. Put the two side by side (`compare.py`).
 
+## Duck Lab (interactive)
+
+![Duck Lab's Walk mode: Open Duck walking, with its sense, observation, policy and act panels live](media/lab/walk.png)
+
+[`web/`](web/README.md) runs both ducks live in the browser: MuJoCo compiled to WASM, each published policy in TypeScript, in the same loop as the Python ports. In it you can:
+
+- **Dissect** a duck: explode it, click a part for its joint, servo and mass, and see where each sensor sits.
+- **Puppet** it: move each servo by hand, policy off, and watch target vs angle.
+- **Walk** it: steer, shove and drag the duck while its control loop runs on screen, step by step if you like. The experiments below are switches.
+- **Compare** them: both ducks on the protocol below, side by side, with one shove for both.
+
+```bash
+uv run --no-sync python web_export.py --duck all --fixtures   # here, in projects/01-duck-brain
+cd web && npm ci && npm run dev                                # http://127.0.0.1:5173/
+```
+
+It is not deployed yet.
+
 ## Two ducks
 
 ![comparison chart](media/chart.png)

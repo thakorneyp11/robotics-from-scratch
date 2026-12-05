@@ -22,5 +22,6 @@ projects/*/data/
 projects/*/web/node_modules/
 projects/*/web/dist/
 projects/*/web/public/assets/
+projects/*/web/fixtures/
 
 # hero.gif and chart.png ARE committed: project READMEs embed them.

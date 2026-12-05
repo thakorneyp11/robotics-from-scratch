@@ -1,5 +1,5 @@
 // src/sim/microduckSim.ts (+ bam.ts, pcg64.ts) against MicroduckSim. The fixtures are written by
-// `web_export.py --fixtures` into public/assets/fixtures/micro/ (gitignored), so this skips without them.
+// `web_export.py --fixtures` into web/fixtures/micro/ (gitignored), so this skips without them.
 //   0. the PCG64 draws, and each scene's BAM-converted model arrays vs Python's
 //   1. teacher-forced BAM: Python's state put in before every physics step; BAM's ctrl,
 //      dof_frictionloss and dof_damping compared, then mj_step from it compared (qpos)
@@ -20,7 +20,8 @@ import { getMujoco, loadModel, type Mujoco } from '../src/sim/mujoco'
 import { Pcg64 } from '../src/sim/pcg64'
 
 const ASSETS = resolve(import.meta.dirname, '../public/assets')
-const FX = join(ASSETS, 'fixtures', 'micro')
+const FIXTURES = resolve(import.meta.dirname, '../fixtures')
+const FX = join(FIXTURES, 'micro')
 const HAVE = !!manifest.ducks.micro && existsSync(join(FX, 'rollout.json')) && existsSync(join(ASSETS, 'micro', manifest.ducks.micro.entry))
 
 interface Step {

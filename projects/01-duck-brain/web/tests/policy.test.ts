@@ -1,7 +1,7 @@
 // The TS MLP (src/policy/mlp.ts) against onnxruntime: fixtures/<duck>/mlp.json holds traced
 // observations from the Python ports and onnxruntime's output for every exported policy, plus the
 // walk policy's per-layer activations from the numpy port. Written by
-// `web_export.py --fixtures` into public/assets/ (gitignored), so this skips without them.
+// `web_export.py --fixtures` into web/fixtures/ (gitignored), so this skips without them.
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -11,6 +11,7 @@ import { Mlp, type PolicyHeader } from '../src/policy/mlp'
 import { type ByteReader, loadPolicyFiles, manifest } from '../src/sim/assets'
 
 const ASSETS = resolve(import.meta.dirname, '../public/assets')
+const FIXTURES = resolve(import.meta.dirname, '../fixtures')
 const TOL = 1e-5
 
 interface MlpFixture {
@@ -33,7 +34,7 @@ function maxAbsDiff(a: ArrayLike<number>, b: ArrayLike<number>): number {
 }
 
 for (const duck of ['open', 'micro'] as const) {
-  const fixture = join(ASSETS, 'fixtures', duck, 'mlp.json')
+  const fixture = join(FIXTURES, duck, 'mlp.json')
   const have = existsSync(fixture) && !!manifest.ducks[duck]
 
   describe.skipIf(!have)(`${duck}: TS MLP vs onnxruntime`, () => {

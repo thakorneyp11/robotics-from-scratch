@@ -1,4 +1,5 @@
-// Duck Lab: the app shell. Routes on location.hash: #<duck>-<mode> (e.g. #open-dissect);
+// Duck Lab: the app shell. Routes on location.hash: #<duck>-<mode> (e.g. #open-dissect), #compare
+// (both ducks side by side); no hash lands on Open Duck's Dissect with a one-line intro;
 // #spike opens the MuJoCo WASM spike in dev builds only.
 import { lazy, Suspense, useEffect, useState } from 'react'
 
@@ -14,6 +15,7 @@ const Dissect = lazy(() => import('./lab/Dissect').then((m) => ({ default: m.Dis
 const Puppet = lazy(() => import('./lab/Puppet').then((m) => ({ default: m.Puppet })))
 const Walk = lazy(() => import('./lab/Walk').then((m) => ({ default: m.Walk })))
 const MicroWalk = lazy(() => import('./lab/MicroWalk').then((m) => ({ default: m.MicroWalk })))
+const Compare = lazy(() => import('./lab/Compare').then((m) => ({ default: m.Compare })))
 const Spike = lazy(() => import('./spike/Spike'))
 
 type Mode = 'dissect' | 'puppet' | 'walk'
@@ -28,17 +30,18 @@ const DUCKS: { id: DuckName; ready: boolean }[] = [
   { id: 'micro', ready: true },
 ]
 
-type Route = { kind: 'lab'; duck: DuckName; mode: Mode } | { kind: 'spike' }
-const DEFAULT: Route = { kind: 'lab', duck: 'open', mode: 'dissect' }
+type Route = { kind: 'lab'; duck: DuckName; mode: Mode; intro?: boolean } | { kind: 'compare' } | { kind: 'spike' }
+const LANDING: Route = { kind: 'lab', duck: 'open', mode: 'dissect', intro: true }
 
 function parse(hash: string): Route {
   if (hash === '#spike' && import.meta.env.DEV) return { kind: 'spike' }
+  if (hash === '#compare') return { kind: 'compare' }
   const m = /^#(open|micro)-(dissect|puppet|walk)$/.exec(hash)
-  if (!m) return DEFAULT
+  if (!m) return LANDING // no hash (or an unknown one)
   const duck = m[1] as DuckName
   const mode = m[2] as Mode
   const ok = DUCKS.find((d) => d.id === duck)?.ready && MODES.find((x) => x.id === mode)?.ducks.includes(duck)
-  return ok ? { kind: 'lab', duck, mode } : DEFAULT
+  return ok ? { kind: 'lab', duck, mode } : LANDING
 }
 
 function useRoute(): [Route, (r: Route) => void] {
@@ -49,13 +52,16 @@ function useRoute(): [Route, (r: Route) => void] {
     return () => window.removeEventListener('hashchange', on)
   }, [])
   const go = (r: Route) => {
-    window.location.hash = r.kind === 'spike' ? 'spike' : `${r.duck}-${r.mode}`
+    window.location.hash = r.kind === 'lab' ? `${r.duck}-${r.mode}` : r.kind
   }
   return [route, go]
 }
 
 function Header({ route, go }: { route: Route; go: (r: Route) => void }) {
   const cur = route.kind === 'lab' ? route : null
+  const compare = route.kind === 'compare'
+  const tab = (active: boolean) =>
+    cn('flex items-baseline gap-2 border-r border-border px-3 py-1.5 text-[13px] last:border-r-0 max-[899px]:min-h-11 max-[899px]:items-center', active ? 'bg-card text-foreground' : 'text-muted-foreground hover:text-foreground')
   return (
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border px-4 py-2.5">
       <div className="flex items-baseline gap-3">
@@ -71,48 +77,50 @@ function Header({ route, go }: { route: Route; go: (r: Route) => void }) {
               type="button"
               disabled={!d.ready}
               aria-pressed={active}
-              onClick={() => cur && go({ ...cur, duck: d.id })}
-              className={cn(
-                'flex items-baseline gap-2 border-r border-border px-3 py-1.5 text-[13px] last:border-r-0',
-                active ? 'bg-card text-foreground' : 'text-muted-foreground',
-                !d.ready && 'cursor-not-allowed',
-              )}
+              data-duck={d.id}
+              onClick={() => go({ kind: 'lab', duck: d.id, mode: cur?.mode ?? 'dissect' })}
+              className={cn(tab(active), !d.ready && 'cursor-not-allowed')}
             >
               {manifest.ducks[d.id]?.label ?? d.id}
               {!d.ready && <Soon />}
             </button>
           )
         })}
+        <button type="button" aria-pressed={compare} data-duck="compare" onClick={() => go({ kind: 'compare' })} className={tab(compare)}>
+          Compare
+        </button>
       </nav>
-      <nav aria-label="Mode" className="flex gap-5 min-[900px]:ml-auto">
-        {MODES.map((m) => {
-          const active = cur?.mode === m.id
-          const ready = m.ducks.includes(cur?.duck ?? 'open')
-          return (
-            <button
-              key={m.id}
-              type="button"
-              disabled={!ready}
-              aria-current={active ? 'page' : undefined}
-              data-mode={m.id}
-              onClick={() => cur && go({ ...cur, mode: m.id })}
-              className={cn(
-                '-mb-[11px] flex items-baseline gap-1.5 border-b-2 pb-2 text-[13px] max-[899px]:min-h-11 max-[899px]:items-center',
-                active ? 'border-b-foreground text-foreground' : 'border-b-transparent text-muted-foreground',
-                !ready && 'cursor-not-allowed',
-              )}
-            >
-              {m.label}
-              {!ready && <Soon />}
-            </button>
-          )
-        })}
-      </nav>
+      {!compare && (
+        <nav aria-label="Mode" className="flex gap-5 min-[900px]:ml-auto">
+          {MODES.map((m) => {
+            const active = cur?.mode === m.id
+            const ready = m.ducks.includes(cur?.duck ?? 'open')
+            return (
+              <button
+                key={m.id}
+                type="button"
+                disabled={!ready}
+                aria-current={active ? 'page' : undefined}
+                data-mode={m.id}
+                onClick={() => go({ kind: 'lab', duck: cur?.duck ?? 'open', mode: m.id })}
+                className={cn(
+                  '-mb-[11px] flex items-baseline gap-1.5 border-b-2 pb-2 text-[13px] max-[899px]:min-h-11 max-[899px]:items-center',
+                  active ? 'border-b-foreground text-foreground' : 'border-b-transparent text-muted-foreground',
+                  !ready && 'cursor-not-allowed',
+                )}
+              >
+                {m.label}
+                {!ready && <Soon />}
+              </button>
+            )
+          })}
+        </nav>
+      )}
     </header>
   )
 }
 
-function Lab({ duck, mode }: { duck: DuckName; mode: Mode }) {
+function Lab({ duck, mode, intro }: { duck: DuckName; mode: Mode; intro: boolean }) {
   const state = useDuck(duck)
   const label = manifest.ducks[duck]?.label ?? duck
   if (state.status !== 'ready') return <Loading label={label} state={state} />
@@ -129,7 +137,7 @@ function Lab({ duck, mode }: { duck: DuckName; mode: Mode }) {
       ) : mode === 'puppet' ? (
         <Puppet key="puppet" mj={state.mj} duck={state.duck} />
       ) : (
-        <Dissect key="dissect" mj={state.mj} duck={state.duck} />
+        <Dissect key="dissect" mj={state.mj} duck={state.duck} intro={intro} />
       )}
     </Suspense>
   )
@@ -146,8 +154,12 @@ export default function App() {
             <Spike />
           </Suspense>
         </div>
+      ) : route.kind === 'compare' ? (
+        <Suspense fallback={<p className="p-4 font-mono text-xs text-muted-foreground">loading…</p>}>
+          <Compare />
+        </Suspense>
       ) : (
-        <Lab duck={route.duck} mode={route.mode} />
+        <Lab duck={route.duck} mode={route.mode} intro={!!route.intro} />
       )}
     </div>
   )

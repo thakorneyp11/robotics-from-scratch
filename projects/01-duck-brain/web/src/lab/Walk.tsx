@@ -17,15 +17,15 @@ import { Stage } from '@/view/stage'
 import { IconButton, Panel, Seg, SwitchRow, Transport } from './controls'
 import { num } from './format'
 import './labHook'
-import { hzLabel, TOUCH } from './labUtil'
+import { hzLabel, OPEN_PROTOCOL, TOUCH } from './labUtil'
 import { ActPanel, ObsPanel, PolicyPanel, SensePanel } from './loop'
 import { Runner, yawOf } from './runner'
 import { Caps } from './ui'
 import { usePolicy } from './usePolicy'
 
 // the README protocol (experiments.py: STAND = 1.0 s, VX = 0.15 m/s)
-const PRESET_STAND_S = 1.0
-const PRESET_VX = 0.15
+const PRESET_STAND_S = OPEN_PROTOCOL.stand_s
+const PRESET_VX = OPEN_PROTOCOL.vx
 const SHOVES = [0.3, 0.6, 1.0] // m/s, inside training_eval's 0.3-1.0
 const RATES = [10, 12, 16] // decimation at 2 ms: 50, 41.7, 31.25 Hz
 const KEY_VX = 0.05

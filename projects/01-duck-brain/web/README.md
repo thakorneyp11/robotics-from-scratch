@@ -1,16 +1,59 @@
 # Duck Lab (web)
 
-Project 01's ducks running live in the browser: MuJoCo compiled to WASM (`@mujoco/mujoco`), drawn with three.js, UI in React + Tailwind v4 + shadcn/ui. Colours and fonts come from `common/web/tokens.css`; no colour literal belongs in `src/`.
+Project 01's two ducks, live in the browser. MuJoCo runs compiled to WASM (`@mujoco/mujoco` 4.0.1, the version the Python side runs). three.js draws it. The UI is React, Tailwind v4 and shadcn/ui. Each duck's published policy runs in TypeScript, in the same control loop as the Python ports in `ducks/`.
+
+| Route | What it does |
+|---|---|
+| `#open-dissect`, `#micro-dissect` | The duck at its home pose: explode it, click a part for its joint, servo and mass, see where each sensor sits. No hash lands here, on Open Duck, with a one-line intro. |
+| `#open-puppet`, `#micro-puppet` | A slider per servo, policy off, on a stand or on the floor. A scope shows target vs angle, with a step test. |
+| `#open-walk`, `#micro-walk` | The policy walking, with its control loop on screen: sense, observation, policy, act. Steer it, shove it, drag it, slow it down, step it. The README's experiments are switches. The Microduck has all ten of its policies. |
+| `#compare` | Both ducks side by side on the README's "Two ducks" protocol, with one clock, one shove and a table built from each duck's `meta.json`. |
+
+Colours and fonts come from `common/web/tokens.css`. No colour literal belongs in `src/`.
+
+## Run it locally
 
 ```sh
-# from projects/01-duck-brain: export the scenes, meta and policies into web/public/assets/
-uv run --no-sync python web_export.py --duck all --fixtures   # --check verifies an export
+# from projects/01-duck-brain (needs the vendor files: uv run python fetch_vendor.py --duck all)
+uv run --no-sync python web_export.py --duck all --fixtures
 # then, in web/
-npm install
-npm run dev        # http://127.0.0.1:5173/#open-dissect   (#spike: the MuJoCo spike, dev builds only)
-npm run typecheck && npm run lint && npm run test && npm run build
+npm ci
+npm run dev        # http://127.0.0.1:5173/
 ```
 
-`web_export.py` copies each duck's scene files from `vendor/` into `public/assets/<duck>/` (gitignored), checks the copy compiles to the same model, and writes `meta.json` (joints, servos, sensors, file:line sources) and each policy as a JSON header plus a float32 blob. The committed `assets.json` lists every file with its size and sha256; the page downloads against it and shows real byte progress. `--fixtures` adds `public/assets/fixtures/` (onnxruntime outputs, a sim rollout) for the tests, which skip when it is missing.
+It is not deployed yet.
 
-Routes: `#<duck>-<mode>`, e.g. `#open-dissect`. The Microduck and the Puppet and Walk modes are not built yet.
+## Tests
+
+```sh
+npm run typecheck && npm run lint && npm run test && npm run build   # in web/
+uv run --no-sync pytest projects/01-duck-brain/tests/test_web_export.py   # from the repo root
+```
+
+`npm run test` checks the TypeScript against Python. The MLP is checked against onnxruntime, and each sim against fixtures that the Python ports wrote. Those tests skip when `web/fixtures/` is missing, so run the export with `--fixtures` first.
+
+## Assets
+
+`web_export.py` copies each duck's scene files from `vendor/` into `public/assets/<duck>/`. That folder is gitignored. The exporter checks that the copy compiles to the same model. It writes `meta.json`: joints, servos, sensors, the observation layout and `file:line` sources, all read from the code and the compiled model. It writes each policy as a JSON header plus a float32 blob.
+
+The committed `assets.json` lists every file with its size and sha256, plus a version hash over all of them. The page downloads against it, shows real byte progress, and rejects any file whose sha256 doesn't match. `web_export.py --check` recompiles every exported scene and re-verifies the hashes.
+
+`--fixtures` writes `web/fixtures/` for the tests: onnxruntime outputs and sim rollouts. It sits outside `public/`, so `npm run build` copies only what the site loads into `dist/`.
+
+## How close the browser is to Python
+
+Measured by the tests in `tests/` and the checks in this branch's commits:
+
+- **MuJoCo.** WASM 4.0.1 matches native 4.0.1 to 4.4e-16 in qpos, over 2 s with ctrl held at home.
+- **Policies.** The TS MLP matches onnxruntime to 3.9e-7 for Open Duck and 1.1e-6 for all 10 Microduck policies.
+- **Open Duck, teacher-forced.** Replaying the Python rollout's ctrl matches its qpos to 1.1e-15.
+- **Microduck, teacher-forced.** With Python's targets, BAM matches per physics step: ctrl 9.2e-16, frictionloss 8.3e-16, qpos 3.9e-16. With Python's actions, the walk, `as_trained`, kick and roulade runs stay within 1.6e-10 in qpos. The `as_trained` command delay uses a PCG64 port whose draws equal numpy's.
+- **Walk speeds.** Open Duck's browser walk speeds equal Python DuckSim's under the same protocol to 7e-9 m/s. The Microduck, standing 1 s then walking at 0.3 m/s, covers 0.098546 m/s over 3–12 s in the browser and 0.098772 m/s in Python's MicroduckSim.
+
+What is not exact: the closed loop. The TS MLP differs from onnxruntime by about 1e-6, and the policy feeds its own output back in. For Open Duck, over 150 steps, obs stay within 7.0e-6 and actions within 4.6e-7. For the Microduck, the observation first differs by more than 1e-4 at control step 73, and qpos at step 112. After that the two runs walk the same way but are not the same trajectory.
+
+## Licences
+
+- **Microduck meshes:** CC BY-NC-SA 4.0, © Pollen Robotics. The credit line is pinned to every Microduck view.
+- **Microduck policies and code:** Apache-2.0.
+- **Open Duck sim files:** they come from `Open_Duck_Playground`, which has no licence file. They are not yet cleared for public hosting, so the site stays local.

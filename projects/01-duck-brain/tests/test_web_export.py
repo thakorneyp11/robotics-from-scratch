@@ -110,7 +110,7 @@ def test_blob_shapes_match_onnx(web, wx, duck):
 @pytest.mark.parametrize("duck", DUCKS)
 def test_blob_forward_matches_onnxruntime(web, wx, duck):
     assets = web / "public" / "assets"
-    fx = assets / "fixtures" / duck / "mlp.json"
+    fx = web / "fixtures" / duck / "mlp.json"
     assert fx.stat().st_size < FIXTURE_MAX_BYTES
     mlp = json.loads(fx.read_text())
     obs = np.array(mlp["obs"], dtype=np.float32)
@@ -126,13 +126,19 @@ def test_blob_forward_matches_onnxruntime(web, wx, duck):
 def test_rollout_fixture(web):
     if "open" not in DUCKS:
         pytest.skip("Open Duck vendor files missing")
-    fx = web / "public" / "assets" / "fixtures" / "open" / "rollout.json"
+    fx = web / "fixtures" / "open" / "rollout.json"
     assert fx.stat().st_size < FIXTURE_MAX_BYTES
     r = json.loads(fx.read_text())
     # the first control step runs after `decimation` physics steps: t = (k + 1) * control dt
     assert len(r["steps"]) == round(r["steps"][-1]["t"] / (r["sim_dt"] * r["decimation"]))
     s = r["steps"][0]
     assert (len(s["obs"]), len(s["action"]), len(s["ctrl"]), len(s["contacts"])) == (101, 14, 14, 2)
+
+
+def test_fixtures_outside_public(web):
+    """Fixtures are test data: never under public/, which the site build copies into dist/."""
+    assert (web / "fixtures").is_dir()
+    assert not (web / "public" / "assets" / "fixtures").exists()
 
 
 @pytest.mark.parametrize("duck", DUCKS)
@@ -153,7 +159,7 @@ MICRO_FIXTURES = ("rollout", "as_trained", "kick", "roulade", "models")
 def test_micro_fixtures(web):
     if "micro" not in DUCKS:
         pytest.skip("Microduck vendor files missing")
-    fx = web / "public" / "assets" / "fixtures" / "micro"
+    fx = web / "fixtures" / "micro"
     for name in MICRO_FIXTURES:
         assert (fx / f"{name}.json").stat().st_size < FIXTURE_MAX_BYTES, name
     r = json.loads((fx / "rollout.json").read_text())
