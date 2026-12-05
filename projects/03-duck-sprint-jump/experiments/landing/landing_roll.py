@@ -67,11 +67,12 @@ from pathlib import Path
 
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 
-import chain
-import leap_research as L
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+from ..leap import leap_research as L
+
 OUT = HERE / "data/landroll/step0"
 RANK = HERE / "data/package/landing_rank.json"
 POLICIES = HERE.parent / "01-duck-brain/vendor/microduck-policies"
@@ -601,7 +602,7 @@ def _rid(r: dict) -> str:
 
 
 def _arm_a(job: dict) -> dict:
-    import landing_rank as LR
+    from ..jump import landing_rank as LR
 
     r = job["row"]
     t = base_trial(r)
@@ -857,7 +858,7 @@ def sheet(name: str, film, scene: dict, a: dict, sc: dict, ref: int, phases, tit
     OUT, step 0's folder). t_range (step 1b-R, keyword-only): (t0, t1, dt) in place of SHEET_T."""
     from common import compose, theme, video
 
-    import leap_media as lm
+    from ..leap import leap_media as lm
 
     h, w = SHEET_TILE
     t0, t1, dt = SHEET_T if t_range is None else t_range
@@ -898,7 +899,7 @@ def sheet(name: str, film, scene: dict, a: dict, sc: dict, ref: int, phases, tit
 
 
 def sheets_mode() -> None:
-    from kit02 import media as m02
+    from ..core.kit02 import media as m02
 
     sz = stand_z()
     arm_a = {r["id"]: r for r in _jsonl(OUT / "arm_a.jsonl")}

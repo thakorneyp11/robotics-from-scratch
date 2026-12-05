@@ -51,7 +51,8 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
+from ..core.paths import HERE
+
 STEP1B = HERE / "data/landroll/step1b"
 STEP1B_2A5 = HERE / "data/landroll/step1b_2a5"
 DEMO_2A5 = dict(max_current=2.5, bank="landing_e4", outcome=True)  # Rfs-LandRoll2-2A5-Demo

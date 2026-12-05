@@ -3,19 +3,19 @@
 #   select: every exported checkpoint of RUN on the CPU phase-mixed grid at 25 cm, seeds
 #           300-304 + 310-314 pooled (130 trials); best = most stayed (ties: the later iteration)
 #   report: the chosen ONNX on fresh seeds 315-319 and 320-324 at 20 / 25 / 30 cm
-#   projects/03-duck-sprint-jump/jump_spot_select.sh select leapspot2_1a75 [CURRENT]
-#   projects/03-duck-sprint-jump/jump_spot_select.sh report leapspot2_1a75 ITER [CURRENT]
+#   projects/03-duck-sprint-jump/scripts/jump_spot_select.sh select leapspot2_1a75 [CURRENT]
+#   projects/03-duck-sprint-jump/scripts/jump_spot_select.sh report leapspot2_1a75 ITER [CURRENT]
 set -u
 MODE=$1 RUN=$2
 export PATH="$HOME/.local/bin:$PATH"
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"  # the project folder
 cd "$HERE" || exit 1
 OUT=data/eval/$RUN
 mkdir -p "$OUT"
 grid() {  # ONNX WIDTH SEED0 NAME [CURRENT]
   local cur=()
   [ -n "${5:-}" ] && cur=(--current "$5")
-  systemd-run --user --scope -q -p MemoryMax=10G uv run --no-sync python leap_research.py lip \
+  systemd-run --user --scope -q -p MemoryMax=10G uv run --no-sync python -m experiments.leap.leap_research lip \
     --procs 12 --onnx "$1" --width "$2" --seed0 "$3" --name "$4" "${cur[@]}"
 }
 if [ "$MODE" = select ]; then

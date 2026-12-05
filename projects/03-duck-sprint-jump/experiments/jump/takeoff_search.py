@@ -34,12 +34,12 @@ import multiprocessing as mp
 import os
 import time
 from dataclasses import replace
-from pathlib import Path
 
-import chain
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+
 # TAKEOFF_WIDE=1: offsets up to 1.4 rad (legs) / 2.0 rad (head), restarts seeded from the narrow
 # search's best (rescaled): were the narrow runs' push offsets pinned at their bounds limiting?
 WIDE = os.environ.get("TAKEOFF_WIDE") == "1"
@@ -214,7 +214,7 @@ def best_params() -> dict:
 
 # --- the gate: the phase-mixed CPU grid at 25 / 30 cm ------------------------------------------
 def _gate_one(job) -> dict:
-    import leap_research as L
+    from ..leap import leap_research as L
 
     params, width, runup, seed = job
     t = trial(params, width, runup, seed, record=True)
@@ -261,9 +261,9 @@ def film(width: float, seed_runup: str) -> None:
     import common  # noqa: F401  (MUJOCO_GL before mujoco)
     from common import compose, video
 
-    import leap_media as lm
-    import leap_research as L
-    from kit02 import media as m02
+    from ..core.kit02 import media as m02
+    from ..leap import leap_media as lm
+    from ..leap import leap_research as L
 
     runup, seed = seed_runup.split(":")
     p = tuple(best_params()["best"]["params"])

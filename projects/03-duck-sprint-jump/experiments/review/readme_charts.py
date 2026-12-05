@@ -29,7 +29,8 @@ from common import theme
 
 import matplotlib.pyplot as plt
 
-HERE = Path(__file__).resolve().parent
+from ..core.paths import HERE
+
 DATA = HERE / "data"
 CAND = DATA / "review/candidates"
 MEDIA = HERE / "media"

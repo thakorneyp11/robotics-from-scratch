@@ -2,14 +2,14 @@
 # Step 0 of the real jump, part B (CPU only): the trained leaps and the sprint scored as jumps,
 # then per sprint the head-locked and head-free body-program searches and their width checks.
 #   systemd-run --user --unit duck-jump0-run -p MemoryMax=16G \
-#     projects/03-duck-sprint-jump/jump0_pipeline.sh
+#     projects/03-duck-sprint-jump/scripts/jump0_pipeline.sh
 set -u
 export PATH="$HOME/.local/bin:$PATH"  # systemd user units do not have uv on PATH
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"  # the project folder
 cd "$HERE" || exit 1
 mkdir -p data/jump0
 LOG=data/jump0/run.log
-J="uv run --no-sync python jump_ceiling.py"
+J="uv run --no-sync python -m experiments.jump.jump_ceiling"
 if [ ! -f data/jump0/baseline.json ]; then
   echo "$(date '+%F %T') baseline" >> "$LOG"
   $J baseline --procs 16 > data/jump0/baseline.txt 2>&1

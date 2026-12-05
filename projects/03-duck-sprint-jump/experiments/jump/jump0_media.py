@@ -29,15 +29,15 @@ from pathlib import Path
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 from common import compose, paths, render, theme, video
 
-import chain
-import jump_ceiling as jc
-import leap_media as lm
 import numpy as np
 from ducks import microduck as md
-from kit02 import media as m02
-from kit02 import story as st
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.kit02 import media as m02
+from ..core.kit02 import story as st
+from ..leap import leap_media as lm
+from . import jump_ceiling as jc
+
 OUT = paths.media_dir(__file__) / "jump0"
 STORED = jc.OUT / "standgap_rise_feet_distance_feet.json"
 OBJ = "distance_feet"

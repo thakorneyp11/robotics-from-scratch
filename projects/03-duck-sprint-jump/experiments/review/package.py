@@ -20,9 +20,9 @@ import json
 import zipfile
 from pathlib import Path
 
-import sprint_results as rs
+from ..core.paths import HERE
+from ..sprint import sprint_results as rs
 
-HERE = Path(__file__).resolve().parent
 MEDIA, DATA = HERE / "media", HERE / "data"
 OUT = DATA / "package"
 SLUG = "rfs-03-duck-sprint-jump"

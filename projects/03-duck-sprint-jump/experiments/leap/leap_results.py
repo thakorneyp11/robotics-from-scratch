@@ -17,14 +17,14 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing as mp
-from pathlib import Path
 
-import chain
-import leap_geometry as lg
 import pandas as pd
-from feasibility import RUNS
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+from . import leap_geometry as lg
+from .feasibility import RUNS
+
 OUT = HERE / "data/leap"
 SELECT_R = 1.2
 SELECT_SEEDS = (0, 1, 2)

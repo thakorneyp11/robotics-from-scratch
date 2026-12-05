@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import sys
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 
@@ -35,7 +34,8 @@ import pandas as pd
 from ducks import microduck as md
 from fetch_vendor import MICRO_POLICIES
 
-HERE = Path(__file__).resolve().parent
+from ..core.paths import HERE
+
 DATA = HERE / "data"
 OUT = DATA / "sprint.parquet"
 TRAIN01 = HERE.parent / "01-duck-brain" / "data" / "micro" / "training"

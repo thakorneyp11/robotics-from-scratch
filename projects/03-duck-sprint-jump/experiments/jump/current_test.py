@@ -32,11 +32,12 @@ import multiprocessing as mp
 import sys
 from pathlib import Path
 
-import chain
-import leap_research as L
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+from ..leap import leap_research as L
+
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
 OUT = HERE / "data/research/current"
 HI = 2.5
@@ -54,7 +55,7 @@ def amps(a: float) -> str:
 
 # --- 1. standing head-throw -------------------------------------------------------------------
 def stand(procs: int) -> None:
-    import jump_ceiling as J
+    from . import jump_ceiling as J
 
     OUT.mkdir(parents=True, exist_ok=True)
     L.BL_LIMITS = (HI,)
@@ -311,21 +312,21 @@ def report_hipshare() -> None:
 
 # --- 5. the per-leg running take-off search at 2.5 A ---------------------------------------------
 def _eval_hi(job):
-    import takeoff_search as ts
+    from . import takeoff_search as ts
 
     ts.AMPS = HI
     return ts._eval(job)
 
 
 def _gate_hi(job):
-    import takeoff_search as ts
+    from . import takeoff_search as ts
 
     ts.AMPS = HI
     return ts._gate_one(job)
 
 
 def search(procs: int) -> None:
-    import takeoff_search as ts
+    from . import takeoff_search as ts
 
     ts.AMPS = HI
     ts.OUT = OUT / "takeoff"

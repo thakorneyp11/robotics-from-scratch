@@ -24,14 +24,14 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing as mp
-from pathlib import Path
 
-import chain
-import leap_geometry as lg
 import numpy as np
 import pandas as pd
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+from . import leap_geometry as lg
+
 OUT = HERE / "data/leap"
 RUNS = {  # leap run -> (sprint ONNX it is chained to, amps)
     "leap_upright_1a0": ("data/training/sprint_upright_1a0/iter_0800.onnx", 1.0),

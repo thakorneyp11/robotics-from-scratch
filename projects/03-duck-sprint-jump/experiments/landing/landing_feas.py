@@ -71,13 +71,14 @@ from pathlib import Path
 
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 
-import chain
-import landing_bank as B
-import landing_gate1a as G
-import landing_roll as LR
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+from . import landing_bank as B
+from . import landing_gate1a as G
+from . import landing_roll as LR
+
 OUT = HERE / "data/landroll/feas"
 ARM_A = HERE / "data/landroll/step1b/e3_arm_a.jsonl"
 CONTROLS = ("e3|317|1.205", "e3|318|1.2")
@@ -615,7 +616,7 @@ def neighbours_mode(procs: int) -> None:
 def sheet_mode(variant: str, lid: str, name: str) -> None:
     """A contact sheet (landing_roll.sheet) of a landing's result row (passed or best) of
     `variant`, or of roulade alone (variant "base"). Render with LIBGL_ALWAYS_SOFTWARE=1 (CPU)."""
-    from kit02 import media as m02
+    from ..core.kit02 import media as m02
 
     A = stayed()[lid]
     params, bk = None, None

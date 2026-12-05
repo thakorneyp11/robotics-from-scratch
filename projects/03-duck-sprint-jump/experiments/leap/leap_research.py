@@ -29,10 +29,11 @@ import multiprocessing as mp
 import sys
 from pathlib import Path
 
-import chain
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
 OUT = HERE / "data/research"
 G = 9.81
@@ -60,7 +61,7 @@ CONFIGS = {
 def _trial_of(cfg: dict, width: float, seed: int) -> chain.Trial:
     kw = {k: v for k, v in cfg.items() if k not in ("runup", "sprint", "partb", "max_current")}
     if "partb" in cfg:
-        import jump_ceiling as J
+        from ..jump import jump_ceiling as J
 
         best = J.best_run(cfg["partb"], "head")["best"]
         kw.update(residual=tuple(best["params"]), trigger=J.TRIGGER)
@@ -265,7 +266,8 @@ BL_LIMITS = (1.75, 1.0)
 
 def _bl_init():
     import ceiling as C
-    import jump_ceiling as J
+
+    from ..jump import jump_ceiling as J
 
     make = C.make_bench
     C.make_bench = lambda backlash=False: make(backlash=True)
@@ -276,7 +278,7 @@ def _bl_init():
 def standbl(procs: int, *, arm: str = "head") -> None:
     """arm "locked" (keyword-only): the same search with neck and head held at stance (the
     head params 0, jump_ceiling.stand_run's locked arm); its files get the "locked_" tag."""
-    import jump_ceiling as J
+    from ..jump import jump_ceiling as J
 
     J.OUT = OUT / "standbl"
     tasks = [dict(limit=lim, seed=s, objective="distance_feet", arm=arm)
@@ -300,7 +302,8 @@ def standbl(procs: int, *, arm: str = "head") -> None:
 
 def _rescore(lim: float) -> dict:
     import ceiling as C
-    import jump_ceiling as J
+
+    from ..jump import jump_ceiling as J
 
     src = J.OUT
     J.OUT = HERE / "data/jump0"
@@ -518,8 +521,9 @@ def _standgap_bl(job) -> dict:
     """KNOWN BROKEN for as-trained (at=True): identical outcomes at 1.0 and 1.75 A (vz -0.77),
     so the program does not reach the servos there; only the reference rows are meaningful."""
     import gap_scene as gs
-    import jump_ceiling as J
     from ducks import microduck as md
+
+    from ..jump import jump_ceiling as J
 
     params, lim, width, toe, at = job
     build, cfg = gs.build, md.Config
@@ -534,7 +538,7 @@ def _standgap_bl(job) -> dict:
 
 
 def standgap_bl(procs: int) -> None:
-    import jump_ceiling as J
+    from ..jump import jump_ceiling as J
 
     J.OUT = OUT / "standbl"
     jobs = []

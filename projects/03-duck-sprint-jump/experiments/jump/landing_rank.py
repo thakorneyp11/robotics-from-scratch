@@ -21,15 +21,15 @@ import argparse
 import json
 import math
 import multiprocessing as mp
-from pathlib import Path
 
 import common  # noqa: F401  (headless GL setup; import before mujoco)
 
-import chain
-import leap_research as L
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+from ..leap import leap_research as L
+
 OUT = HERE / "data/package/landing_rank.json"
 RUNS = {"e3": ("leapspot2_1a75", 1500, 1.75), "e4": ("leapspot2_2a5_demo", 700, 2.5)}
 WIDTHS = (0.20, 0.25, 0.30)

@@ -32,7 +32,7 @@ from test_leap_jump import (
     run_up,
 )
 
-LANDING_ROLL = Path(__file__).resolve().parents[2] / "landing_roll.py"
+LANDING_ROLL = Path(__file__).resolve().parents[2] / "experiments/landing/landing_roll.py"
 
 
 # --- the attitude measure is landing_roll's ------------------------------------------------------

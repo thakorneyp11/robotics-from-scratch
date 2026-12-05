@@ -15,7 +15,12 @@ metrics.jsonl, and data/training/<run name>.log. Warm start: 01's VelStand (iter
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+if not __package__:  # run by path: train_jumps --launch re-runs this file from the vendor folder
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    __package__ = "experiments.sprint"
+
+from ..core.paths import HERE  # noqa: E402
+
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
 import train_jumps as tj  # noqa: E402
 

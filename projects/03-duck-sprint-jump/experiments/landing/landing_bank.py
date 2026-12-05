@@ -60,13 +60,14 @@ from pathlib import Path
 
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 
-import chain
-import landing_gate1a as G
-import landing_roll as LR
-import leap_research as L
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+from ..leap import leap_research as L
+from . import landing_gate1a as G
+from . import landing_roll as LR
+
 OUT = HERE / "data/landroll/step1b"
 E3 = "data/training/leapspot2_1a75/iter_1500.onnx"
 # step 1b-D, DEMO ONLY (sim only; the real XL330 may not take 2.5 A): E4 at 2.5 A
@@ -412,7 +413,7 @@ def sheet_mode(onnx: str | None, name: str, *, out: Path = OUT, leap: str = E3,
     typical trial (_sheet_picks), re-run in the chain with the roll ONNX at the hand-off, scored
     again (must match the cache) -> <out>/sheets/<name>_{best,typical}.png (out default step1b)
     leap / leap_key / amps (step 1b-D, keyword-only): as gate_mode's."""
-    from kit02 import media as m02
+    from ..core.kit02 import media as m02
 
     sz = LR.stand_z()
     A = {r["id"]: r for r in LR._jsonl(out / f"{leap_key}_arm_a.jsonl")}
@@ -579,7 +580,7 @@ def sheet_r_mode(onnx: str | None, name: str, *, out: Path = OUT_R, w: float = R
     match the cache) -> <out>/sheets/<name>_<w>_{best,typical}.png, frames R_SHEET_T."""
     import functools
 
-    from kit02 import media as m02
+    from ..core.kit02 import media as m02
 
     sz = LR.stand_z()
     A = {r["id"]: r for r in LR._jsonl(out / f"e3_{_wk(w)}_arm_a.jsonl")}

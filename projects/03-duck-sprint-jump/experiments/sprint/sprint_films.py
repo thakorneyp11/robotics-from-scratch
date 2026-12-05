@@ -33,22 +33,25 @@ from pathlib import Path
 import common  # noqa: F401  (headless GL setup; import before mujoco)
 from common import compose, render, theme, video
 
-import limits
 import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
 import onnx
 import pandas as pd
-import sprint_media as sm
-import sprint_replay as sr
-import sprint_results as rs
 from ducks import microduck as md
-from kit02 import media as m02
-from kit02 import story as st
 from matplotlib.patches import Rectangle
 from onnx import numpy_helper
 
+from ..core import limits
+from ..core.kit02 import media as m02
+from ..core.kit02 import story as st
+from . import sprint_media as sm
+from . import sprint_replay as sr
+from . import sprint_results as rs
+
 HERE = sm.HERE
+EXP = HERE / "experiments"  # the moved sources, read by path
+SPRINT = EXP / "sprint"
 MEDIA = sm.MEDIA  # 03's media/ (story.MEDIA is 02's)
 DATA = HERE / "data"
 TASKS = HERE / "rfs_sprint_tasks" / "tasks"
@@ -545,7 +548,7 @@ def explainer_chapters(quick: bool) -> list[st.Chapter]:
     t_end = max(tt + sr.EPISODE_S - out["dt"], tk + 0.4)  # the skill window ends here
     q = 0.4 if quick else 1.0
     sec = 3.0 if quick else 9.0
-    rp = HERE / "sprint_replay.py"
+    rp = SPRINT / "sprint_replay.py"
 
     def approach(overlay=None):
         return lambda: explainer_clip(d, tk - 0.1 * q, tk + 1e-3, 0.05, overlay)
@@ -620,7 +623,10 @@ def explainer_chapters(quick: bool) -> list[st.Chapter]:
             "Each XL330 drives to its target, but its current (so its torque) is capped at the "
             "real robot's limit; at speed the motor's voltage caps it too. Orange: the servos "
             "on that envelope now.",
-            [fn_ref(MICRO, "_physics_step"), fn_ref(HERE / "limits.py", "envelope")],
+            [
+                fn_ref(MICRO, "_physics_step"),
+                fn_ref(EXP / "core/limits.py", "envelope"),
+            ],
             approach(ov_servos(d)),
             body_servos(d),
             seconds=sec,
@@ -681,8 +687,8 @@ def ch_question(sec: float) -> st.Chapter:
         f"How fast can the {facts()['mass']:.2f} kg Microduck run on its real "
         f"{amps_s(rs.RUNS[sm.main_run()]['amps'])} A servos? Every walk policy we "
         "have was trained to track a gentle speed, not to go fast.",
-        [fn_ref(HERE / "sprint.py", "main"),
-         fn_ref(HERE / "sprint_results.py", "existing_summary")],
+        [fn_ref(SPRINT / "sprint.py", "main"),
+         fn_ref(SPRINT / "sprint_results.py", "existing_summary")],
         lambda: repeat(lambda: st.film_clip(f, tt - 0.3, tt + 5.0, sm.CAM), sec),
         body, seconds=sec, key=lambda c: 0,
     )  # fmt: skip
@@ -731,7 +737,7 @@ def ch_reward(sec: float) -> st.Chapter:
 
 
 def ch_training(sec: float) -> st.Chapter:
-    train = HERE / "train_sprint.py"
+    train = SPRINT / "train_sprint.py"
     envs, iters = kwarg(train, r"num_envs=(\d+)"), kwarg(train, r"iterations=(\d+)")
     warm = kwarg(train, r"model_(\d+)\.pt")
     ms = {k: metrics(k) for k in sm.runs()}
@@ -767,7 +773,7 @@ def ch_training(sec: float) -> st.Chapter:
         "Training",
         "PPO on the GPU, starting from the walk-and-stand policy. The progress reward climbs as "
         "the gait turns into a run; every checkpoint is exported and replayed on the CPU.",
-        [ref(train, r"^_SPRINT", "_SPRINT"), fn_ref(HERE / "sprint_results.py", "build")],
+        [ref(train, r"^_SPRINT", "_SPRINT"), fn_ref(SPRINT / "sprint_results.py", "build")],
         lambda: chart_still(MEDIA / "training_chart.png", sec),
         body, seconds=sec, key=lambda c: 0,
     )  # fmt: skip
@@ -848,7 +854,7 @@ def ch_gait(sec: float, quick: bool) -> st.Chapter:
         f"Slow motion, {slow:g}x real time, over the sprint's fastest second. "
         + ("What the policy chose when any pose was allowed:" if not rs.RUNS[run]["upright"]
            else "The upright gait:"),
-        [fn_ref(HERE / "sprint_metrics.py", "summarise"), fn_ref(HERE / "sprint_media.py",
+        [fn_ref(SPRINT / "sprint_metrics.py", "summarise"), fn_ref(SPRINT / "sprint_media.py",
                                                                     "top_window")],
         lambda: repeat(clip, sec), body, seconds=sec, key=lambda c: c.k,
     )  # fmt: skip
@@ -907,7 +913,7 @@ def ch_limits(sec: float, quick: bool) -> st.Chapter:
         "What caps it",
         "Each servo's torque against the XL330's own limit at its speed: a current cap, then the "
         "motor's voltage line. A sprint spends much of its time on that envelope.",
-        [fn_ref(HERE / "limits.py", "analyse"), fn_ref(HERE / "limits.py", "envelope")],
+        [fn_ref(EXP / "core/limits.py", "analyse"), fn_ref(EXP / "core/limits.py", "envelope")],
         clip, body, seconds=sec, key=lambda c: 0,
     )  # fmt: skip
 
@@ -974,7 +980,8 @@ def ch_sims(sec: float) -> st.Chapter:
     return st.Chapter(
         "Two CPU sims disagree",
         text,
-        [fn_ref(HERE / "sprint_replay.py", "_config"), fn_ref(HERE / "sprint_results.py", "build")],
+        [fn_ref(SPRINT / "sprint_replay.py", "_config"),
+         fn_ref(SPRINT / "sprint_results.py", "build")],
         lambda: repeat(lambda: race_clip(cells, 4.0), sec),
         body, seconds=sec, key=lambda c: 0, text_width=52,
     )  # fmt: skip
@@ -1029,7 +1036,7 @@ def ch_recap(sec: float) -> st.Chapter:
         "Recap and next step",
         "Pay only for new forward ground, keep the real current limit, pick the fastest "
         "checkpoint in the training-like CPU sim. Left: media/chart.png.",
-        [fn_ref(HERE / "sprint_media.py", "chart"), fn_ref(HERE / "momentum.py", "main")],
+        [fn_ref(SPRINT / "sprint_media.py", "chart"), fn_ref(SPRINT / "momentum.py", "main")],
         lambda: chart_still(MEDIA / "chart.png", sec),
         body, seconds=sec, key=lambda c: 0,
     )  # fmt: skip
@@ -1183,8 +1190,11 @@ def stack_map(path: Path = MEDIA / "stack_map.png") -> Path:
     amps = rs.RUNS[run]["amps"]
     nt = net(rs.onnx(run, it))
     mt = limits.motor()
-    rp, res_ = HERE / "sprint_replay.py", HERE / "sprint_results.py"
-    train = HERE / "train_sprint.py"
+    rp, res_ = (
+        SPRINT / "sprint_replay.py",
+        SPRINT / "sprint_results.py",
+    )
+    train = SPRINT / "train_sprint.py"
     obs = " · ".join(f"{NAMES[k]} {n}" for k, n in md.OBS_SLICES)
     hz = 1 / CTRL_DT
     onnx_rel = Path(rs.onnx(run, it)).relative_to(HERE).as_posix()
@@ -1203,7 +1213,7 @@ def stack_map(path: Path = MEDIA / "stack_map.png") -> Path:
          ref(MICRO, r"target = self.default_pose", "target"), False),
         (f"BAM XL330 servos at {amps_s(amps)} A", f"kt {mt['kt']:.3f} N m/A, R {mt['R']:.2f} ohm, "
          f"{mt['V']:g} V: at most {mt['kt'] * amps:.3f} N m, no load {mt['no_load']:.1f} rad/s",
-         f"{fn_ref(MICRO, '_physics_step')} · {fn_ref(HERE / 'limits.py', 'envelope')}", False),
+         f"{fn_ref(MICRO, '_physics_step')} · {fn_ref(EXP / 'core/limits.py', 'envelope')}", False),
         ("Physics", f"MuJoCo, {1000 * md.SIM_DT:.0f} ms steps x {md.DECIMATION} per control "
          f"step, +/-{facts()['play']:.0f} deg backlash, floor contacts",
          fn_ref(MICRO, "MicroduckSim"), False),
@@ -1224,7 +1234,7 @@ def stack_map(path: Path = MEDIA / "stack_map.png") -> Path:
         ("train_sprint.py", f"PPO, {envs} envs, {iters} iterations, export every {every}; "
          f"from VelStand it {warm}", ref(train, r"^_SPRINT", "_SPRINT")),
         ("eval_sprint.py", f"GPU eval per checkpoint: {genvs} envs x one "
-         f"{const(ENV_CFG, 'EPISODE_LENGTH_S'):g} s episode", fn_ref(HERE / "eval_sprint.py",
+         f"{const(ENV_CFG, 'EPISODE_LENGTH_S'):g} s episode", fn_ref(SPRINT / "eval_sprint.py",
                                                                   "rollout")),
         ("sprint_replay.py", f"CPU BAM replay as a triggered skill, 2 sims x {len(rs.SEEDS)} "
          "seeds", fn_ref(rp, "run")),

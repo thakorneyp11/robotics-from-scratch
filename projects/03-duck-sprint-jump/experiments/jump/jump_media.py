@@ -34,19 +34,21 @@ from pathlib import Path
 import common  # noqa: F401  (headless GL setup; import before mujoco)
 from common import compose, theme, video
 
-import chain
-import leap_geometry as lg
-import leap_media as lm
-import leap_research as L
 import matplotlib.pyplot as plt
 import numpy as np
-import sprint_films as sf
-import sprint_media as sm  # noqa: F401  (sets 02's film kit project number to 03)
-from kit02 import media as m02
-from kit02 import story as st
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.kit02 import media as m02
+from ..core.kit02 import story as st
+from ..core.paths import HERE
+from ..leap import leap_geometry as lg
+from ..leap import leap_media as lm
+from ..leap import leap_research as L
+from ..sprint import sprint_films as sf
+from ..sprint import sprint_media as sm  # noqa: F401  (sets 02's film kit project number to 03)
+
 DATA = HERE / "data"
+EXP = HERE / "experiments"  # the moved sources, read by path
 OUT = HERE / "media/jump"
 PKG = DATA / "package"
 SLUG = "rfs-03-duck-sprint-jump-jump"
@@ -823,7 +825,7 @@ def explainer_chapters(d: dict) -> list[st.Chapter]:
         st.txt(ax, 24, y + 104, met, 13, theme.MUTED, mono=True)
 
     key = lambda c: c.p  # noqa: E731
-    gc = HERE / "chain.py"
+    gc = EXP / "core/chain.py"
     return [
         st.Chapter("Run-up", f"The 1.75 A sprint policy runs from {o['runup']:g} m. At a live "
                    f"distance of {lg.D_SWITCH:g} m the leap policy takes over; it sees that "
@@ -871,7 +873,7 @@ def research_numbers() -> dict:
     lip = (rd / "lip.log").read_text().splitlines()
     cur = (rd / "current/report.log").read_text()
     stall = re.search(r"R ([\d.]+) ohm, kt ([\d.]+), vin ([\d.]+) V", Path(
-        HERE / "current_test.py").read_text())  # fmt: skip
+        EXP / "jump/current_test.py").read_text())  # fmt: skip
     return dict(v2_fail=dict(kv.split(":") for kv in v2), budget=bud, lip=lip[1:9], cur=cur,
                 R=float(stall[1]), kt=float(stall[2]), vin=float(stall[3]))  # fmt: skip
 
@@ -942,7 +944,7 @@ def how_chapters() -> list[st.Chapter]:
         st.Chapter("What counts as a jump", "Up at take-off, every part off the ground, the "
                    "first touch on the far platform's top (any part), and not a fall that strikes "
                    "a pit face and gets across. Measured every 5 ms from MuJoCo contacts.",
-                   [sf.fn_ref(HERE / "chain.py", "jump_quality")], slow(o4),
+                   [sf.fn_ref(EXP / "core/chain.py", "jump_quality")], slow(o4),
                    text_body([f"this 2.5 A demo trial: take-off vz {s4['jq_vz_to']:+.2f} m/s, "
                               f"flight {s4['jq_flight_s'] * 1000:.0f} ms, first touch "
                               f"{s4['jq_first']}, rise {s4['jq_rise'] * 100:.2f} cm, stayed "
@@ -1014,8 +1016,8 @@ def how_it_works() -> Path:
 
 # --- skills: the jump stage's stack ---------------------------------------------------------
 def stack_map() -> Path:
-    gc, rr = HERE / "chain.py", HERE / "leap_research.py"
-    sel = HERE / "jump_spot_select.sh"
+    gc, rr = EXP / "core/chain.py", EXP / "leap/leap_research.py"
+    sel = HERE / "scripts/jump_spot_select.sh"
     rows_ = [
         ("Sprint (1.75 A, it 1499)", "the frozen run-up policy, twist vx 0.4",
          "data/training/sprint_any_1a75/iter_1499.onnx", False),
@@ -1119,7 +1121,8 @@ def package() -> list[Path]:
         "artifacts": [(J / n, n) for n in ("hero.gif", "hero_1a75.gif", "long.mp4", "chart.png")]
         + [(p, f"stills/{p.name}") for p in sorted((J / "stills").glob("*.png"))]
         + [(p, p.relative_to(HERE).as_posix()) for p in logs + reps + research if p.exists()]
-        + [(RANK, "data/package/landing_rank.json"), (HERE / "landing_rank.py", "landing_rank.py")],
+        + [(RANK, "data/package/landing_rank.json"),
+           (EXP / "jump/landing_rank.py", "landing_rank.py")],
         "training": [(J / n, n) for n in ("training.mp4", "training.gif", "training_chart.png")]
         + train + [(DATA / f"eval/{RUNS[k]['run']}/select.log",
                     f"data/eval/{RUNS[k]['run']}/select.log") for k in ("e3", "e4")],

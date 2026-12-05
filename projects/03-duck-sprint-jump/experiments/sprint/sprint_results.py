@@ -35,10 +35,12 @@ import common  # noqa: F401
 
 import numpy as np
 import pandas as pd
-import sprint_replay as sr
 
-HERE = Path(__file__).resolve().parent
+from ..core.paths import HERE
+from . import sprint_replay as sr
+
 DATA = HERE / "data"
+EXP = HERE / "experiments"  # the moved sources, read by path
 TRAIN = DATA / "training"
 EVAL = DATA / "eval"
 REPLAY = DATA / "replay"
@@ -108,7 +110,7 @@ def gpu_command(key: str) -> list[str] | None:
         return None
     cmd = ["systemd-run", "--user", f"--unit=duck-eval-{key}", "--collect",
            "--property=MemoryMax=8G", "--wait", "--pipe", f"--working-directory={MICRO_RL}",
-           str(VPY), str(HERE / "eval_sprint.py"), "--task", RUNS[key]["task_id"],
+           str(VPY), str(EXP / "sprint/eval_sprint.py"), "--task", RUNS[key]["task_id"],
            "--run", str(log_dir(key)), "--envs", "64", "--out", str(EVAL / key)]  # fmt: skip
     if todo:
         cmd += ["--iters", *map(str, todo)]
@@ -209,7 +211,7 @@ def build(workers: int = 6) -> tuple[pd.DataFrame, dict]:
 
 def limits_summary(summary: dict) -> dict:
     """limits.analyse for each run's best checkpoint and for the baseline, seed 0, both sims."""
-    import limits
+    from ..core import limits
 
     out = {"motor": limits.motor()}
     for key, r in summary["runs"].items():

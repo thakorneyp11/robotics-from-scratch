@@ -26,13 +26,13 @@ The GPU task maps the columns to its own joints BY NAME (mdp_leap.load_reference
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+from ..core.paths import HERE
+
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
-import jump_ceiling as jc  # noqa: E402
+from . import jump_ceiling as jc  # noqa: E402
 
 OUT = HERE / "data/reference"
 TAIL_S = 0.2  # sampled past take-off: the throw's follow-through into the flight

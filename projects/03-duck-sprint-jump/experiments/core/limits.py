@@ -71,7 +71,7 @@ def analyse(out: dict, i_max: float | None) -> list[dict]:
 
 
 def main() -> None:
-    import sprint_replay as sr
+    from ..sprint import sprint_replay as sr
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--onnx")

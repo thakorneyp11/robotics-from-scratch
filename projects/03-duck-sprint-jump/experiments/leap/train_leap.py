@@ -27,11 +27,16 @@ metrics.jsonl, and data/training/<run name>.log.
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+if not __package__:  # run by path: train_jumps --launch re-runs this file from the vendor folder
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    __package__ = "experiments.leap"
+
+from ..core.paths import HERE  # noqa: E402
+
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
-sys.path.insert(0, str(HERE))
-import record_bank as rb  # noqa: E402
 import train_jumps as tj  # noqa: E402
+
+from . import record_bank as rb  # noqa: E402
 
 _LEAP = dict(num_envs=4096, iterations=1500, every=100, warm_start=True)
 

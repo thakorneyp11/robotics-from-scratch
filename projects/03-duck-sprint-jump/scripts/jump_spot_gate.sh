@@ -3,12 +3,12 @@
 # (a) the GPU width grid over its checkpoints (eval_leap.py grid, iteration 0 = the warm-started
 # v2 leap), (b) the CPU phase-mixed grid (leap_research.py lip: run-up 1.200-1.260 m step 5 mm x
 # seeds 300-304 = 65 trials, as-trained, 1.75 A) at 25 cm on the last and the iteration-0 ONNX.
-#   projects/03-duck-sprint-jump/jump_spot_gate.sh leapspot_1a75_pilot
+#   projects/03-duck-sprint-jump/scripts/jump_spot_gate.sh leapspot_1a75_pilot
 # PASS = stayed >= 16/65 AND up take-offs with x0 in [2, 5) cm >= 16/65 AND no NaN.
 set -u
 RUN=$1 TASK=${2:-leapspot_1a75} WIDTH=${3:-0.25}
 export PATH="$HOME/.local/bin:$PATH"
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"  # the project folder
 PY="$HERE/../01-duck-brain/vendor/microduck_rl/.venv/bin/python"
 cd "$HERE" || exit 1
 while systemctl --user list-units --type=service --state=active --plain --no-legend 'duck-leap*' \
@@ -20,7 +20,7 @@ LAST=$(echo $ITERS | awk '{print $NF}')
 OUT=data/eval/$RUN
 mkdir -p "$OUT"
 echo "$(date '+%F %T') GPU grid over $ITERS" > "$OUT/gate.log"
-systemd-run --user --scope -q -p MemoryMax=20G "$PY" eval_leap.py grid --task "$TASK" \
+systemd-run --user --scope -q -p MemoryMax=20G "$PY" -m experiments.leap.eval_leap grid --task "$TASK" \
   --run "$RUNDIR" --iters $ITERS --out "$OUT" >> "$OUT/gate.log" 2>&1
 for IT in "$LAST" 0 init; do  # init = the warm start before any update (train_leap.py)
   if [ "$IT" = init ]; then
@@ -30,7 +30,7 @@ for IT in "$LAST" 0 init; do  # init = the warm start before any update (train_l
     ONNX=$(printf "data/training/%s/iter_%04d.onnx" "$RUN" "$IT")
   fi
   echo "$(date '+%F %T') CPU phase-mixed grid at $WIDTH m, iteration $IT" >> "$OUT/gate.log"
-  systemd-run --user --scope -q -p MemoryMax=10G uv run --no-sync python leap_research.py lip \
+  systemd-run --user --scope -q -p MemoryMax=10G uv run --no-sync python -m experiments.leap.leap_research lip \
     --procs 12 --onnx "$ONNX" --width "$WIDTH" --name "spot_${RUN}_it${IT}_w${WIDTH}" \
     >> "$OUT/gate.log" 2>&1
 done

@@ -32,22 +32,20 @@ import gc
 import math
 from dataclasses import asdict, dataclass
 from functools import lru_cache
-from pathlib import Path
 
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 
 import mujoco
 import numpy as np
 import onnxruntime as ort
-import sprint_metrics as sm
 from ducks import microduck as md
+
+from ..core.paths import HERE
+from . import sprint_metrics as sm
 
 SKILL = "sprint"
 # the walk every sprint warm-starts from: 01's VelStand retrain, iteration 2999 (its ONNX export)
-BASELINE_ONNX = str(
-    Path(__file__).resolve().parent.parent / "01-duck-brain/data/micro/training/velstand/"
-    "iter_2999.onnx"
-)
+BASELINE_ONNX = str(HERE.parent / "01-duck-brain/data/micro/training/velstand/iter_2999.onnx")
 EPISODE_S = 5.0  # the training episode
 CMD_VX = 0.4  # the training command (sprint_env_cfg.CMD_VX)
 PRE_S = 0.5

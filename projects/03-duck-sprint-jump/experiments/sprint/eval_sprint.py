@@ -27,11 +27,16 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
+if not __package__:  # run by path: sprint_results --gpu runs this file from the vendor folder
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    __package__ = "experiments.sprint"
+
+from ..core.paths import HERE  # noqa: E402
+
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
-sys.path.insert(0, str(HERE))
 import eval_jumps as ej  # noqa: E402
-import sprint_metrics as sm  # noqa: E402
+
+from . import sprint_metrics as sm  # noqa: E402
 
 
 def rollout(env, wrapped, policy, steps: int) -> dict:

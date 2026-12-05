@@ -44,7 +44,8 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
+from ..core.paths import HERE
+
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
 STEP1B = HERE / "data/landroll/step1b"
 BANK = HERE / "data/bank/landing_e3.pt"

@@ -49,19 +49,19 @@ import argparse
 import gc
 import math
 from dataclasses import KW_ONLY, asdict, dataclass
-from pathlib import Path
 
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 
 import gap_perception as gp
 import gap_scene as gs
-import leap_geometry as lg
 import numpy as np
 import onnxruntime as ort
 from ducks import microduck as md
-from sprint_replay import BASELINE_ONNX, CMD_VX
 
-HERE = Path(__file__).resolve().parent
+from ..leap import leap_geometry as lg
+from ..sprint.sprint_replay import BASELINE_ONNX, CMD_VX
+from .paths import HERE
+
 P02 = HERE.parent / "02-duck-jump"
 GAP02_ONNX = {1.0: P02 / "data/training/jump_gap_v2_1a0_s42/iter_1200.onnx",
               1.75: P02 / "data/training/jump_gap_v2_1a75_s42/iter_0900.onnx"}  # fmt: skip
@@ -182,7 +182,7 @@ def ff_program(max_current: float):
     .p["t_crouch"], .end (landing switch + 0.3 s; the landing pose from s_land on), plus .S
     (02's STANCE, the pose the program ramps from). Cached per current limit."""
     if max_current not in _FF_PROGRAMS:
-        import jump_ceiling as jc  # imports chain: lazily
+        from ..jump import jump_ceiling as jc  # imports chain: lazily
 
         C, HeadJump = jc._head_jump_cls()
         if C.Program.lo is None:
@@ -464,7 +464,7 @@ def run(t: Trial) -> dict:
         assert t.leap is None and t.residual is None and t.ff is None, "takeoff is the leap"
         assert t.trigger == "touchdown", "takeoff is keyed to a touchdown"
     if t.takeoff is not None:
-        import takeoff_search  # imports chain: lazily
+        from ..jump import takeoff_search  # imports chain: lazily
 
         leap_sess = takeoff_search.TakeoffSession(_session(t.sprint), t.takeoff)
     elif t.residual is not None:

@@ -49,18 +49,19 @@ from pathlib import Path
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 from common import compose, theme
 
-import chain
-import jump_media as jm
-import landing_bank as LB
-import landing_gate1a as G
-import landing_roll as LR
-import leap_media as lm
 import numpy as np
-import review_candidates as rc
-from kit02 import media as m02
-from kit02 import story as st
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.kit02 import media as m02
+from ..core.kit02 import story as st
+from ..core.paths import HERE
+from ..jump import jump_media as jm
+from ..landing import landing_bank as LB
+from ..landing import landing_gate1a as G
+from ..landing import landing_roll as LR
+from ..leap import leap_media as lm
+from . import review_candidates as rc
+
 FULL = HERE / "data/landroll/step1b_full"
 OUT = HERE / "data/review/candidates/p4"
 CACHE = OUT / "cache"

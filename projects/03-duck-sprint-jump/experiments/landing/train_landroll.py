@@ -25,9 +25,12 @@ import json
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import train_leap as tl  # noqa: E402
+if not __package__:  # run by path: train_jumps --launch re-runs this file from the vendor folder
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    __package__ = "experiments.landing"
+
+from ..core.paths import HERE  # noqa: E402
+from ..leap import train_leap as tl  # noqa: E402
 
 STEP1B = HERE / "data/landroll/step1b"
 ROULADE_SD = HERE / "data/landroll/step0/roulade_actor_state_dict.pt"

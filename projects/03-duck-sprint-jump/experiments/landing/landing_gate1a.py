@@ -57,12 +57,13 @@ from pathlib import Path
 
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 
-import chain
-import landing_roll as LR
-import leap_research as L
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+from ..leap import leap_research as L
+from . import landing_roll as LR
+
 OUT = HERE / "data/landroll/step1a"
 WIDTH = 0.25
 SEEDS = tuple(range(315, 325))  # the tuning set (pilot gate); the full run: 400-409
@@ -439,7 +440,7 @@ def sheet_mode(key: str, onnx: str) -> None:
     """The typical pilot landing with arm C. Rule (fixed before any frame was rendered): among
     the key's arm C trials, the one whose |td_roll_h| at touch is the median (lower of the two
     middle ones; ties by seed, then run-up)."""
-    from kit02 import media as m02
+    from ..core.kit02 import media as m02
 
     sz = LR.stand_z()
     A = {r["id"]: r for r in LR._jsonl(OUT / f"{key}_arm_a.jsonl")}

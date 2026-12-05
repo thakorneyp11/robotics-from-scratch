@@ -33,11 +33,11 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 import torch  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
+from ..core.paths import HERE
+
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
-sys.path.insert(0, str(HERE))
-import leap_geometry as lg  # noqa: E402
-import record_bank as rb  # noqa: E402
+from . import leap_geometry as lg  # noqa: E402
+from . import record_bank as rb  # noqa: E402
 
 TASKS = {  # train_leap task -> (task id, bank, amps, reward version)
     "leap_upright_1a0": ("Rfs-Leap-Upright-MicroDuck", "upright_1a0", 1.0, "leap"),

@@ -31,7 +31,8 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 import torch  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
+from ..core.paths import HERE
+
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
 import eval_jumps as ej  # noqa: E402
 

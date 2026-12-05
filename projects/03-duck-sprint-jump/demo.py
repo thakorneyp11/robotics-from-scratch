@@ -14,7 +14,7 @@ exports, the GPU evals and sprint_results.py's collection first.
 Run:  make demo P=03-duck-sprint-jump     (or: uv run --no-sync python demo.py [--quick])
       --deliverables also renders training, skills, explainer, how-it-works, stack and sensor
       maps (several minutes)
-Before it:  uv run --no-sync python sprint_results.py --gpu
+Before it:  uv run --no-sync python -m experiments.sprint.sprint_results --gpu
 """
 
 import argparse
@@ -23,7 +23,7 @@ import time
 import common  # noqa: F401  (headless GL + ffmpeg setup; import before mujoco)
 from common import paths
 
-import sprint_results as rs
+from experiments.sprint import sprint_results as rs
 
 REQUIRED = paths.REQUIRED_MEDIA
 
@@ -35,7 +35,7 @@ def main() -> None:
     a = ap.parse_args()
     if not rs.OUT_JSON.exists():
         raise SystemExit(f"missing {rs.OUT_JSON}: run sprint_results.py (--gpu) first")
-    import sprint_media as sm
+    from experiments.sprint import sprint_media as sm
 
     t0 = time.time()
     sm.main(quick=a.quick, only="chart,hero,long")
@@ -45,7 +45,7 @@ def main() -> None:
     print(f"demo: {', '.join(REQUIRED)} in {time.time() - t0:.0f} s", flush=True)
     if a.deliverables:
         sm.main(quick=a.quick, only="training,skills")
-        import sprint_films
+        from experiments.sprint import sprint_films
 
         sprint_films.main(quick=a.quick)
 

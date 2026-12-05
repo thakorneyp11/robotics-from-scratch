@@ -15,8 +15,9 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
-import sprint_replay as sr
-import sprint_results as rs
+
+from . import sprint_replay as sr
+from . import sprint_results as rs
 
 AS_TRAINED = dict(integrator="implicitfast", solver_iterations=(30, 50), cmd_delay=(3, 6),
                   joint_vel_lag=1)  # fmt: skip

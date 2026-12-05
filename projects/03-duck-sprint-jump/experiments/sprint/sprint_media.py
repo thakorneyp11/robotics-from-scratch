@@ -25,14 +25,15 @@ import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
 import pandas as pd
-import sprint_replay as sr
-import sprint_results as rs
 from ducks import microduck as md
-from kit02 import media as m02
-from kit02 import skills as sk
-from kit02 import story as st
 
-HERE = Path(__file__).resolve().parent
+from ..core.kit02 import media as m02
+from ..core.kit02 import skills as sk
+from ..core.kit02 import story as st
+from ..core.paths import HERE
+from . import sprint_replay as sr
+from . import sprint_results as rs
+
 MEDIA = paths.media_dir(__file__)
 NN = paths.project_number(__file__)
 st.NN = NN  # 02's film kit draws the project number on its title / end cards
@@ -281,7 +282,7 @@ LIMIT_JOINTS = (("knee", ("left_knee", "right_knee")),
 
 def limits_chart(path: Path = MEDIA / "limits.png", run: str | None = None) -> Path:
     """Torque vs speed of the legs' pitch servos against the XL330 envelope, sprint vs walk."""
-    import limits
+    from ..core import limits
 
     run = run or main_run()
     theme.apply_mpl()
@@ -509,7 +510,7 @@ def skill_chapter(run: str | None, quick: bool) -> st.Chapter:
         title, text, verdict = ("the walk we had", "01's VelStand retrain, the walk every sprint "
                                 "starts training from, at its top trained command, from the "
                                 "same standing start.", "")  # fmt: skip
-    return st.Chapter(title, text, [st.fn_ref(HERE / "sprint_replay.py", "run"),
+    return st.Chapter(title, text, [st.fn_ref(HERE / "experiments/sprint/sprint_replay.py", "run"),
                                     f"CPU BAM sim, '{FILM_SIM}', {amps:g} A, backlash"], clip,
                       sk.body(pol, live(o), meas, verdict),
                       kicker=f"MICRODUCK · SPRINT · {amps:g} A")  # fmt: skip

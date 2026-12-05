@@ -54,20 +54,21 @@ from pathlib import Path
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 from common import compose, theme, video
 
-import chain
-import feasibility as fz
-import jump0_media as jm0
-import jump_ceiling as jc
-import jump_media as jm
-import landing_rank as LR
-import leap_media as lm
-import leap_research as L
 import numpy as np
 import pandas as pd
 from ducks import microduck as md
-from kit02 import story as st
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.kit02 import story as st
+from ..core.paths import HERE
+from ..jump import jump0_media as jm0
+from ..jump import jump_ceiling as jc
+from ..jump import jump_media as jm
+from ..jump import landing_rank as LR
+from ..leap import feasibility as fz
+from ..leap import leap_media as lm
+from ..leap import leap_research as L
+
 OUT = HERE / "data/review/candidates"
 CACHE = OUT / "cache"
 MANIFEST = OUT / "manifest.json"

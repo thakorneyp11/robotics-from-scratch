@@ -35,18 +35,18 @@ from __future__ import annotations
 import argparse
 import sys
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 
 import numpy as np
 import onnxruntime as ort
 import pandas as pd
-import sprint
 from ducks import microduck as md
 from fetch_vendor import MICRO_POLICIES
 
-HERE = Path(__file__).resolve().parent
+from ..core.paths import HERE
+from . import sprint
+
 OUT = HERE / "data" / "momentum.parquet"
 P02 = HERE.parent / "02-duck-jump"
 LEAP_ONNX = P02 / "data" / "training" / "jump_gap_v2_1a0_s42" / "iter_1499.onnx"

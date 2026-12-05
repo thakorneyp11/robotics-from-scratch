@@ -1,7 +1,7 @@
 """Part 4 step 0: landing_roll.score (the gate, on synthetic arrays: no sim) and chain.py's
 post-leap phases (one E3 trial in the CPU sim; skipped without the gitignored E3 ONNX).
 
-03's scripts are top-level modules in its folder (not a package): appended to sys.path here.
+03's code is the `experiments` package in its folder: the folder is appended to sys.path here.
 """
 
 import sys
@@ -18,8 +18,8 @@ if str(HERE) not in sys.path:
 
 pytest.importorskip("ducks.microduck", reason="rfs-01-duck-brain is not installed")
 pytest.importorskip("bam", reason="BAM (better-actuator-models) is not installed")
-import chain  # noqa: E402
-import landing_roll as LRL  # noqa: E402
+from experiments.core import chain  # noqa: E402
+from experiments.landing import landing_roll as LRL  # noqa: E402
 
 DT = LRL.SIM_DT
 STAND_Z = 0.1157
@@ -184,7 +184,7 @@ def test_gate1a_heading_roll_matches_touch_state():
     """landing_gate1a.heading_roll (the step 1a diagnosis's switch / take-off states) on random
     rotations: the same yaw and own-frame roll as landing_roll.touch_state's td_yaw /
     td_roll_h."""
-    import landing_gate1a as G
+    from experiments.landing import landing_gate1a as G
 
     rng = np.random.default_rng(0)
     q = rng.standard_normal((50, 4))
@@ -293,7 +293,7 @@ def test_gate1a_trial_start_keyword():
     report trial unchanged), "walk" = chain.Trial's walk-back start; nothing else differs."""
     import dataclasses
 
-    import landing_gate1a as G
+    from experiments.landing import landing_gate1a as G
 
     stand = G.trial(str(E3), 1.2, 500, 0.225)
     walk = G.trial(str(E3), 1.2, 500, 0.225, start="walk")

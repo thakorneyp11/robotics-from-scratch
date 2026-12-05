@@ -33,20 +33,21 @@ from pathlib import Path
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 from common import compose, paths, render, theme, video
 
-import chain
-import feasibility as fz
-import leap_geometry as lg
-import leap_results as lr
-import leap_step0 as l0
 import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
 import pandas as pd
 from ducks import microduck as md
-from kit02 import media as m02
-from kit02 import story as st
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.kit02 import media as m02
+from ..core.kit02 import story as st
+from ..core.paths import HERE
+from . import feasibility as fz
+from . import leap_geometry as lg
+from . import leap_results as lr
+from . import leap_step0 as l0
+
 NN = paths.project_number(__file__)
 st.NN = NN
 DATA = HERE / "data/leap"  # --data

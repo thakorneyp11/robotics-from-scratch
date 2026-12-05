@@ -46,12 +46,12 @@ import math
 import multiprocessing as mp
 import sys
 import time
-from pathlib import Path
 
-import chain
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
+from ..core import chain
+from ..core.paths import HERE
+
 sys.path.insert(0, str(HERE.parent / "02-duck-jump"))
 OUT = HERE / "data/jump0"
 SPRINTS = {

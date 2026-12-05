@@ -13,10 +13,10 @@ from dataclasses import replace
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
 from common import compose, video
 
-import chain
-import leap_media as lm
-import leap_research as L
-from kit02 import media as m02
+from ..core import chain
+from ..core.kit02 import media as m02
+from . import leap_media as lm
+from . import leap_research as L
 
 ap = argparse.ArgumentParser()
 ap.add_argument("seed", type=int)
