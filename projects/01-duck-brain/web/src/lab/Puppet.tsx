@@ -201,7 +201,7 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
     }
     const st = new Stage(el)
     const view = new LiveView(st, mj, model, meta, {
-      margin: 1.15,
+      margin: micro ? 1.45 : 1.15, // the Microduck's tall head reached the top-left readout at 1.15
       onPick: (body) => {
         const j = body === null ? -1 : meta.joints.findIndex((x) => x.body_id === body)
         setSelected(j >= 0 ? j : null)
@@ -319,7 +319,7 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
     <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
       <div className="relative h-[48svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:flex-[60]">
         <div ref={host} className="absolute inset-0" />
-        <div className="pointer-events-none absolute top-2.5 left-4 max-w-[calc(100%-13rem)] space-y-1">
+        <div className="pointer-events-none absolute top-2.5 left-4 max-w-[calc(100%-13rem)] space-y-1 max-[899px]:top-12 max-[899px]:max-w-[calc(100%-2rem)]">
           <Caps>{stand ? 'on a stand · base pinned in the air (UI aid, not robot physics)' : 'on the floor · free base'}</Caps>
           <div className="font-mono text-[11px] text-muted-foreground">
             policy off · t {(frame?.time ?? 0).toFixed(2)} s · click a part to pick its joint
@@ -347,7 +347,7 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
           </div>
         )}
         {ghost && (
-          <p className="pointer-events-none absolute bottom-2 left-4 font-mono text-[11px] text-muted-foreground max-[899px]:bottom-7">
+          <p className={cn('pointer-events-none absolute bottom-2 left-4 font-mono text-[11px] text-muted-foreground max-[899px]:bottom-7', micro && 'bottom-7 max-[899px]:bottom-10')}>
             <span className="text-primary">ghost</span> = the duck at its targets (forward kinematics), shown while they differ by over {Math.round((GHOST_MIN * 180) / Math.PI)}°
           </p>
         )}

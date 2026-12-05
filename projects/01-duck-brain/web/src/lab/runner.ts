@@ -31,6 +31,9 @@ export class Runner<T extends AnySim = OpenDuckSim> {
   paused = false
   stopOnFall = true
   fell = false
+  /** qpos / qvel addresses of the robot's free joint (0 unless a scene puts another free body first). */
+  baseAt = 0
+  baseVelAt = 0
   readonly track: TrackPoint[] = []
   /** Called for every control step (the stage loop publishes to React from here). */
   onSnapshot: ((s: SnapOf<T>) => void) | null = null
@@ -96,10 +99,12 @@ export class Runner<T extends AnySim = OpenDuckSim> {
 
   private record(s: SnapOf<T>): void {
     const q = s.qpos
-    const yaw = yawOf(q)
-    const fwd = s.qvel[0] * Math.cos(yaw) + s.qvel[1] * Math.sin(yaw) // free joint: world-frame linear velocity
+    const b = this.baseAt
+    const v = this.baseVelAt
+    const yaw = yawOf(q, b + 3)
+    const fwd = s.qvel[v] * Math.cos(yaw) + s.qvel[v + 1] * Math.sin(yaw) // free joint: world-frame linear velocity
     if (this.track.length >= TRACK_MAX) this.track.shift()
-    this.track.push({ t: s.t, x: q[0], y: q[1], yaw, fwd })
+    this.track.push({ t: s.t, x: q[b], y: q[b + 1], yaw, fwd })
     if (s.fallen && this.stopOnFall) this.fell = true
     this.onSnapshot?.(s)
   }

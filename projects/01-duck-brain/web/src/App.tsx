@@ -13,18 +13,19 @@ import { totalBytes, useDuck } from './lab/useDuck'
 const Dissect = lazy(() => import('./lab/Dissect').then((m) => ({ default: m.Dissect })))
 const Puppet = lazy(() => import('./lab/Puppet').then((m) => ({ default: m.Puppet })))
 const Walk = lazy(() => import('./lab/Walk').then((m) => ({ default: m.Walk })))
+const MicroWalk = lazy(() => import('./lab/MicroWalk').then((m) => ({ default: m.MicroWalk })))
 const Spike = lazy(() => import('./spike/Spike'))
 
 type Mode = 'dissect' | 'puppet' | 'walk'
-// which ducks each mode is built for (the Microduck's loop, with BAM, is not ported yet)
+// which ducks each mode is built for
 const MODES: { id: Mode; label: string; ducks: DuckName[] }[] = [
-  { id: 'dissect', label: 'Dissect', ducks: ['open'] },
-  { id: 'puppet', label: 'Puppet', ducks: ['open'] },
-  { id: 'walk', label: 'Walk', ducks: ['open'] },
+  { id: 'dissect', label: 'Dissect', ducks: ['open', 'micro'] },
+  { id: 'puppet', label: 'Puppet', ducks: ['open', 'micro'] },
+  { id: 'walk', label: 'Walk', ducks: ['open', 'micro'] },
 ]
 const DUCKS: { id: DuckName; ready: boolean }[] = [
   { id: 'open', ready: true },
-  { id: 'micro', ready: false },
+  { id: 'micro', ready: true },
 ]
 
 type Route = { kind: 'lab'; duck: DuckName; mode: Mode } | { kind: 'spike' }
@@ -120,7 +121,11 @@ function Lab({ duck, mode }: { duck: DuckName; mode: Mode }) {
   return (
     <Suspense fallback={<Loading label={label} state={{ status: 'loading', phase: 'assets', progress: { received: total, total } }} />}>
       {mode === 'walk' ? (
-        <Walk key="walk" mj={state.mj} duck={state.duck} />
+        duck === 'micro' ? (
+          <MicroWalk key="micro-walk" mj={state.mj} duck={state.duck} />
+        ) : (
+          <Walk key="walk" mj={state.mj} duck={state.duck} />
+        )
       ) : mode === 'puppet' ? (
         <Puppet key="puppet" mj={state.mj} duck={state.duck} />
       ) : (
