@@ -39,7 +39,6 @@ The repo is a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspa
 ## Credits and licence
 
 - **Code:** Apache-2.0 (see [LICENSE](LICENSE)).
-- **Media in `projects/*/media/`:** [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), because the frames render Pollen Robotics' Microduck meshes.
+- **Media in `projects/*/media/`:** [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 - **Pollen Robotics' Microduck** ([microduck](https://github.com/pollen-robotics/microduck), [microduck_rl](https://github.com/pollen-robotics/microduck_rl), [microduck-policies](https://github.com/pollen-robotics/microduck-policies)): code and policies under Apache-2.0. The 3D meshes are © Pollen Robotics under CC BY-NC-SA 4.0.
 - **Open Duck Mini v2** ([apirrone/Open_Duck_Mini](https://github.com/apirrone/Open_Duck_Mini), Apache-2.0, and its runtime and playground repos): their own licences apply to the cloned code, meshes and policies.
-- Third-party code is cloned into each project's `vendor/` folder (gitignored) and is not redistributed here.
