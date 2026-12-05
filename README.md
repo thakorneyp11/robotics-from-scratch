@@ -19,17 +19,6 @@ All in simulation (MuJoCo), on Pollen Robotics' [Microduck](https://github.com/p
 | 02 | [duck-jump](projects/02-duck-jump) | How high and how far can a 0.74 kg robot duck jump? Pollen's Microduck learns three jumps: straight up, onto one foot, and across a gap | [GIF](projects/02-duck-jump/media/hero.gif) · [chart](projects/02-duck-jump/media/chart.png) |
 | 03 | [duck-sprint-jump](projects/03-duck-sprint-jump) | Can the Microduck chain a sprint, a leap across a gap, a landing and a get-up into one stunt? Part 1 sprints, Part 2 leaps, Part 3 jumps 25 cm, Part 4 lands into a forward roll and walks on | [running fast](projects/03-duck-sprint-jump/media/hero.gif) · [head-throw jump](projects/03-duck-sprint-jump/media/jump0/standing_20cm_backlash.gif) · [jump a gap, roll, walk on](projects/03-duck-sprint-jump/media/roll/walkback_roll_22cm.gif) |
 
-## Layout
-
-```
-common/               shared demo kit: render · video · theme · scene · compose · cards
-projects/NN-name/     one project: demo.py, README.md, pyproject.toml (its own deps), media/
-scripts/              render check, project scaffolding
-tests/                tests for common/ (a project's own tests: projects/NN-name/tests/)
-```
-
-Every `projects/NN-name/demo.py` writes `media/hero.gif` (6–15 s loop), `media/long.mp4` (30–60 s cut) and `media/chart.png`.
-
 ## Quick start
 
 Needs [uv](https://docs.astral.sh/uv/). ffmpeg comes bundled through `imageio-ffmpeg`, so no system install is needed.
