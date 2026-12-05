@@ -6,10 +6,27 @@ requires-python = ">=3.12,<3.13"
 # rfs-01-duck-brain: 01's Microduck CPU sim (BAM XL330 servos, current limit), the vendor
 # clones and Pollen's published policies, installed from the workspace, not copied.
 # rfs-02-duck-jump: 02's CPU replay and film tools (`replay`, `story`, `media`, ...), the same way.
-dependencies = ["rfs-common", "rfs-01-duck-brain", "rfs-02-duck-jump"]
+dependencies = [
+    # the import hook of the editable install below (see 01's pyproject)
+    "editables~=0.3",
+    "rfs-common",
+    "rfs-01-duck-brain",
+    "rfs-02-duck-jump",
+]
 
-[tool.uv]
-package = false
+# Installed (editable) so later projects reuse 03's code under a unique name:
+# `from rfs03.core import chain`, `from rfs03.landing import landing_roll`, ... The code is the
+# experiments/ package (its imports are relative); rfs03/__init__.py is an alias whose __path__ is
+# experiments/ (hatch's `sources` rename is not supported for editable installs). dev-mode-exact
+# maps that one name (no .pth adds this folder to sys.path, so 03's media/ folder never shadows
+# 02's `media`). Paths still resolve here: experiments.core.paths.HERE is this folder.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["rfs03"]
+dev-mode-exact = true
 
 [tool.uv.sources]
 rfs-common = { workspace = true }

@@ -699,8 +699,9 @@ requires-dist = [
 [[package]]
 name = "rfs-03-duck-sprint-jump"
 version = "0.1.0"
-source = { virtual = "projects/03-duck-sprint-jump" }
+source = { editable = "projects/03-duck-sprint-jump" }
 dependencies = [
+    { name = "editables" },
     { name = "rfs-01-duck-brain" },
     { name = "rfs-02-duck-jump" },
     { name = "rfs-common" },
@@ -708,6 +709,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "editables", specifier = "~=0.3" },
     { name = "rfs-01-duck-brain", editable = "projects/01-duck-brain" },
     { name = "rfs-02-duck-jump", editable = "projects/02-duck-jump" },
     { name = "rfs-common", editable = "." },
