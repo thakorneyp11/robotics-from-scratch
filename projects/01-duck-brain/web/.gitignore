@@ -12,8 +12,8 @@ dist
 dist-ssr
 *.local
 
-# scene files copied/exported from vendor/ (third-party; regenerated, never committed)
-public/assets/open
+# web_export.py output: vendor scenes, meshes, policies, fixtures (third-party; regenerated, never committed)
+public/assets
 
 # Editor directories and files
 .vscode/*

@@ -1,34 +1,46 @@
 // Spike: MuJoCo WASM loads Open Duck, the bindings the lab needs are live, and it stands.
-// Needs public/assets/open/ (gitignored; copied from vendor/), so it skips without it.
+// Loads the scene the way the app does (src/sim/assets.ts: assets.json, sha256-checked) from
+// public/assets/ (gitignored; web_export.py writes it), so it skips without it.
 // RFS_SPIKE_OUT=<file.json> also writes the probe table, step timing and rollout qpos.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { getMujoco, loadModel, type Mujoco, type SceneFiles, writeScene } from '../src/sim/mujoco'
-import { initOpenDuck, OPEN_DUCK_ROOT, OPEN_DUCK_SCENE, stepHome } from '../src/sim/openDuck'
+import { type ByteReader, type LoadedDuck, loadDuck, manifest } from '../src/sim/assets'
+import { getMujoco, loadModel, type Mujoco } from '../src/sim/mujoco'
+import { initOpenDuck, stepHome } from '../src/sim/openDuck'
 
-const SCENE_DIR = resolve(import.meta.dirname, '../public/assets/open')
-const HAVE_SCENE = existsSync(join(SCENE_DIR, 'manifest.json'))
+const ASSETS = resolve(import.meta.dirname, '../public/assets')
+const HAVE_SCENE = !!manifest.ducks.open && existsSync(join(ASSETS, 'open', manifest.ducks.open.entry))
 const out: Record<string, unknown> = {}
 
-function readScene(): SceneFiles {
-  const { files } = JSON.parse(readFileSync(join(SCENE_DIR, 'manifest.json'), 'utf8')) as { files: string[] }
-  return new Map(files.map((f) => [f, new Uint8Array(readFileSync(join(SCENE_DIR, f)))]))
+const fsReader: ByteReader = async (path, onBytes) => {
+  const b = new Uint8Array(readFileSync(join(ASSETS, path)))
+  onBytes(b.length)
+  return b
 }
 
 type Row = { binding: string; exists: boolean; kind: string; note: string }
 
 describe.skipIf(!HAVE_SCENE)('MuJoCo WASM + Open Duck', () => {
   let mj: Mujoco
+  let duck: LoadedDuck
+  let progress = { received: 0, total: 0 }
 
   beforeAll(async () => {
     mj = await getMujoco()
-    writeScene(mj, OPEN_DUCK_ROOT, readScene())
+    duck = await loadDuck(mj, 'open', { read: fsReader, onProgress: (p) => (progress = p) })
   })
 
-  const fresh = () => initOpenDuck(mj, loadModel(mj, OPEN_DUCK_ROOT, OPEN_DUCK_SCENE))
+  const fresh = () => initOpenDuck(mj, loadModel(mj, duck.root, duck.entry))
+
+  it('loads every manifest file, sha256-checked, with progress to the total', () => {
+    const d = manifest.ducks.open
+    const total = [...d.files, d.meta].reduce((s, e) => s + e.bytes, 0)
+    expect(progress).toEqual({ received: total, total })
+    expect(duck.meta.joints.length).toBe(14)
+  })
 
   it('loads the scene with its STL meshes', () => {
     const { model, data } = fresh()

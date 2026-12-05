@@ -36,18 +36,3 @@ export function writeScene(mj: Mujoco, root: string, files: SceneFiles): void {
 export function loadModel(mj: Mujoco, root: string, entry: string): MjModel {
   return mj.MjModel.from_xml_path(`${root}/${entry}`)
 }
-
-/** Browser side: fetch `manifest.json` under `baseUrl` and every file it lists. */
-export async function fetchScene(baseUrl: string): Promise<SceneFiles> {
-  const res = await fetch(`${baseUrl}/manifest.json`)
-  if (!res.ok) throw new Error(`${baseUrl}/manifest.json: HTTP ${res.status}`)
-  const { files } = (await res.json()) as { files: string[] }
-  const entries = await Promise.all(
-    files.map(async (rel) => {
-      const r = await fetch(`${baseUrl}/${rel}`)
-      if (!r.ok) throw new Error(`${baseUrl}/${rel}: HTTP ${r.status}`)
-      return [rel, new Uint8Array(await r.arrayBuffer())] as const
-    }),
-  )
-  return new Map(entries)
-}

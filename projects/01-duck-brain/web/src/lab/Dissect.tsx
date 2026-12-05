@@ -1,0 +1,130 @@
+// Dissect mode: the duck at its home pose, physics paused. Explode it along its kinematic tree,
+// pick a part for its card, toggle the sensor glyphs.
+import type { MjData, MjModel } from '@mujoco/mujoco'
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import { Slider } from '@/components/ui/slider'
+import { Switch } from '@/components/ui/switch'
+import type { LoadedDuck } from '@/sim/assets'
+import { loadModel, type Mujoco } from '@/sim/mujoco'
+import { initOpenDuck } from '@/sim/openDuck'
+import { DissectView, type OverlayState } from '@/view/dissectView'
+import { Stage } from '@/view/stage'
+
+import { PartCard } from './PartCard'
+import { PartsList } from './PartsList'
+import { Senses } from './Senses'
+import { Caps, Section } from './ui'
+
+declare global {
+  interface Window {
+    __lab?: { status: 'ready'; explode: number; selected: string | null; settled: () => boolean }
+  }
+}
+
+const TOGGLES: { key: keyof OverlayState; label: string }[] = [
+  { key: 'imu', label: 'IMU' },
+  { key: 'axes', label: 'Joint axes' },
+  { key: 'feet', label: 'Foot switches' },
+  { key: 'labels', label: 'Labels' },
+]
+
+/** The duck at its home pose, as the Python port starts it (ducks/open_duck.py), then mj_forward
+ *  so every body pose is computed. Physics stays paused. */
+function homePose(mj: Mujoco, duck: LoadedDuck): { model: MjModel; data: MjData } {
+  const model = loadModel(mj, duck.root, duck.entry)
+  const { data } = initOpenDuck(mj, model)
+  mj.mj_forward(model, data)
+  return { model, data }
+}
+
+export function Dissect({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
+  const meta = duck.meta
+  const host = useRef<HTMLDivElement>(null)
+  const labelHost = useRef<HTMLDivElement>(null)
+  const view = useRef<DissectView | null>(null)
+  const [selected, setSelected] = useState<number | null>(null)
+  const [hovered, setHovered] = useState<number | null>(null)
+  const [explode, setExplode] = useState(0)
+  const [overlays, setOverlays] = useState<OverlayState>({ imu: true, axes: true, feet: true, labels: true })
+  const body = useMemo(() => meta.bodies.find((b) => b.id === selected) ?? null, [meta, selected])
+  const latest = useRef({ selected, explode, overlays })
+  useEffect(() => {
+    latest.current = { selected, explode, overlays }
+  })
+
+  useEffect(() => {
+    const el = host.current
+    const lh = labelHost.current
+    if (!el || !lh) return
+    const { model, data } = homePose(mj, duck)
+    const stage = new Stage(el)
+    const v = new DissectView(stage, lh, mj, model, data, meta, { onHover: setHovered, onSelect: setSelected })
+    view.current = v
+    const now = latest.current // a re-created view starts from the panel's state
+    v.setOverlays(now.overlays)
+    v.setSelected(now.selected)
+    v.setExplode(now.explode / 100)
+    return () => {
+      view.current = null
+      v.dispose()
+      stage.dispose()
+      data.delete()
+      model.delete()
+    }
+  }, [mj, duck, meta])
+
+  useEffect(() => view.current?.setSelected(selected), [selected])
+  useEffect(() => view.current?.setExplode(explode / 100), [explode])
+  useEffect(() => view.current?.setOverlays(overlays), [overlays])
+  useEffect(() => view.current?.setHover(hovered), [hovered])
+
+  useEffect(() => {
+    window.__lab = {
+      status: 'ready',
+      explode,
+      selected: body?.name ?? null,
+      settled: () => view.current?.idle ?? false,
+    }
+  }, [explode, body])
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
+      <div className="relative h-[58svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:flex-[65]">
+        <div ref={host} className="absolute inset-0" />
+        <div ref={labelHost} className="pointer-events-none absolute inset-0" />
+        <div className="pointer-events-none absolute top-3 left-4">
+          <Caps>home pose · physics paused</Caps>
+        </div>
+        <Button variant="ghost" size="sm" className="absolute top-1.5 right-2 font-mono text-[11px] uppercase tracking-[var(--rfs-tracking)] text-muted-foreground" onClick={() => view.current?.resetCamera()}>
+          Reset view
+        </Button>
+      </div>
+
+      <aside className="min-h-0 border-t border-border min-[900px]:flex-[35] min-[900px]:overflow-y-auto min-[900px]:border-t-0 min-[900px]:border-l">
+        <Section title="View">
+          <div className="flex items-center gap-3">
+            <span className="w-16 text-[13px] text-foreground">Explode</span>
+            <Slider value={[explode]} min={0} max={100} step={1} onValueChange={(v) => setExplode(v[0])} aria-label="Explode" className="flex-1" />
+            <span className="w-10 text-right font-mono text-[13px] text-foreground" data-testid="explode-value">
+              {explode}%
+            </span>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
+            {TOGGLES.map((t) => (
+              <label key={t.key} className="flex cursor-pointer items-center justify-between gap-2 text-[13px] text-foreground">
+                {t.label}
+                <Switch size="sm" data-toggle={t.key} checked={overlays[t.key]} onCheckedChange={(on) => setOverlays((s) => ({ ...s, [t.key]: on }))} />
+              </label>
+            ))}
+          </div>
+        </Section>
+        <PartCard meta={meta} body={body} />
+        <PartsList meta={meta} selected={selected} hovered={hovered} onSelect={setSelected} onHover={(id) => setHovered(id)} />
+        <Senses meta={meta} />
+        <p className="px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{meta.attribution}</p>
+      </aside>
+    </div>
+  )
+}

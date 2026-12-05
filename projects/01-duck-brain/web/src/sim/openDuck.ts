@@ -3,8 +3,6 @@ import type { MjData, MjModel } from '@mujoco/mujoco'
 
 import type { Mujoco } from './mujoco'
 
-export const OPEN_DUCK_ROOT = '/open'
-export const OPEN_DUCK_SCENE = 'scene_flat_terrain.xml'
 export const SIM_DT = 0.002 // 10 x mj_step(2 ms) per 50 Hz control step
 
 export interface DuckState {
@@ -14,7 +12,9 @@ export interface DuckState {
 }
 
 /** DuckSim.__init__: timestep, one mj_step from the XML default pose (MJInferBase does it),
- *  then qpos = keyframe 'home' qpos and ctrl = home ctrl. qvel is left as that step made it. */
+ *  then qpos = keyframe 'home' qpos and ctrl = home ctrl. qvel is left as that step made it.
+ *  No mj_forward here: the walk loop senses one physics step stale, as the Python port does.
+ *  Callers that only draw the pose (Dissect) run mj_forward themselves. */
 export function initOpenDuck(mj: Mujoco, model: MjModel): DuckState {
   model.opt.timestep = SIM_DT
   const data = new mj.MjData(model)
