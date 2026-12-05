@@ -1,7 +1,8 @@
 """The leap tile (03 part 2), as an mjlab SubTerrainCfg: run-up, gap, landing, pit.
 
-Constants live in projects/03-duck-sprint-jump/leap_geometry.py (stdlib only, shared with the
-CPU chain); this module loads that file by path. Tile-local layout (x along the leap):
+Constants live in projects/03-duck-sprint-jump/experiments/leap/leap_geometry.py (stdlib only,
+shared with the CPU chain); this module loads that file by path. Tile-local layout (x along
+the leap):
 
     run-up box    [0, EDGE_X]                    top z = 0, GAP_DEPTH thick
     gap           (EDGE_X, EDGE_X + w)
@@ -30,7 +31,7 @@ from mjlab.terrains.terrain_generator import (
     TerrainOutput,
 )
 
-_GEOMETRY_FILE = Path(__file__).resolve().parents[2] / "leap_geometry.py"
+_GEOMETRY_FILE = Path(__file__).resolve().parents[2] / "experiments/leap/leap_geometry.py"
 FAR_EDGE_PATCH = "leap_far_edge"
 
 
