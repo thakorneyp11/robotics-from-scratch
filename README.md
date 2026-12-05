@@ -13,11 +13,13 @@ All in simulation (MuJoCo), on Pollen Robotics' [Microduck](https://github.com/p
 
 ## Projects
 
-| # | Project | Question | Demo |
+Each project's README is its full report: the question, how it was built, the measured result, what surprised us, and the commands to reproduce it. The GIF shows the result; open the report for the detail.
+
+| # | Project | Result | Question |
 |---|---|---|---|
-| 01 | [duck-brain](projects/01-duck-brain) | What happens between a walking robot's IMU and its motors, 50 times a second? Traced through two ducks: Open Duck Mini v2 and Pollen's Microduck | [GIF](projects/01-duck-brain/media/hero.gif) · [chart](projects/01-duck-brain/media/chart.png) · stack maps: [Open Duck](projects/01-duck-brain/media/open/stack_map.png), [Microduck](projects/01-duck-brain/media/micro/stack_map.png) |
-| 02 | [duck-jump](projects/02-duck-jump) | How high and how far can a 0.74 kg robot duck jump? Pollen's Microduck learns three jumps: straight up, onto one foot, and across a gap | [GIF](projects/02-duck-jump/media/hero.gif) · [chart](projects/02-duck-jump/media/chart.png) |
-| 03 | [duck-sprint-jump](projects/03-duck-sprint-jump) | Can the Microduck chain a sprint, a leap across a gap, a landing and a get-up into one stunt? Part 1 sprints, Part 2 leaps, Part 3 jumps 25 cm, Part 4 lands into a forward roll and walks on | [running fast](projects/03-duck-sprint-jump/media/hero.gif) · [head-throw jump](projects/03-duck-sprint-jump/media/jump0/standing_20cm_backlash.gif) · [jump a gap, roll, walk on](projects/03-duck-sprint-jump/media/roll/walkback_roll_22cm.gif) |
+| 01 | **[duck-brain](projects/01-duck-brain)**<br>[read the report →](projects/01-duck-brain/README.md) | <img src="projects/01-duck-brain/media/hero.gif" width="320" alt="Open Duck Mini v2 and the Microduck walking, each with its live sensor-to-motor stack"> | What happens between a walking robot's IMU and its motors, 50 times a second? Traced through two ducks: Open Duck Mini v2 and Pollen's Microduck |
+| 02 | **[duck-jump](projects/02-duck-jump)**<br>[read the report →](projects/02-duck-jump/README.md) | <img src="projects/02-duck-jump/media/hero.gif" width="320" alt="the Microduck's high jump, one-foot landing and gap jump"> | How high and how far can a 0.74 kg robot duck jump? Pollen's Microduck learns three jumps: straight up, onto one foot, and across a gap |
+| 03 | **[duck-sprint-jump](projects/03-duck-sprint-jump)**<br>[read the report →](projects/03-duck-sprint-jump/README.md) | <img src="projects/03-duck-sprint-jump/media/roll/walkback_roll_22cm.gif" width="320" alt="the duck backs up, sprints, jumps a 22.5 cm gap, rolls out of the landing, stands up and walks on"> | Can the Microduck sprint, jump a gap, land and get back up in one go? Part 1 sprints, Part 2 leaps, Part 3 jumps 25 cm, Part 4 rolls out of the landing and walks on |
 
 ## Quick start
 
