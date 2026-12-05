@@ -13,11 +13,16 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
+  // Bound to 127.0.0.1 only. `tailscale serve` proxies it to the owner's tailnet for remote review,
+  // so the tailnet's *.ts.net name is an allowed Host header.
   server: {
     host: '127.0.0.1',
+    port: 5173,
+    strictPort: true,
+    allowedHosts: ['.ts.net'],
     fs: { allow: [repoRoot] },
   },
-  preview: { host: '127.0.0.1' },
+  preview: { host: '127.0.0.1', port: 4173, strictPort: true, allowedHosts: ['.ts.net'] },
   // the lazy Spike chunk carries three.js + the emscripten glue (~680 kB); mujoco.wasm is a separate asset
   build: { chunkSizeWarningLimit: 800 },
   // the emscripten glue resolves mujoco.wasm via new URL(..., import.meta.url); pre-bundling breaks that
