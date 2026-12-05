@@ -1,9 +1,18 @@
 # robotics-from-scratch: working notes
 
-A series of 30 robotics projects, one folder each under `projects/NN-slug/`, all rendering through the shared kit in `common/`. Private planning docs live in `_docs/` (gitignored). Read `_docs/README.md` and the current week's build guide before starting a project.
+An open-ended series of robotics projects, one folder each under `projects/NN-slug/`, all rendering through the shared kit in `common/`. New projects are added over time; there is no fixed count or schedule. Private planning docs live in `_docs/` (gitignored). Read `_docs/README.md` and the current week's build guide before starting a project.
+
+## Layout
+```
+common/               shared demo kit: render · video · theme · scene · compose · cards
+projects/NN-slug/     one project: demo.py, README.md, pyproject.toml (its own deps), media/
+projects/_template/   copied by `make new`
+scripts/              render check, project scaffolding
+tests/                tests for common/ (a project's own tests: projects/NN-slug/tests/)
+```
 
 ## Conventions
-- **Project contract:** `projects/NN-slug/demo.py` writes `media/hero.gif`, `media/long.mp4` and `media/chart.png`. `make demo P=NN-slug` runs it and fails if any of the three is missing. Each project also has `README.md` (hero GIF · question · build · result · surprise · `make demo`) and `pyproject.toml`.
+- **Project contract:** `projects/NN-slug/demo.py` writes `media/hero.gif` (6–15 s loop), `media/long.mp4` (30–60 s cut) and `media/chart.png`. `make demo P=NN-slug` runs it and fails if any of the three is missing. Each project also has `README.md` (hero GIF · question · build · result · surprise · `make demo`) and `pyproject.toml`.
 - **New project:** `make new P=NN-slug`, which copies `projects/_template`. Add the project's own deps to *its* `pyproject.toml`, not the root.
 - **Dependencies:** uv workspace. The root `pyproject.toml` = `rfs-common` (the `common` package plus core deps: mujoco, mediapy, numpy, matplotlib, pillow, imageio-ffmpeg). If two projects' deps clash in the shared lock, declare `[tool.uv] conflicts` or exclude that project from the workspace.
 - **Import order:** `import common` before `mujoco`. mujoco picks its GL backend at import time, and `common` sets `MUJOCO_GL=egl` on headless Linux/WSL. The ruff isort config enforces this order.

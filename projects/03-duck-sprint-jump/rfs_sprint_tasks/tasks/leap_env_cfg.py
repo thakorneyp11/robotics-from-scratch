@@ -63,6 +63,13 @@ Leapspot v2 (E3, Rfs-LeapSpot2-1A75-MicroDuck, owner 2026-12-01 "make the lunge 
 25 cm"): the spot task with W_SPOT2 = 10 (= W_CLEAR) and the curriculum's gap widths held to
 SPOT2_WIDTHS (20-30 cm, 1 cm per row, 25 cm the centre); E1's pilots stalled at 10-14 cm rows,
 where the take-off spot hardly matters. Warm-started from spot pilot 2's last checkpoint.
+Land square (Part 4 step 1a, Rfs-LeapSquare-1A75-MicroDuck, square=True; owner 2026-12-03 "fix
+the landing, then roll"): E3's spot2 task plus (mdp_leap "Part 4 step 1a" has the reasoning)
+  jump_square    +W_SQ x exp(-(yaw / 60 deg)^2) x exp(-(roll_own / 40 deg)^2) once, at the clear
+  jump_past_lip  +W_LIP x clip(rearmost far-top contact x past the far edge / 5 cm, 0, 1), once
+  jump_twist     W_TWIST x (|body roll rate| + |body yaw rate|) per step of a valid flight
+  square_stats   curriculum, logging only: |yaw|, |roll_own|, lip x at the clear
+both one-shot pays clawed back on a pit fall. Warm-started from E3's model_1500.pt.
 """
 
 from __future__ import annotations
@@ -105,6 +112,8 @@ SPOT2_TASKS = {TASK_SPOT2_1A75: (BAM_DEFAULT_CURRENT_A, "any_1a75")}  # E3: leap
 DEMO_CURRENT_A = 2.5
 TASK_SPOT2_2A5_DEMO = "Rfs-LeapSpot2-2A5-Demo-MicroDuck"
 SPOT2_DEMO_TASKS = {TASK_SPOT2_2A5_DEMO: (DEMO_CURRENT_A, "any_1a75")}
+TASK_SQUARE_1A75 = "Rfs-LeapSquare-1A75-MicroDuck"
+SQUARE_TASKS = {TASK_SQUARE_1A75: (BAM_DEFAULT_CURRENT_A, "any_1a75")}  # Part 4 step 1a
 TASK_JUMP = "Rfs-LeapJump-MicroDuck"
 TASK_JUMP_1A75 = "Rfs-LeapJump-1A75-MicroDuck"
 JUMP_TASKS = {  # reward v3 (the real jump): task id -> (max current A, bank name)
@@ -134,6 +143,20 @@ W_SPOT = 5.0
 W_SPOT2 = 10.0
 # leapspot v2 (E3): the curriculum's gap widths (m): NUM_LEVELS rows, 1 cm per row, centre 25 cm
 SPOT2_WIDTHS = (0.20, 0.30)
+# land square (Part 4 step 1a; mdp_leap "Part 4 step 1a" has the measurements). A square landing
+# (yaw = roll_own = 0) pays 10 = W_CLEAR, the target (both 20 deg) 7.0, E3's median landing
+# (-69, -44 deg) 0.8: worth as much as the clear itself, so the warm-started jump has a reason to
+# change how it lands, and clawed back with it if the duck then slides into the pit
+W_SQ = 10.0
+# the first far contact 5 cm past the edge pays 5 = W_CLEAR / 2 (E1's spot weight); E3's median
+# +1.2 mm pays 0.12, its p90 +8 mm 0.8. Half the square pay: landing further is the means, square
+# the aim, and the lip pay must not buy a longer dive that then lands on the side
+W_LIP = 5.0
+# per (rad/s) of |roll rate| + |yaw rate| per second of a valid flight. E3 in flight: ~4.4 rad/s
+# of roll and ~3.7 rad/s of turn over 0.17 s, ~1.4 rad, so -1.4 units a flight: ~8 % of the jump's
+# take-off + clear pay (W_VZ x 0.40 m/s + W_CLEAR = 18), so it shapes the flight, never taxes
+# the jump itself out of existence
+W_TWIST = -1.0
 # the imitation prior (mdp_leap.jump_imitate; pilots 1-3 of v3 learned no lift). The reference
 # window is K control steps (t = 0 .. t_takeoff + 0.2 s: K = 34 at 1.75 A, 32 at 1.0 A), so a
 # perfect track pays W_IMIT x K x dt = 15 x 34 x 0.02 = 10.2 units at 1.75 A (9.6 at 1.0 A),
@@ -181,6 +204,8 @@ def make_leap_env_cfg(
     reward: str = "leap",
     w_spot: float = W_SPOT,
     width_range: tuple[float, float] | None = None,
+    *,
+    square: bool = False,
 ) -> ManagerBasedRlEnvCfg:
     """`fixed_widths` (eval): one row per width, one column, no curriculum. `d0_range` and
     `t_range` (eval) narrow the spawn; `zero_command` feeds the sprint's all-zero head command
@@ -188,9 +213,13 @@ def make_leap_env_cfg(
     tasks), "jump" (v3, the Rfs-LeapJump-* tasks: the real jump) or "spot" (E1, the
     Rfs-LeapSpot-* task: v3 without the imitation prior or JUMP_T_RANGE, plus jump_spot).
     `w_spot`: jump_spot's weight ("spot" only). `width_range` (training): the curriculum rows
-    span these gap widths instead of geometry W_MIN..W_MAX (fixed_widths, eval, wins)."""
+    span these gap widths instead of geometry W_MIN..W_MAX (fixed_widths, eval, wins).
+    `square` ("spot" only; the Rfs-LeapSquare-* task): adds jump_square, jump_past_lip,
+    jump_twist, their clawback and the square_stats log."""
     if reward not in ("leap", "jump", "spot"):
         raise ValueError(f"reward {reward!r}: 'leap', 'jump' or 'spot'")
+    if square and reward != "spot":
+        raise ValueError("square=True needs reward='spot'")
     spot = reward == "spot"
     cfg = make_sprint_env_cfg(play=play, max_current=max_current, upright=False)
     cfg.episode_length_s = EPISODE_LENGTH_S
@@ -229,9 +258,16 @@ def make_leap_env_cfg(
         cfg.rewards["jump_landed"] = RewardTermCfg(func=mdp_leap.jump_landed, weight=LANDED_W)
         if spot:
             cfg.rewards["jump_spot"] = RewardTermCfg(func=mdp_leap.jump_spot, weight=w_spot)
+        if square:  # before jump_clawback: it claws back their pay
+            cfg.rewards["jump_square"] = RewardTermCfg(func=mdp_leap.jump_square, weight=W_SQ)
+            cfg.rewards["jump_past_lip"] = RewardTermCfg(func=mdp_leap.jump_past_lip,
+                                                         weight=W_LIP)  # fmt: skip
+            cfg.rewards["jump_twist"] = RewardTermCfg(func=mdp_leap.jump_twist, weight=W_TWIST)
         claw = {"vz_weight": W_VZ, "clear_weight": W_CLEAR, "landed_weight": LANDED_W}
         if spot:
             claw["spot_weight"] = w_spot
+        if square:
+            claw.update(square_weight=W_SQ, lip_weight=W_LIP)
         cfg.rewards["jump_clawback"] = RewardTermCfg(  # after jump_landed: reads its latch
             func=mdp_leap.jump_clawback, weight=-1.0, params=claw
         )  # fmt: skip
@@ -276,6 +312,8 @@ def make_leap_env_cfg(
             cfg.curriculum["imit_fade"] = CurriculumTermCfg(
                 func=mdp_leap.imit_fade, params={"weight": W_IMIT, "fade_steps": fade}
             )
+        if square:
+            cfg.curriculum["square_stats"] = CurriculumTermCfg(func=mdp_leap.square_stats)
     return cfg
 
 
@@ -292,4 +330,5 @@ RL_CFGS = {
     TASK_SPOT_1A75: _leap_rl_cfg("rfs_leapspot_1a75"),
     TASK_SPOT2_1A75: _leap_rl_cfg("rfs_leapspot2_1a75"),
     TASK_SPOT2_2A5_DEMO: _leap_rl_cfg("rfs_leapspot2_2a5_demo"),
+    TASK_SQUARE_1A75: _leap_rl_cfg("rfs_leapsquare_1a75"),
 }

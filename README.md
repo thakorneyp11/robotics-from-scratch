@@ -1,29 +1,25 @@
 # robotics-from-scratch
 
-30 robotics projects in 12 weeks, none of them cartpole: uncommon physics (woks, spilled coffee, cloth, bottle flips), problems from everyday life, and frontier methods (learning from video, multilingual VLAs, playable world models). One folder per project; each ends with a demo. Tagged `#RoboticsFromScratch`.
+Robotics projects built from scratch, each ending in a demo: uncommon physics, problems from everyday life, and frontier methods. One folder per project, all rendered through one shared kit.
 
-![00 · demo-kit](projects/00-demo-kit/media/hero.gif)
+## Key demos
+
+All in simulation (MuJoCo), on Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck_rl), from [03 · duck-sprint-jump](projects/03-duck-sprint-jump).
+
+| | | |
+|---|---|---|
+| ![walk back, sprint, jump 22.5 cm, forward roll, stand up, walk on](projects/03-duck-sprint-jump/media/roll/walkback_roll_22cm.gif) | ![the Microduck sprinting](projects/03-duck-sprint-jump/media/hero.gif) | ![standing head-throw jump over 20 cm](projects/03-duck-sprint-jump/media/jump0/standing_20cm_backlash.gif) |
+| **[Jump a gap, roll out of the landing](projects/03-duck-sprint-jump#part-4--the-landing-roll).** The duck backs up, sprints and jumps a 22.5 cm gap, turns the landing into a forward roll to shed its speed, then stands up and walks on. | **[Running fast](projects/03-duck-sprint-jump).** A policy trained for nothing but speed: about 5× faster than the walk it started from. | **[The head-throw jump](projects/03-duck-sprint-jump#the-standing-head-throw-jump-where-the-head-comes-in).** Physics instead of stronger actuators: swinging the head, 38 % of the duck's mass, carries it over 20 cm from a standstill. |
 
 ## Projects
 
-| # | Project | Question | Demo |
+Each project's README is its full report: the question, how it was built, the measured result, what surprised us, and the commands to reproduce it. The GIF shows the result; open the report for the detail.
+
+| # | Project | Result | Question |
 |---|---|---|---|
-| 00 | [demo-kit](projects/00-demo-kit) | Can 30 demos share one look and render in minutes? | [GIF](projects/00-demo-kit/media/hero.gif) |
-| 01 | [duck-brain](projects/01-duck-brain) | What happens between a walking robot's IMU and its motors, 50 times a second? Traced through two ducks: Open Duck Mini v2 and Pollen's Microduck | [GIF](projects/01-duck-brain/media/hero.gif) · [chart](projects/01-duck-brain/media/chart.png) · stack maps: [Open Duck](projects/01-duck-brain/media/open/stack_map.png), [Microduck](projects/01-duck-brain/media/micro/stack_map.png) |
-| 02 | [duck-jump](projects/02-duck-jump) | How high and how far can a 0.74 kg robot duck jump? Pollen's Microduck learns three jumps: straight up, onto one foot, and across a gap | in progress |
-| 03 | [duck-sprint-jump](projects/03-duck-sprint-jump) | Can the Microduck chain a sprint, a leap across a gap, a landing in any pose and a get-up into one stunt? Part one: how fast it can run on its 1.0 A servos | [GIF](projects/03-duck-sprint-jump/media/hero.gif) · [chart](projects/03-duck-sprint-jump/media/chart.png) · [limits](projects/03-duck-sprint-jump/media/limits.png) |
-
-## Layout
-
-```
-common/               shared demo kit: render · video · theme · scene · compose · cards
-projects/NN-name/     one project: demo.py, README.md, pyproject.toml (its own deps), media/
-projects/_template/   copied by `make new`
-scripts/              render check, project scaffolding
-tests/                tests for common/ (a project's own tests: projects/NN-name/tests/)
-```
-
-Every `projects/NN-name/demo.py` writes `media/hero.gif` (6–15 s loop), `media/long.mp4` (30–60 s cut) and `media/chart.png`.
+| 01 | **[duck-brain](projects/01-duck-brain)** | <img src="projects/01-duck-brain/media/hero.gif" width="320" alt="Open Duck Mini v2 and the Microduck walking, each with its live sensor-to-motor stack"> | What happens between a walking robot's IMU and its motors, 50 times a second? Traced through two ducks: Open Duck Mini v2 and Pollen's Microduck<br>[read the report →](projects/01-duck-brain/README.md) |
+| 02 | **[duck-jump](projects/02-duck-jump)** | <img src="projects/02-duck-jump/media/hero.gif" width="320" alt="the Microduck's high jump, one-foot landing and gap jump"> | How high and how far can a 0.74 kg robot duck jump? Pollen's Microduck learns three jumps: straight up, onto one foot, and across a gap<br>[read the report →](projects/02-duck-jump/README.md) |
+| 03 | **[duck-sprint-jump](projects/03-duck-sprint-jump)** | <img src="projects/03-duck-sprint-jump/media/roll/walkback_roll_22cm.gif" width="320" alt="the duck backs up, sprints, jumps a 22.5 cm gap, rolls out of the landing, stands up and walks on"> | Can the Microduck sprint, jump a gap, land and get back up in one go? Part 1 sprints, Part 2 leaps, Part 3 jumps 25 cm, Part 4 rolls out of the landing and walks on<br>[read the report →](projects/03-duck-sprint-jump/README.md) |
 
 ## Quick start
 
@@ -32,10 +28,17 @@ Needs [uv](https://docs.astral.sh/uv/). ffmpeg comes bundled through `imageio-ff
 ```bash
 make setup                         # Python 3.12 env + headless render check (writes check.png)
 make demo P=00-demo-kit            # render a project's demo into projects/00-demo-kit/media/
-make new  P=03-bike-countersteer   # scaffold a new project
+make new  P=04-my-project          # scaffold a new project
 make test                          # tests for common/ and projects/*/tests/
 ```
 
 The repo is a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/): each project's `pyproject.toml` lists only the dependencies that project needs, and running inside a project folder syncs just those.
 
 **Headless Linux / WSL:** `import common` sets `MUJOCO_GL=egl` when there's no display, so import `common` before `mujoco`. On macOS the default backend is used.
+
+## Credits and licence
+
+- **Code:** Apache-2.0 (see [LICENSE](LICENSE)).
+- **Media in `projects/*/media/`:** [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- **Pollen Robotics' Microduck** ([microduck](https://github.com/pollen-robotics/microduck), [microduck_rl](https://github.com/pollen-robotics/microduck_rl), [microduck-policies](https://github.com/pollen-robotics/microduck-policies)): code and policies under Apache-2.0. The 3D meshes are © Pollen Robotics under CC BY-NC-SA 4.0.
+- **Open Duck Mini v2** ([apirrone/Open_Duck_Mini](https://github.com/apirrone/Open_Duck_Mini), Apache-2.0, and its runtime and playground repos): their own licences apply to the cloned code, meshes and policies.

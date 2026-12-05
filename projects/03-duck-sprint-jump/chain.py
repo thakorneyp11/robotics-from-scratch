@@ -17,6 +17,19 @@ at a time, every switch a direct session swap (02 gap_trial's way: the joystick 
                          from the edge, with its constant [w, d] command
   end       END_S after the switch, or 0.3 s after the trunk drops into the pit
 
+Optional post-leap phases (Trial.post, keyword-only, off by default; landing_roll.py, Part 4):
+at the post trigger the leap hands over (a direct session swap, the last action carried over in
+the obs as at the sprint -> leap swap, MicroduckSim's action scale 1.0 = the manifest's for
+roulade.onnx), then
+  post      post_w s: "roulade" = Pollen's roulade.onnx (ROULADE_ONNX), "stand" = the walk
+            (BASELINE_ONNX, or post_walk_onnx); the command all zero (the leap's slot 3, the
+            live distance, is not carried: the roulade and the walk read zeros there)
+  stand     the walk at a zero command for post_stand_s
+  walkon    the walk at twist vx = post_walk_vx for post_walk_s; the trial ends after it
+Triggers: "apex" = the first control step of the leap phase whose previous step had no robot
+contact with any box, the trunk root past the take-off edge and the COM falling (vz < 0);
+"step" = control step k >= post_k (landing_roll.py maps a first far touch to it).
+
 The live distance d = x_near - (trunk root x) is ground truth (sim only, as 02's gap loop).
 Two sim settings, as the sprint: "reference" and "as_trained" (cmd delay 3-6 physics steps,
 joint velocity lagged one control step, implicitfast 30/50).
@@ -35,7 +48,7 @@ from __future__ import annotations
 import argparse
 import gc
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import KW_ONLY, asdict, dataclass
 from pathlib import Path
 
 import common  # noqa: F401  (MUJOCO_GL before mujoco)
@@ -68,6 +81,10 @@ PIT_STOP_S = 0.3
 # 1.75 A) stays on it; with leap_geometry's 1.5 m, runners that had crossed fell off its far
 # end and were scored as pit falls (step 0 v1: the 1.75 A sprint alone, 15 cm, 3/3)
 LANDING_LEN_CPU = 4.5
+# Pollen's forward roll (Part 4's post-leap phase): 61-D obs, 14-D action, no action_scale in
+# the manifest (= 1.0)
+ROULADE_ONNX = HERE.parent / "01-duck-brain/vendor/microduck-policies/roulade.onnx"
+POST_PHASES = ("post", "stand", "walkon")
 
 
 @dataclass
@@ -101,6 +118,36 @@ class Trial:
     # (params), keyed to the foot whose touchdown fired the switch (trigger "touchdown", at
     # d <= d_switch). None = off (default)
     takeoff: tuple | None = None
+    # post-leap phases (module docstring; landing_roll.py). Keyword-only, None = off (default)
+    _: KW_ONLY
+    post: str | None = None  # None, "roulade" (the roll) or "stand" (the walk at zero)
+    post_trigger: str = "step"  # "apex" or "step"
+    post_k: int = 10**9  # "step": the control step the post phase starts at
+    post_w: float = 2.0  # s, the post window
+    post_stand_s: float = 1.0
+    post_walk_s: float = 3.0
+    post_walk_vx: float = 0.3
+    post_onnx: str | None = None  # the roll policy (None = ROULADE_ONNX)
+    post_walk_onnx: str | None = None  # the stand / walk-on policy (None = the sim's walk)
+    # Part 4 step 1b (keyword-only, off by default). A heading hold during the sprint phase
+    # only: twist wz = clip(sprint_wz - sprint_heading_k * yaw, +/-sprint_wz_max) (yaw = the
+    # trunk heading vs +x, rad; sprint_wz alone = an open-loop turn command); 0 / 0 = the
+    # sprint's own all-zero wz. state: each step row also gets the state its observation was
+    # built from (qpos, qvel) and the obs (the bank recorder's hand-off states).
+    sprint_heading_k: float = 0.0
+    sprint_wz: float = 0.0
+    sprint_wz_max: float = WZ_MAX
+    state: bool = False
+    # Part 4 feasibility (landing_feas.py; keyword-only, None = off): a factory
+    # (post session, sim) -> session that wraps the post-phase policy (a residual on the roll, an
+    # open-loop program). Applied to the "post" phase only; the stand / walk-on keep the walk.
+    post_wrap: object = None
+    # Part 4 step 1b-R (keyword-only, None = off: the post phase lasts post_w): a factory
+    # scene -> detector with .physics(qpos) (fed every physics state from the trial's start) and
+    # .done() (asked at each control step of the post phase); the post phase ends at the first
+    # control step done() is True, or at post_w (the cap), whichever comes first
+    # (landing_roll.RollExit: roll >= 270 deg own frame + head latch + upright 0.5 s).
+    post_exit: object = None
 
 
 class ResidualSession:
@@ -428,6 +475,20 @@ def run(t: Trial) -> dict:
         leap_sess = _session(t.leap)
     robot = m.geom_bodyid != 0
     box = {scene.takeoff_geom: "takeoff", scene.landing_geom: "landing", scene.floor_geom: "pit"}
+    post_sess = walk_sess = None
+    if t.post is not None:
+        assert t.post in ("roulade", "stand"), t.post
+        assert t.post_trigger in ("apex", "step"), t.post_trigger
+        cfg = sim.cfg  # the roulade / walk read target = default + action (scale 1, unfiltered)
+        assert float(cfg.get("action_scale")) == 1.0 and cfg.get("lowpass") is None
+        walk_sess = _session(t.post_walk_onnx) if t.post_walk_onnx else sim.sessions["walking"]
+        post_sess = (_session(t.post_onnx or ROULADE_ONNX) if t.post == "roulade"
+                     else walk_sess)  # fmt: skip
+        if t.post_wrap is not None:
+            post_sess = t.post_wrap(post_sess, sim)
+    post_end = t.post_w + t.post_stand_s + t.post_walk_s
+    exit_det = t.post_exit(scene) if t.post is not None and t.post_exit is not None else None
+    exit_k = exit_reason = None
 
     def live_d() -> float:
         return float(scene.edge_x - d.qpos[sim.base_q])
@@ -494,6 +555,8 @@ def run(t: Trial) -> dict:
             qpos_phys.append(s.data.qpos.copy())
         if t.probe:
             probe_step()
+        if exit_det is not None:
+            exit_det.physics(s.data.qpos)
 
     phase = "walkback" if t.start == "walk" else "settle"
     t_phase = 0.0
@@ -506,6 +569,19 @@ def run(t: Trial) -> dict:
     steps = []
     k = 0
     n_max = round((WALKBACK_MAX_S + SETTLE_S + SPRINT_MAX_S + END_S + 1.0) / dt)
+    t_post = None
+    if t.post is not None:
+        n_max += round(post_end / dt)
+
+    def post_fires() -> bool:
+        if t.post_trigger == "step":
+            return k >= t.post_k
+        if len(steps) < 2:
+            return False
+        a, b = steps[-1], steps[-2]
+        airborne = not (a["takeoff"] or a["landing"] or a["pit"])
+        return bool(airborne and a["base"][0] >= scene.edge_x and a["com"][2] < b["com"][2])
+
     while k < n_max:
         time = k * dt
         dl = live_d()
@@ -546,13 +622,32 @@ def run(t: Trial) -> dict:
                 t_switch = time  # the run-up alone: the "switch" only starts the end clock
             elif t_phase >= SPRINT_MAX_S and t_switch is None:
                 break
+        elif phase == "leap" and t.post is not None and post_fires():
+            phase, t_phase, t_post = "post", 0.0, time
+            freeze(f"post_{t.post}", post_sess)
+        elif phase == "post" and (t_phase >= t.post_w - 1e-9
+                                  or (exit_det is not None and exit_det.done())):  # fmt: skip
+            if exit_det is not None:
+                exit_k = k
+                exit_reason = "rule" if exit_det.done() else "cap"
+            phase, t_phase = "stand", 0.0
+            freeze("post_stand", walk_sess)
+        elif phase == "stand" and t_phase >= t.post_stand_s - 1e-9:
+            phase, t_phase = "walkon", 0.0
+            freeze("post_walkon", walk_sess)
+        elif phase == "walkon" and t_phase >= t.post_walk_s - 1e-9:
+            break
         # --- commands ------------------------------------------------------------------------
         if phase == "walkback":
             joy[0] = WALK_VX
             wz = float(np.clip(-HEADING_K * _yaw(sim), -WZ_MAX, WZ_MAX))
             joy[2] = wz if t.heading_hold else 0.0
         if phase == "sprint":
-            sk.command = sprint_cmd.copy()
+            c = sprint_cmd.copy()
+            if t.sprint_heading_k or t.sprint_wz:  # step 1b's heading hold (off by default)
+                wz = t.sprint_wz - t.sprint_heading_k * _yaw(sim)
+                c[2] = float(np.clip(wz, -t.sprint_wz_max, t.sprint_wz_max))
+            sk.command = c
         elif phase == "leap":
             if t.residual is not None or t.ff is not None or t.takeoff is not None:
                 sk.command = sprint_cmd.copy()  # the sprint never saw the distance slot
@@ -562,6 +657,11 @@ def run(t: Trial) -> dict:
                 c = sprint_cmd.copy()  # the leap task keeps the sprint's twist (vx 0.4)
                 c[lg.CMD_INDEX] = lg.clip_distance(dl)
                 sk.command = c
+        elif phase in POST_PHASES:  # all zero; the walk-on's twist vx
+            c = np.zeros(13, np.float32)
+            if phase == "walkon":
+                c[0] = t.post_walk_vx
+            sk.command = c
         r = sim.run(dt, on_physics=on_phys, stop_on_fall=False)[0]
         contacts = {"takeoff": False, "landing": False, "pit": False}
         land_x = []
@@ -583,6 +683,10 @@ def run(t: Trial) -> dict:
         if t.full:
             for key in ("obs", "action", "command"):
                 row[key] = np.asarray(r[key], float)
+        if t.state:  # the state this step's observation was built from (before its physics)
+            row["qpos"], row["qvel"] = np.asarray(r["qpos"]), np.asarray(r["qvel"])
+            row["obs"] = np.asarray(r["obs"], float)
+            row["action"] = np.asarray(r["action"], float)
         steps.append(row)
         lf_now = tuple(on)
         trunk_z = float(d.qpos[sim.base_q + 2])
@@ -592,10 +696,17 @@ def run(t: Trial) -> dict:
         t_phase += dt
         if t_pit is not None and time - t_pit >= PIT_STOP_S:
             break
-        if t_switch is not None and time - t_switch >= END_S:
-            break
+        if t_switch is not None and t_post is None and time - t_switch >= END_S:
+            break  # (once the post phases run, they end the trial)
     out = {"trial": asdict(t), "summary": summarise(steps, scene, dt, t_switch, t_pit),
            "scene": dict(edge_x=scene.edge_x, far_x=scene.far_x, width=scene.width)}  # fmt: skip
+    if t.post is not None:  # when each post phase began (None: never reached)
+        first = {p: next((s["k"] for s in steps if s["phase"] == p), None) for p in POST_PHASES}
+        out["summary"].update(post_fired=t_post is not None, post_k0=first["post"],
+                              post_t0=t_post, stand_k0=first["stand"],
+                              walkon_k0=first["walkon"])  # fmt: skip
+        if exit_det is not None:
+            out["summary"].update(post_exit_k=exit_k, post_exit_reason=exit_reason)
     if t.probe:
         arr = {k: np.asarray(v) for k, v in ph.items()}
         out["summary"].update(jump_quality(arr, scene.edge_x, scene.far_x, md.SIM_DT))
