@@ -35,3 +35,11 @@ make test                          # tests for common/ and projects/*/tests/
 The repo is a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/): each project's `pyproject.toml` lists only the dependencies that project needs, and running inside a project folder syncs just those.
 
 **Headless Linux / WSL:** `import common` sets `MUJOCO_GL=egl` when there's no display, so import `common` before `mujoco`. On macOS the default backend is used.
+
+## Credits and licence
+
+- **Code:** Apache-2.0 (see [LICENSE](LICENSE)).
+- **Media in `projects/*/media/`:** [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), because the frames render Pollen Robotics' Microduck meshes.
+- **Pollen Robotics' Microduck** ([microduck](https://github.com/pollen-robotics/microduck), [microduck_rl](https://github.com/pollen-robotics/microduck_rl), [microduck-policies](https://github.com/pollen-robotics/microduck-policies)): code and policies under Apache-2.0. The 3D meshes are © Pollen Robotics under CC BY-NC-SA 4.0.
+- **Open Duck Mini v2** ([apirrone/Open_Duck_Mini](https://github.com/apirrone/Open_Duck_Mini), Apache-2.0, and its runtime and playground repos): their own licences apply to the cloned code, meshes and policies.
+- Third-party code is cloned into each project's `vendor/` folder (gitignored) and is not redistributed here.

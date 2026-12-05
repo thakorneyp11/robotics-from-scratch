@@ -1,6 +1,6 @@
 # robotics-from-scratch: working notes
 
-A series of 30 robotics projects, one folder each under `projects/NN-slug/`, all rendering through the shared kit in `common/`. Private planning docs live in `_docs/` (gitignored). Read `_docs/README.md` and the current week's build guide before starting a project.
+An open-ended series of robotics projects, one folder each under `projects/NN-slug/`, all rendering through the shared kit in `common/`. New projects are added over time; there is no fixed count or schedule. Private planning docs live in `_docs/` (gitignored). Read `_docs/README.md` and the current week's build guide before starting a project.
 
 ## Layout
 ```
