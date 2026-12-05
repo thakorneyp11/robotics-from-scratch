@@ -207,6 +207,21 @@ export class BodyTree {
     }
   }
 
+  /** Every part one translucent colour, drawn without writing depth (the target-pose ghost). */
+  paint(colour: string, opacity: number): void {
+    const c = new THREE.Color(colour)
+    for (const bn of this.bodies.values()) {
+      for (const p of bn.parts) {
+        p.base.copy(c)
+        p.mat.color.copy(c)
+        p.mat.transparent = true
+        p.mat.opacity = opacity
+        p.mat.depthWrite = false
+      }
+    }
+    for (const m of this.pickable) m.renderOrder = 5
+  }
+
   /** World-space bounding box of the drawn bodies (with the explode offset). */
   bounds(): THREE.Box3 {
     this.root.updateMatrixWorld(true)

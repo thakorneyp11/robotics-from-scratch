@@ -15,7 +15,8 @@ export function num(x: number, digits = 4): string {
 
 /** Radians as degrees, one decimal: "78.4°". */
 export function deg(rad: number): string {
-  return sign(((rad * 180) / Math.PI).toFixed(1)) + '°'
+  const s = ((rad * 180) / Math.PI).toFixed(1)
+  return (s === '-0.0' ? '0.0' : sign(s)) + '°' // no "−0.0°" for a value that rounds to zero
 }
 
 /** Bytes as kB / MB for the loader. */

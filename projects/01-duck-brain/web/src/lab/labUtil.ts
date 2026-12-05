@@ -1,0 +1,56 @@
+// Small non-component helpers shared by the live modes (kept out of .tsx files for fast refresh).
+import type { DuckMeta } from '@/sim/meta'
+import { SIM_DT } from '@/sim/openDuckSim'
+
+/** Buttons ≥ 44 px on narrow screens (touch targets), compact on desktop. */
+export const TOUCH = 'max-[899px]:min-h-11 max-[899px]:min-w-11'
+
+export const SPEEDS = [
+  { id: 1, label: '1×' },
+  { id: 0.25, label: '0.25×' },
+  { id: 0.1, label: '0.1×' },
+]
+
+/** 500/decimation Hz, as the README writes it: 50, 41.7, 31.25. */
+export function hzLabel(decimation: number): string {
+  const hz = 1 / (SIM_DT * decimation)
+  const four = Number(hz.toPrecision(4))
+  return String(Math.abs(four - hz) < 1e-9 ? four : Number(hz.toPrecision(3)))
+}
+
+export function human(name: string): string {
+  return name.replace(/_/g, ' ')
+}
+
+const AXES = ['x', 'y', 'z']
+
+export const OBS_SHORT: Record<string, string> = {
+  gyro: 'gyro',
+  accel: 'accel',
+  command: 'command',
+  dof_pos: 'q − q₀',
+  dof_vel: '0.05·q̇',
+  last_action: 'action t−1',
+  last_last_action: 'action t−2',
+  last_last_last_action: 'action t−3',
+  motor_targets: 'targets',
+  contacts: 'feet',
+  phase: 'phase',
+}
+
+/** A name for every observation number: slice + element (axis, command, joint, foot, cos/sin). */
+export function obsNames(meta: DuckMeta): string[] {
+  const names: string[] = []
+  for (const sl of meta.observation) {
+    for (let i = 0; i < sl.len; i++) {
+      let el: string
+      if (sl.name === 'gyro' || sl.name === 'accel') el = AXES[i]
+      else if (sl.name === 'command') el = meta.command[i]?.name ?? String(i)
+      else if (sl.name === 'contacts') el = i ? 'right' : 'left'
+      else if (sl.name === 'phase') el = i ? 'sin' : 'cos'
+      else el = human(meta.joints[i]?.name ?? String(i))
+      names.push(`${OBS_SHORT[sl.name] ?? sl.name} · ${el}`)
+    }
+  }
+  return names
+}

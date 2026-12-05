@@ -11,13 +11,16 @@ import { totalBytes, useDuck } from './lab/useDuck'
 
 // lazy: MuJoCo WASM and three.js load with the first view, in their own chunk
 const Dissect = lazy(() => import('./lab/Dissect').then((m) => ({ default: m.Dissect })))
+const Puppet = lazy(() => import('./lab/Puppet').then((m) => ({ default: m.Puppet })))
+const Walk = lazy(() => import('./lab/Walk').then((m) => ({ default: m.Walk })))
 const Spike = lazy(() => import('./spike/Spike'))
 
 type Mode = 'dissect' | 'puppet' | 'walk'
-const MODES: { id: Mode; label: string; ready: boolean }[] = [
-  { id: 'dissect', label: 'Dissect', ready: true },
-  { id: 'puppet', label: 'Puppet', ready: false },
-  { id: 'walk', label: 'Walk', ready: false },
+// which ducks each mode is built for (the Microduck's loop, with BAM, is not ported yet)
+const MODES: { id: Mode; label: string; ducks: DuckName[] }[] = [
+  { id: 'dissect', label: 'Dissect', ducks: ['open'] },
+  { id: 'puppet', label: 'Puppet', ducks: ['open'] },
+  { id: 'walk', label: 'Walk', ducks: ['open'] },
 ]
 const DUCKS: { id: DuckName; ready: boolean }[] = [
   { id: 'open', ready: true },
@@ -33,7 +36,7 @@ function parse(hash: string): Route {
   if (!m) return DEFAULT
   const duck = m[1] as DuckName
   const mode = m[2] as Mode
-  const ok = DUCKS.find((d) => d.id === duck)?.ready && MODES.find((x) => x.id === mode)?.ready
+  const ok = DUCKS.find((d) => d.id === duck)?.ready && MODES.find((x) => x.id === mode)?.ducks.includes(duck)
   return ok ? { kind: 'lab', duck, mode } : DEFAULT
 }
 
@@ -83,21 +86,23 @@ function Header({ route, go }: { route: Route; go: (r: Route) => void }) {
       <nav aria-label="Mode" className="flex gap-5 min-[900px]:ml-auto">
         {MODES.map((m) => {
           const active = cur?.mode === m.id
+          const ready = m.ducks.includes(cur?.duck ?? 'open')
           return (
             <button
               key={m.id}
               type="button"
-              disabled={!m.ready}
+              disabled={!ready}
               aria-current={active ? 'page' : undefined}
+              data-mode={m.id}
               onClick={() => cur && go({ ...cur, mode: m.id })}
               className={cn(
-                '-mb-[11px] flex items-baseline gap-1.5 border-b-2 pb-2 text-[13px]',
+                '-mb-[11px] flex items-baseline gap-1.5 border-b-2 pb-2 text-[13px] max-[899px]:min-h-11 max-[899px]:items-center',
                 active ? 'border-b-foreground text-foreground' : 'border-b-transparent text-muted-foreground',
-                !m.ready && 'cursor-not-allowed',
+                !ready && 'cursor-not-allowed',
               )}
             >
               {m.label}
-              {!m.ready && <Soon />}
+              {!ready && <Soon />}
             </button>
           )
         })}
@@ -106,7 +111,7 @@ function Header({ route, go }: { route: Route; go: (r: Route) => void }) {
   )
 }
 
-function Lab({ duck }: { duck: DuckName }) {
+function Lab({ duck, mode }: { duck: DuckName; mode: Mode }) {
   const state = useDuck(duck)
   const label = manifest.ducks[duck]?.label ?? duck
   if (state.status !== 'ready') return <Loading label={label} state={state} />
@@ -114,7 +119,13 @@ function Lab({ duck }: { duck: DuckName }) {
   const total = totalBytes(duck)
   return (
     <Suspense fallback={<Loading label={label} state={{ status: 'loading', phase: 'assets', progress: { received: total, total } }} />}>
-      <Dissect mj={state.mj} duck={state.duck} />
+      {mode === 'walk' ? (
+        <Walk key="walk" mj={state.mj} duck={state.duck} />
+      ) : mode === 'puppet' ? (
+        <Puppet key="puppet" mj={state.mj} duck={state.duck} />
+      ) : (
+        <Dissect key="dissect" mj={state.mj} duck={state.duck} />
+      )}
     </Suspense>
   )
 }
@@ -131,7 +142,7 @@ export default function App() {
           </Suspense>
         </div>
       ) : (
-        <Lab duck={route.duck} />
+        <Lab duck={route.duck} mode={route.mode} />
       )}
     </div>
   )

@@ -17,11 +17,7 @@ import { PartsList } from './PartsList'
 import { Senses } from './Senses'
 import { Caps, Section } from './ui'
 
-declare global {
-  interface Window {
-    __lab?: { status: 'ready'; explode: number; selected: string | null; settled: () => boolean }
-  }
-}
+import './labHook'
 
 const TOGGLES: { key: keyof OverlayState; label: string }[] = [
   { key: 'imu', label: 'IMU' },
@@ -83,6 +79,7 @@ export function Dissect({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   useEffect(() => {
     window.__lab = {
       status: 'ready',
+      mode: 'dissect',
       explode,
       selected: body?.name ?? null,
       settled: () => view.current?.idle ?? false,

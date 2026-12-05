@@ -91,6 +91,21 @@ export interface ObsSlice {
   source: string
 }
 
+/** Open Duck's control-loop constants, as web_export.py reads them from ducks/open_duck.py. */
+export interface ControlMeta {
+  accel_offset_x: number
+  contact_bodies: string[]
+  dof_vel_scale: number
+  floor_body: string
+  init: string
+  loop: string
+  max_ctrl_step: number
+  max_motor_velocity: number
+  phase_order: string
+  phase_period_steps: number
+  upvector_sensor: string
+}
+
 export interface DuckMeta {
   duck: string
   label: string
@@ -118,4 +133,7 @@ export interface DuckMeta {
   refs: Record<string, string>
   numbers: Record<string, number | number[]>
   total_mass: number
+  control: ControlMeta // Open Duck only
+  home_qpos: number[]
+  policies: { name: string; file: string; input: number; params: number; walk?: boolean }[]
 }

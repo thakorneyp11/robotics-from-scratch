@@ -63,3 +63,10 @@
     @apply font-sans;
   }
 }
+
+/* touch targets below 900 px: a slider thumb's hit area at least 44 px */
+@media (max-width: 899px) {
+  [data-slot="slider-thumb"]::after {
+    inset: -16px;
+  }
+}
