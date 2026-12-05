@@ -113,6 +113,7 @@ BAM_VIN_MIN = 6.0
 STIFF_SOLREF_FRICTION = (-5.0e4, -2.0e2)
 STIFF_SOLIMP_FRICTION = (0.99, 0.9999, 0.001, 0.5, 2.0)
 NOMINAL_V = 7.4  # robotd policy.nominal_voltage
+VOLT_CLAMP = (6.0, 9.5)  # robotd main.rs: nominal_voltage / battery_v.clamp(6.0, 9.5)
 TRUNK_Z0 = 0.125  # infer_policy.py:1380
 TRUNK_Z0_ROLLER = 0.1385  # infer_policy.py:1380, "rollers add 13.5mm height"
 WHEEL_FRICTIONLOSS = 0.003  # infer_policy.py:1350-1356, set on every passive_* joint
@@ -715,7 +716,7 @@ class MicroduckSim:
         t3 = tick()
         scale = cfg.get("action_scale")
         if cfg.get("voltage_adapt"):
-            scale = scale * (NOMINAL_V / min(max(cfg.vin, 6.0), 9.5))
+            scale = scale * (NOMINAL_V / min(max(cfg.vin, VOLT_CLAMP[0]), VOLT_CLAMP[1]))
         target = self.default_pose + action * scale
         ctrl = target
         lp = cfg.get("lowpass")

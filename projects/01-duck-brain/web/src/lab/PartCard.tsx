@@ -49,13 +49,30 @@ export function PartCard({ meta, body }: { meta: DuckMeta; body: BodyMeta | null
           </Row>
           <Row k="Firmware kp">{num(joint.servo.firmware_kp)}</Row>
           <div className="my-2 border-t border-border" />
-          <Row k="Sim kp">{num(a.kp)} N·m/rad</Row>
-          <Row k="Force limit">
-            {num(a.forcerange[0])} … {num(a.forcerange[1])} N·m
-          </Row>
-          <Row k="Damping">{num(a.damping)} N·m·s/rad</Row>
-          <Row k="Armature">{num(a.armature)} kg·m²</Row>
-          <Row k="Friction loss">{num(a.frictionloss)} N·m</Row>
+          {joint.bam_actuator ? (
+            <>
+              <Row k="Sim actuator" mono={false}>
+                BAM M6 model of the servo (replaces the MJCF's position actuator)
+              </Row>
+              <Row k="Force limit">
+                {num(joint.bam_actuator.forcerange[0])} … {num(joint.bam_actuator.forcerange[1])} N·m
+              </Row>
+              <Row k="Armature">{num(joint.bam_actuator.armature)} kg·m²</Row>
+              <Row k="Friction" mono={false}>
+                {joint.bam_actuator.frictionloss}
+              </Row>
+            </>
+          ) : (
+            <>
+              <Row k="Sim kp">{num(a.kp)} N·m/rad</Row>
+              <Row k="Force limit">
+                {num(a.forcerange[0])} … {num(a.forcerange[1])} N·m
+              </Row>
+              <Row k="Damping">{num(a.damping)} N·m·s/rad</Row>
+              <Row k="Armature">{num(a.armature)} kg·m²</Row>
+              <Row k="Friction loss">{num(a.frictionloss)} N·m</Row>
+            </>
+          )}
         </>
       ) : (
         <Row k="Joint" mono={false}>

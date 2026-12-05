@@ -1,33 +1,39 @@
-// Puppet mode: no policy. Each slider is one servo's target; MuJoCo's position actuators chase it
-// (kp 13.37 N·m/rad, torque-limited), so the scope shows how far and how late the joint follows.
-// "On a stand" pins the base in the air so the legs swing free: a UI aid, not robot physics.
+// Puppet mode: no policy. Each slider is one servo's target. Open Duck: MuJoCo's position actuators
+// chase it (kp 13.37 N·m/rad, torque-limited). Microduck: BAM's XL330 model does (firmware P loop ->
+// PWM duty -> volts after the supply sag -> DC motor torque, friction rewritten every step), and its
+// panel shows those numbers for the picked joint. The scope shows how far and how late the joint
+// follows. "On a stand" pins the base in the air so the legs swing free: a UI aid, not robot physics.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Slider } from '@/components/ui/slider'
 import { cn } from '@/lib/utils'
 import type { LoadedDuck } from '@/sim/assets'
-import type { DuckMeta } from '@/sim/meta'
+import type { DuckMeta, MicroMeta } from '@/sim/meta'
+import { MicroduckSim } from '@/sim/microduckSim'
 import { loadModel, type Mujoco } from '@/sim/mujoco'
-import { OpenDuckSim, SIM_DT } from '@/sim/openDuckSim'
+import { OpenDuckSim } from '@/sim/openDuckSim'
 import { LiveView } from '@/view/liveView'
 import { Stage } from '@/view/stage'
 
+import { Attribution } from './Attribution'
 import { IconButton, Seg, SignedBar, Transport } from './controls'
-import { deg } from './format'
+import { deg, num } from './format'
 import './labHook'
 import { human, TOUCH } from './labUtil'
 import { Runner } from './runner'
 import { Scope } from './Scope'
-import { Caps, Section } from './ui'
+import { Caps, Row, Section } from './ui'
 
 const ORDER = ['Head & neck', 'Left leg', 'Right leg']
 const SCOPE_S = 4 // seconds of history in the scope
-const RING = Math.round(SCOPE_S / SIM_DT) // samples per joint, one per physics step
 const STAND_LIFT = 0.07 // m above the home base height: the feet hang clear of the floor
 const STEP_DEG = 10 // the step test's size
 const STEP_RAD = (STEP_DEG * Math.PI) / 180
 const STEP_TIMEOUT_S = 1.0
 const GHOST_MIN = (1 * Math.PI) / 180 // rad
+
+type PuppetSim = OpenDuckSim | MicroduckSim
+type PuppetRunner = Runner<PuppetSim>
 
 interface StepTest {
   joint: number
@@ -41,25 +47,28 @@ interface StepTest {
 
 /** One ring buffer per joint: sim time, angle and target at every physics step. */
 class History {
-  readonly t = new Float64Array(RING)
+  readonly ring: number
+  readonly t: Float64Array
   readonly q: Float64Array[]
   readonly u: Float64Array[]
   n = 0 // samples written in total
-  constructor(joints: number) {
-    this.q = Array.from({ length: joints }, () => new Float64Array(RING))
-    this.u = Array.from({ length: joints }, () => new Float64Array(RING))
+  constructor(joints: number, ring: number) {
+    this.ring = ring
+    this.t = new Float64Array(ring)
+    this.q = Array.from({ length: joints }, () => new Float64Array(ring))
+    this.u = Array.from({ length: joints }, () => new Float64Array(ring))
   }
   clear(): void {
     this.n = 0
   }
   /** The last SCOPE_S seconds of joint j, oldest first. */
   series(j: number): { t: Float64Array; q: Float64Array; u: Float64Array } {
-    const len = Math.min(this.n, RING)
+    const len = Math.min(this.n, this.ring)
     const t = new Float64Array(len)
     const q = new Float64Array(len)
     const u = new Float64Array(len)
     for (let i = 0; i < len; i++) {
-      const k = (this.n - len + i) % RING
+      const k = (this.n - len + i) % this.ring
       t[i] = this.t[k]
       q[i] = this.q[j][k]
       u[i] = this.u[j][k]
@@ -72,6 +81,16 @@ function groupOf(meta: DuckMeta, bodyId: number): string {
   return meta.bodies.find((b) => b.id === bodyId)?.group ?? ''
 }
 
+/** BAM's numbers for one servo, from the latest physics step. */
+interface BamJoint {
+  duty: number
+  vinEff: number
+  volts: number
+  torque: number // the DC motor's torque, before MuJoCo's ±forcerange clamp
+  frictionloss: number
+  damping: number
+}
+
 /** What the panel draws: published from the frame loop (at most every 50 ms) and on actions. */
 interface Frame {
   time: number
@@ -80,12 +99,23 @@ interface Frame {
   tau: Float64Array // the 14 actuator forces
   series: { t: Float64Array; q: Float64Array; u: Float64Array } | null
   test: StepTest | null
+  bam: BamJoint | null
+}
+
+/** The firmware target of servo j: BAM's q_target (Microduck) or the position actuator's ctrl. */
+function servoTarget(sim: PuppetSim, j: number): number {
+  if (sim instanceof MicroduckSim && sim.bam) return sim.bam.qTarget[j]
+  return (sim.data.ctrl as Float64Array)[j]
 }
 
 export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   const meta = duck.meta
+  const micro = duck.duck === 'micro'
+  const mmeta = micro ? (meta as unknown as MicroMeta) : null
+  const dt = mmeta ? mmeta.control.sim_dt : meta.sim_dt
   const host = useRef<HTMLDivElement>(null)
-  const runnerRef = useRef<Runner | null>(null)
+  const runnerRef = useRef<PuppetRunner | null>(null)
+  const simRef = useRef<PuppetSim | null>(null)
   const viewRef = useRef<LiveView | null>(null)
   const histRef = useRef<History | null>(null)
   const testRef = useRef<StepTest | null>(null)
@@ -101,28 +131,35 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
     live.current = { ghost, selected }
   })
   const qposadr = useMemo(() => meta.joints.map((j) => j.qposadr), [meta])
+  const homeZ = mmeta ? mmeta.control.trunk_z0 : meta.home_qpos[2]
 
   /** Pin the base in the air above where it is now, upright (On a stand). */
   const lift = useCallback(
-    (sim: OpenDuckSim) => {
+    (sim: PuppetSim) => {
       const q = sim.data.qpos as Float64Array
-      sim.heldBase.set([q[0], q[1], meta.home_qpos[2] + STAND_LIFT, 1, 0, 0, 0])
+      sim.heldBase.set([q[0], q[1], homeZ + STAND_LIFT, 1, 0, 0, 0])
     },
-    [meta],
+    [homeZ],
   )
 
   const frameOf = useCallback(
-    (r: Runner): Frame => {
-      const q = r.sim.data.qpos as Float64Array
+    (r: PuppetRunner, sim: PuppetSim): Frame => {
+      const q = sim.data.qpos as Float64Array
       const sel = live.current.selected
       const h = histRef.current
+      let bam: BamJoint | null = null
+      if (sim instanceof MicroduckSim && sim.bam && sel !== null) {
+        const t = sim.bam.tel
+        bam = { duty: t.duty[sel], vinEff: t.vinEff, volts: t.volts[sel], torque: t.torque[sel], frictionloss: t.frictionloss[sel], damping: t.damping[sel] }
+      }
       return {
-        time: r.sim.time,
+        time: sim.time,
         fell: r.fell,
         q: Float64Array.from(qposadr, (a) => q[a]),
-        tau: Float64Array.from(r.sim.data.actuator_force as Float64Array),
+        tau: Float64Array.from((sim.data.actuator_force as Float64Array).subarray(0, qposadr.length)),
         series: sel !== null && h ? h.series(sel) : null,
         test: testRef.current ? { ...testRef.current } : null,
+        bam,
       }
     },
     [qposadr],
@@ -130,30 +167,31 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
 
   const publish = useCallback(() => {
     const r = runnerRef.current
-    if (r) setFrame(frameOf(r))
+    const s = simRef.current
+    if (r && s) setFrame(frameOf(r, s))
   }, [frameOf])
 
   useEffect(() => {
     const el = host.current
     if (!el) return
     const model = loadModel(mj, duck.root, duck.entry)
-    const sim = new OpenDuckSim(mj, model, meta, null, { policy: false, baseHold: true })
+    const sim: PuppetSim = mmeta ? new MicroduckSim(mj, model, mmeta, 'default', {}, { policy: false, baseHold: true }) : new OpenDuckSim(mj, model, meta, null, { policy: false, baseHold: true })
     lift(sim)
-    const runner = new Runner(sim)
-    const hist = new History(meta.joints.length)
+    const runner: PuppetRunner = new Runner<PuppetSim>(sim)
+    runner.stopOnFall = !micro // the Microduck's servos keep working on the floor; Open Duck's only collide at the soles
+    const hist = new History(meta.joints.length, Math.round(SCOPE_S / dt))
     sim.onPhysics = () => {
       const q = sim.data.qpos as Float64Array
-      const ctrl = sim.data.ctrl as Float64Array
-      const k = hist.n % RING
+      const k = hist.n % hist.ring
       hist.t[k] = sim.time
       for (let j = 0; j < qposadr.length; j++) {
         hist.q[j][k] = q[qposadr[j]]
-        hist.u[j][k] = ctrl[j]
+        hist.u[j][k] = servoTarget(sim, j)
       }
       hist.n++
       const test = testRef.current
       if (test && test.result === null && !test.failed) {
-        if (Math.abs(ctrl[test.joint] - test.target) > 1e-12) test.failed = true // the target moved: not a step
+        if (Math.abs(servoTarget(sim, test.joint) - test.target) > 1e-12) test.failed = true // the target moved: not a step
         else {
           const frac = (q[qposadr[test.joint]] - test.q0) / (test.target - test.q0)
           if (frac >= 0.9) test.result = sim.time - test.t0
@@ -170,12 +208,13 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
       },
     })
     runnerRef.current = runner
+    simRef.current = sim
     viewRef.current = view
     histRef.current = hist
     let lastPub = 0
-    st.start((dt) => {
-      if (!document.hidden) runner.advance(dt)
-      view.sync(sim.data, dt, null)
+    st.start((dtWall) => {
+      if (!document.hidden) runner.advance(dtWall)
+      view.sync(sim.data, dtWall, null)
       // the ghost only where it says something: targets and angles more than GHOST_MIN apart
       const q = sim.data.qpos as Float64Array
       let apart = 0
@@ -184,11 +223,12 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
       const now = performance.now()
       if (now - lastPub > 50) {
         lastPub = now
-        setFrame(frameOf(runner))
+        setFrame(frameOf(runner, sim))
       }
     })
     return () => {
       runnerRef.current = null
+      simRef.current = null
       viewRef.current = null
       histRef.current = null
       view.dispose()
@@ -196,7 +236,7 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
       sim.dispose()
       model.delete()
     }
-  }, [mj, duck, meta, qposadr, lift, frameOf])
+  }, [mj, duck, meta, mmeta, micro, dt, qposadr, lift, frameOf])
 
   const ready = frame !== null
   useEffect(() => {
@@ -215,18 +255,19 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   }
 
   const setTarget = (j: number, v: number) => {
-    runnerRef.current?.sim.setUserTarget(j, v) // reaches the servo at the next physics step, not the next control step
+    simRef.current?.setUserTarget(j, v) // reaches the servo at the next physics step, not the next control step
     setTargets((t) => t.map((x, i) => (i === j ? v : x)))
   }
 
   const reset = (opts: { stand?: boolean; home?: boolean } = {}) => {
     const r = runnerRef.current
-    if (!r) return
+    const s = simRef.current
+    if (!r || !s) return
     const keep = opts.home ? meta.joints.map((j) => j.home) : targets
     r.reset({ baseHold: opts.stand ?? stand })
-    lift(r.sim)
-    r.sim.userTargets.set(keep)
-    r.sim.applyUserTargets()
+    lift(s)
+    s.userTargets.set(keep)
+    s.applyUserTargets()
     histRef.current?.clear()
     testRef.current = null
     if (opts.home) setTargets(keep)
@@ -240,7 +281,7 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   }
 
   const stepTest = () => {
-    const s = runnerRef.current?.sim
+    const s = simRef.current
     if (selected === null || !s) return
     const j = selected
     const [lo, hi] = meta.joints[j].range
@@ -256,10 +297,12 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
     window.__lab = {
       status: 'ready',
       mode: 'puppet',
+      duck: duck.duck,
       selected: selected === null ? null : meta.joints[selected].name,
-      time: () => runnerRef.current?.sim.time ?? 0,
+      time: () => simRef.current?.time ?? 0,
       fell: () => runnerRef.current?.fell ?? false,
       stepTest: () => testRef.current,
+      bam: () => frame?.bam ?? null,
     }
   })
 
@@ -267,9 +310,10 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   const sel = selected === null ? null : meta.joints[selected]
   const series = sel ? (frame?.series ?? null) : null
   const tau = sel && frame ? frame.tau[selected!] : 0
-  const lim = sel ? sel.sim_actuator.forcerange[1] : 1
+  const lim = sel ? (sel.bam_actuator?.forcerange[1] ?? sel.sim_actuator.forcerange[1]) : 1
   const test = frame?.test ?? null
   const groups = ORDER.map((g) => ({ g, joints: meta.joints.map((j, i) => ({ j, i })).filter(({ j }) => groupOf(meta, j.body_id) === g) }))
+  const bam = frame?.bam ?? null
 
   return (
     <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
@@ -303,14 +347,15 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
           </div>
         )}
         {ghost && (
-          <p className="pointer-events-none absolute bottom-2 left-4 font-mono text-[11px] text-muted-foreground">
+          <p className="pointer-events-none absolute bottom-2 left-4 font-mono text-[11px] text-muted-foreground max-[899px]:bottom-7">
             <span className="text-primary">ghost</span> = the duck at its targets (forward kinematics), shown while they differ by over {Math.round((GHOST_MIN * 180) / Math.PI)}°
           </p>
         )}
+        {mmeta && <Attribution meta={mmeta} />}
       </div>
 
       <aside className="min-h-0 border-t border-border min-[900px]:flex-[40] min-[900px]:overflow-y-auto min-[900px]:border-t-0 min-[900px]:border-l">
-        <Section title={sel ? `Scope · ${human(sel.name)}` : 'Scope'} aside={sel && <span className="font-mono text-[11px] text-muted-foreground">last {SCOPE_S} s · 2 ms samples</span>}>
+        <Section title={sel ? `Scope · ${human(sel.name)}` : 'Scope'} aside={sel && <span className="font-mono text-[11px] text-muted-foreground">last {SCOPE_S} s · {dt * 1000} ms samples</span>}>
           {sel && series ? (
             <div data-testid="scope">
               <Scope t={series.t} actual={series.q} target={series.u} window={SCOPE_S} />
@@ -318,7 +363,7 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
                 <Caps>torque</Caps>
                 <SignedBar v={tau} scale={lim} tone={Math.abs(tau) >= 0.999 * lim ? 'bad' : 'auto'} />
                 <span className="text-right font-mono text-[11px] text-foreground tabular-nums">
-                  {tau.toFixed(2).replace('-', '−')} <span className="text-muted-foreground">/ ±{lim} N·m</span>
+                  {tau.toFixed(2).replace('-', '−')} <span className="text-muted-foreground">/ ±{num(lim, 3)} N·m</span>
                 </span>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -340,6 +385,8 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
             <p className="text-[13px] text-muted-foreground">Pick a joint (move its slider or click the part) to see its target and angle over time.</p>
           )}
         </Section>
+
+        {mmeta && <BamPanel meta={mmeta} joint={sel?.name ?? null} bam={bam} />}
 
         <Section title="Run">
           <Transport paused={paused} onPause={setPaused} speed={speed} onSpeed={setSpeed} onStep={() => runnerRef.current?.stepControl()} onReset={() => reset()} />
@@ -392,10 +439,50 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
               </div>
             ))}
           </div>
-          <p className="mt-2.5 font-mono text-[11px] text-muted-foreground">range = the joint's range in the MJCF · start = keyframe home</p>
+          <p className="mt-2.5 font-mono text-[11px] text-muted-foreground">range = the joint's range in the MJCF · start = {mmeta ? 'HOME (infer_policy.py DEFAULT_POSE)' : 'keyframe home'}</p>
         </Section>
-        <p className="px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{meta.attribution}</p>
+        {!mmeta && <p className="px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{meta.attribution}</p>}
       </aside>
     </div>
+  )
+}
+
+/** The picked servo as BAM computes it this physics step (bam/actuator.py, model.py). */
+function BamPanel({ meta, joint, bam }: { meta: MicroMeta; joint: string | null; bam: BamJoint | null }) {
+  const c = meta.control.bam
+  return (
+    <Section title={joint ? `BAM servo model · ${human(joint)}` : 'BAM servo model'} aside={<span className="font-mono text-[10px] text-muted-foreground">{c.params_source} @ {c.rev}</span>}>
+      {bam ? (
+        <div data-testid="bam-panel">
+          <div className="grid grid-cols-[6.2rem_1fr_6.4rem] items-center gap-x-2 py-[3px]">
+            <Caps>PWM duty</Caps>
+            <SignedBar v={bam.duty} scale={c.max_pwm} tone={Math.abs(bam.duty) >= c.max_pwm ? 'bad' : 'auto'} />
+            <span className="text-right font-mono text-[11px] text-foreground tabular-nums">{(bam.duty * 100).toFixed(1).replace('-', '−')} %</span>
+          </div>
+          <div className="grid grid-cols-[6.2rem_1fr_6.4rem] items-center gap-x-2 py-[3px]">
+            <Caps>volts</Caps>
+            <SignedBar v={bam.volts} scale={c.vin} />
+            <span className="text-right font-mono text-[11px] text-foreground tabular-nums">{bam.volts.toFixed(2).replace('-', '−')} V</span>
+          </div>
+          <div className="grid grid-cols-[6.2rem_1fr_6.4rem] items-center gap-x-2 py-[3px]">
+            <Caps>motor torque</Caps>
+            <SignedBar v={bam.torque} scale={c.force_limit} tone={Math.abs(bam.torque) >= c.force_limit ? 'bad' : 'auto'} />
+            <span className="text-right font-mono text-[11px] text-foreground tabular-nums">
+              {bam.torque.toFixed(3).replace('-', '−')} <span className="text-muted-foreground">N·m</span>
+            </span>
+          </div>
+          <Row k="supply after sag">
+            {bam.vinEff.toFixed(2)} V <span className="text-muted-foreground">of {c.vin} V</span>
+          </Row>
+          <Row k="friction torque">{num(bam.frictionloss, 3)} N·m</Row>
+          <Row k="viscous">{num(bam.damping, 3)} N·m·s/rad</Row>
+          <p className="mt-1.5 font-mono text-[10px] leading-relaxed text-muted-foreground">
+            duty = (target − q)·{c.kp_fw}·{num(c.error_gain, 4)}, clipped ±{c.max_pwm} · V = supply·duty · τ = kt·V/R − kt²·q̇/R (kt {num(c.kt, 4)}, R {num(c.R, 4)} Ω), clamped by MuJoCo to ±{num(c.force_limit, 4)} N·m at {c.vin} V · supply = {c.vin} − {c.vin_drop_gain}·Σ|τ| of the last step, ≥ {c.vin_min} V
+          </p>
+        </div>
+      ) : (
+        <p className="text-[13px] text-muted-foreground">Pick a joint to see its PWM duty, voltage after the supply sag, torque and friction, every {meta.control.sim_dt * 1000} ms physics step.</p>
+      )}
+    </Section>
   )
 }

@@ -237,7 +237,7 @@ export class DissectView {
     if (s.labels) {
       for (const a of this.overlays.anchors) {
         const sel = a.body === this.selected
-        if (a.kind === 'imu' && s.imu) specs.push({ id: a.id, text: narrow ? 'IMU' : a.text, tone: 'fg', leader: true })
+        if (a.kind === 'imu' && s.imu) specs.push({ id: a.id, text: narrow ? (a.id === 'imu' ? 'IMU' : 'head IMU') : a.text, tone: 'fg', leader: true })
         if (a.kind === 'axis' && s.imu && !narrow) specs.push({ id: a.id, text: a.text, tone: 'muted', leader: false })
         if (a.kind === 'foot' && s.feet) specs.push({ id: a.id, text: a.text, tone: 'fg', leader: true })
         if (a.kind === 'joint' && s.axes && (!narrow || sel)) {

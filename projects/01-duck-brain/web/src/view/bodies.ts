@@ -72,8 +72,8 @@ export class BodyTree {
   private lift = 0 // raise the whole robot so exploded parts stay above the floor
 
   /** Builds every body except the world body and bodies listed in `skip`; geoms in a group
-   *  outside `visualGroups` are not drawn. */
-  constructor(mj: Mujoco, model: MjModel, colours: BodyColours, visualGroups: number[], skip: number[] = []) {
+   *  outside `visualGroups` are not drawn, except the geoms in `also` (e.g. the kick ball). */
+  constructor(mj: Mujoco, model: MjModel, colours: BodyColours, visualGroups: number[], skip: number[] = [], also: number[] = []) {
     this.model = model
     const dark = new THREE.Color(colours.dark)
     const light = new THREE.Color(colours.light)
@@ -100,7 +100,7 @@ export class BodyTree {
 
     for (let i = 0; i < model.ngeom; i++) {
       const bn = this.bodies.get(gbody[i])
-      if (!bn || !visualGroups.includes(grp[i])) continue
+      if (!bn || !(visualGroups.includes(grp[i]) || also.includes(i))) continue
       let geom: THREE.BufferGeometry | null
       if (type[i] === mj.mjtGeom.mjGEOM_MESH.value) {
         const id = dataid[i]

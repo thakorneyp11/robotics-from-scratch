@@ -7,11 +7,13 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import type { LoadedDuck } from '@/sim/assets'
+import type { MicroMeta } from '@/sim/meta'
 import { loadModel, type Mujoco } from '@/sim/mujoco'
 import { initOpenDuck } from '@/sim/openDuck'
 import { DissectView, type OverlayState } from '@/view/dissectView'
 import { Stage } from '@/view/stage'
 
+import { Attribution } from './Attribution'
 import { PartCard } from './PartCard'
 import { PartsList } from './PartsList'
 import { Senses } from './Senses'
@@ -26,10 +28,20 @@ const TOGGLES: { key: keyof OverlayState; label: string }[] = [
   { key: 'labels', label: 'Labels' },
 ]
 
-/** The duck at its home pose, as the Python port starts it (ducks/open_duck.py), then mj_forward
- *  so every body pose is computed. Physics stays paused. */
+/** The duck at its home pose, as the Python port starts it (ducks/open_duck.py; Microduck:
+ *  MicroduckSim's init, base at trunk_z0, joints at HOME), then mj_forward so every body pose is
+ *  computed. Physics stays paused. */
 function homePose(mj: Mujoco, duck: LoadedDuck): { model: MjModel; data: MjData } {
   const model = loadModel(mj, duck.root, duck.entry)
+  if (duck.duck === 'micro') {
+    const c = (duck.meta as unknown as MicroMeta).control
+    const data = new mj.MjData(model)
+    const q = data.qpos as Float64Array
+    q.set([0, 0, c.trunk_z0, 1, 0, 0, 0], 0)
+    duck.meta.joints.forEach((j, i) => (q[j.qposadr] = c.home_f32[i]))
+    mj.mj_forward(model, data)
+    return { model, data }
+  }
   const { data } = initOpenDuck(mj, model)
   mj.mj_forward(model, data)
   return { model, data }
@@ -97,6 +109,7 @@ export function Dissect({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
         <Button variant="ghost" size="sm" className="absolute top-1.5 right-2 font-mono text-[11px] uppercase tracking-[var(--rfs-tracking)] text-muted-foreground" onClick={() => view.current?.resetCamera()}>
           Reset view
         </Button>
+        {duck.duck === 'micro' && <Attribution meta={meta as unknown as MicroMeta} />}
       </div>
 
       <aside className="min-h-0 border-t border-border min-[900px]:flex-[35] min-[900px]:overflow-y-auto min-[900px]:border-t-0 min-[900px]:border-l">
@@ -111,7 +124,7 @@ export function Dissect({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
           <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
             {TOGGLES.map((t) => (
               <label key={t.key} className="flex cursor-pointer items-center justify-between gap-2 text-[13px] text-foreground">
-                {t.label}
+                {t.key === 'feet' && !meta.feet_sensed ? 'Foot contact (sim)' : t.label}
                 <Switch size="sm" data-toggle={t.key} checked={overlays[t.key]} onCheckedChange={(on) => setOverlays((s) => ({ ...s, [t.key]: on }))} />
               </label>
             ))}
@@ -120,7 +133,7 @@ export function Dissect({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
         <PartCard meta={meta} body={body} />
         <PartsList meta={meta} selected={selected} hovered={hovered} onSelect={setSelected} onHover={(id) => setHovered(id)} />
         <Senses meta={meta} />
-        <p className="px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{meta.attribution}</p>
+        {duck.duck !== 'micro' && <p className="px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{meta.attribution}</p>}
       </aside>
     </div>
   )

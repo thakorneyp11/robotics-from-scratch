@@ -16,9 +16,12 @@ storage):
   policies/   <name>.bin (little-endian float32) + <name>.json (the layout of that blob).
               Weights are stored (in, out) row-major for every duck.
 and web/assets.json (committed): per duck, every file's path, size and sha256, plus a version
-hash over all of them. --fixtures also writes web/public/assets/fixtures/ (not in the
-manifest): MLP parity cases (onnxruntime outputs on traced observations) and, for Open Duck,
-a 3 s DuckSim walk with obs / action / ctrl / qpos / contacts at every control step.
+hash over all of them, and per scene the files that scene needs (`scene_files`), so the site
+downloads only the scene in use. --fixtures also writes web/public/assets/fixtures/ (not in the
+manifest): MLP parity cases (onnxruntime outputs on traced observations); for Open Duck, a 3 s
+DuckSim walk with obs / action / ctrl / qpos / contacts at every control step; for the
+Microduck, MicroduckSim runs (reference walk with BAM per physics step, as_trained on the
+ground-contact robot, a left kick, a held roulade) and each scene's BAM-converted model arrays.
 """
 
 import argparse
@@ -573,6 +576,268 @@ def open_meta(m: mujoco.MjModel) -> tuple[dict, dict]:
 
 
 # --- Microduck ---------------------------------------------------------------------------------
+def _grep_ref(path: Path, pattern: str) -> str:
+    """file:line of the first match of `pattern` in `path` (asserts there is one)."""
+    text = path.read_text()
+    m = re.search(pattern, text, re.M)
+    assert m, f"{path.name}: no match for {pattern!r}"
+    return f"{path.name}:{text.count(chr(10), 0, m.start()) + 1}"
+
+
+def bam_facts() -> dict:
+    """BAM's XL330 M6 model as the Python port configures it (ducks/microduck.py), with every
+    constant read from the installed `bam` package: m6.json, the XL330 firmware gains, and the
+    values the port overrides. kt**2 and the force limit are computed here, in float64, so the
+    TS port uses the very same doubles."""
+    import bam as bam_pkg
+    from bam.model import load_model as bam_load
+    from ducks import microduck as md
+
+    root = Path(bam_pkg.__file__).resolve().parent
+    params_path = root / "params" / md.BAM_MOTOR / f"{md.BAM_MODEL}.json"
+    raw = json.loads(params_path.read_text())
+    m = bam_load(motor_name=md.BAM_MOTOR, model=md.BAM_MODEL)
+    params = {k: float(p.value) for k, p in m.get_parameters().items()}
+    for k, v in params.items():
+        assert raw[k] == v, f"m6.json {k} {raw[k]} != loaded {v}"
+    act = m.actuator
+    cfg = md.Config()
+    kt, R = m.kt.value, m.R.value
+    rev = re.search(r'better-actuator-models = \{ git = "[^"]+", rev = "(\w+)"',
+                    (HERE / "pyproject.toml").read_text())  # fmt: skip
+    assert rev, "pyproject.toml: no better-actuator-models rev"
+    flags = {k: getattr(m, k) for k in ("load_dependent", "stribeck", "directional", "quadratic")}
+    assert all(flags.values()), f"M6 is expected to set every friction flag: {flags}"
+    return {
+        "package": "better-actuator-models",
+        "rev": rev[1][:7],
+        "params_source": params_path.relative_to(root.parent).as_posix(),
+        "params": params,
+        "model_flags": flags,
+        "kp_fw": md.BAM_KP_FW,
+        "vin": cfg.vin,
+        "vin_drop_gain": cfg.vin_drop_gain,
+        "vin_min": md.BAM_VIN_MIN,
+        "max_current": cfg.max_current,
+        "error_gain": float(act.error_gain),
+        "max_pwm": float(act.max_pwm),
+        "kt": float(kt),
+        "R": float(R),
+        "kt2": float(kt**2),
+        "armature": float(act.get_extra_inertia()),
+        "force_limit": float(cfg.vin * kt / R),
+        "solref_friction": list(md.STIFF_SOLREF_FRICTION),
+        "solimp_friction": list(md.STIFF_SOLIMP_FRICTION),
+        "quirk": "the friction force BAM subtracts is the FRICTION_DOF row whose efc_id equals "
+        "the actuated JOINT id; for friction rows efc_id holds a DOF id, so each servo reads "
+        "the friction of dof number <joint id> (bam/mujoco.py, copied as is)",
+        "refs": {
+            "update": _grep_ref(root / "mujoco.py", r"def update\(self\):"),
+            "quirk": _grep_ref(root / "mujoco.py", r"efc_id_repeated = np\.repeat"),
+            "armature": _grep_ref(root / "mujoco.py", r"self\.mujoco_model\.dof_armature\["),
+            "compute_control": _grep_ref(root / "actuator.py", r"duty_cycle = \(q_target - q\)"),
+            "compute_torque": _grep_ref(
+                root / "actuator.py",
+                r"torque = self\.model\.kt\.value \* "
+                r"volts",
+            ),  # fmt: skip
+            "frictions": _grep_ref(root / "model.py", r"def compute_frictions"),
+            "xl330": _grep_ref(root / "dynamixel" / "actuator.py", r"class XL330Actuator"),
+            "bam_convert": _grep_ref(HERE / "ducks" / "microduck.py", r"def bam_convert"),
+        },
+    }
+
+
+def delay_rng() -> dict:
+    """as_trained's command-delay rng (MicroduckSim: numpy default_rng(0), integers(lo, hi + 1)
+    once per physics step): the PCG64 start state, and its first draws for the TS port's test."""
+    from ducks import microduck as md
+
+    lo, hi = md.MODES["as_trained"]["cmd_delay"]
+    g = np.random.default_rng(0)
+    st = g.bit_generator.state
+    assert st["bit_generator"] == "PCG64"
+    draws = [int(g.integers(lo, hi + 1)) for _ in range(256)]
+    return {
+        "seed": 0,
+        "bit_generator": "PCG64",
+        "state": str(st["state"]["state"]),  # 128-bit integers as decimal strings
+        "inc": str(st["state"]["inc"]),
+        "has_uint32": int(st["has_uint32"]),
+        "uinteger": int(st["uinteger"]),
+        "low": lo,
+        "high_exclusive": hi + 1,
+        "first_draws": draws,
+    }
+
+
+README_QUOTES = {
+    # experiments (README "What the trace shows", reference mode unless stated)
+    "baseline": "At 0.3 m/s it walks at 0.0985 m/s, 33 % of the command",
+    "standstill": "From a standstill, it doesn't walk at 0.15 m/s.",
+    "zero_last_action": "Zero it in the observation and the duck stands still at 0.3 m/s (−100 %).",
+    "control_rate": "Changing the control rate shifts speed smoothly: −25 % at 66.7 Hz, +13 % at "
+    "40 Hz, +25 % at 33.3 Hz.",
+    "raw_accelerometer": "at 0.3 m/s it steps faster (3.17 Hz) and turns 72° off course, tipping "
+    "up to 71.5°. Along its own heading it covers 0.230 m/s; its net world-x speed is −0.0731 m/s.",
+    "no_bam": "MuJoCo's position actuator instead of BAM: +15 %, but its heading turns 43° and it "
+    "drifts 0.745 m sideways.",
+    "backlash": "Backlash alone: +11 %.",
+    "as_trained": "The training setup (`as_trained`: backlash, velstand's training robot with its "
+    "70 colliding geoms, implicitfast, 3–6 step command delay) walks 34 % faster, with 7.1 cm "
+    "steps (heading turns 24°).",
+    "as_deployed": "The robot's action path (`as_deployed`: scale 0.9, low-pass 0.5/0.7): −9 %. "
+    "Scale 0.9 alone is −14 %, the low-pass alone +13 %.",
+    "battery": "A 6.5 V pack: −12 %. With the robot's voltage compensation on, +1 %.",
+    "gets_up": "In Open Duck's shove test (shoves at 4 s and 8 s, 8 directions), the duck falls "
+    "past horizontal in 33 of 96 runs. All 33 count as recovered by 12 s under velstand's own "
+    "definition (tilt under 25°, trunk above 0.09 m).",
+    "timing": "The four 5 ms physics steps, with BAM updating the friction every step, take "
+    "336 µs.",
+    "actuator_row": "BAM model of the XL330 (firmware P loop → PWM → DC motor), ≤ 0.963 N·m at "
+    "7.4 V; training adds 14 backlash hinges of ±1°; target = q₀ + 1.0·action",
+    "knee_lag": "80 ms, amplitude ×0.34",
+    # skills (README "What surprised me")
+    "roulade_press": "Pressed once, the duck gets its head down (peak 285°) and falls back onto "
+    "its feet. I triggered it at 11 times between 1 and 3 s and it never completed a roll. "
+    "Holding the button chains a second 1.0 s window, and then 9 of 11 complete.",
+    "kick_window": "The manifest's 0.5 s window and `infer_policy.py`'s 3.0 s window give the "
+    "same ball: 2.93 m for the left foot.",
+    "sit_tips": "Sitstand's rise tipped past 60° in 9 of them. `robotd` hands over to velstand "
+    "after the 1 s rise, and velstand got up all 18 times. `infer_policy.py` keeps running "
+    "sitstand, which ended upright in only 9.",
+    "roller_deadzone": "Held for 8 s from standstill, vx 0.2 and 0.4 go nowhere (+0.00 and +0.01 "
+    "m), vx 0.6 covers +1.35 m, and vx −0.5 rolls it backward (−0.35 m).",
+    "alpha_stand_z": "A ±3 cm body z command doesn't move the trunk, while roll and pitch tilt it "
+    "by about 15°.",
+}
+# README Skills table: first column of each skill's row (skills.py key -> row label)
+README_SKILL_ROWS = {
+    "walk": "Walk and stand",
+    "alpha": "Previous pair",
+    "sit": "Sit and stand",
+    "pick": "Ground pick",
+    "kick_left": "Kick, left / right",
+    "kick_right": "Kick, left / right",
+    "roulade": "Roulade",
+    "roller": "Roller skates",
+    "crouch": "Roller crouch",
+}
+
+
+def readme_quotes() -> dict:
+    """README sentences the lab quotes next to its switches, each asserted to be in README.md
+    verbatim (so an edit to the README fails the export instead of leaving a stale quote)."""
+    text = (HERE / "README.md").read_text()
+    for k, q in README_QUOTES.items():
+        assert q in text, f"README.md no longer contains the {k!r} quote: {q!r}"
+    return dict(README_QUOTES)
+
+
+def readme_skill_rows() -> dict[str, dict]:
+    """The README Skills table, row by row: {label: {command, measured}} (cells verbatim)."""
+    text = (HERE / "README.md").read_text()
+    rows = {}
+    cell = r"((?:\\\||[^|])+)"  # a table cell; `\|` is a literal pipe inside one
+    for label in set(README_SKILL_ROWS.values()):
+        m = re.search(rf"^\| {re.escape(label)} \| {cell} \| {cell} \| {cell} \|$", text, re.M)
+        assert m, f"README.md Skills table has no row {label!r}"
+        unesc = lambda s: s.strip().replace("\\|", "|")  # noqa: E731
+        rows[label] = {"policy": unesc(m[1]), "command": unesc(m[2]), "measured": unesc(m[3])}
+    return rows
+
+
+def skill_presets() -> list[dict]:
+    """skills.py's skills, as the lab runs them: the scene, which network fills which
+    Skills slot, the action scale, windows/periods, the keys each one uses, and the first
+    (shown) run's settings. Read from skills.skills(), not retyped."""
+    import skills as sk_mod
+    from ducks import microduck as md
+
+    F = sk_mod.vendor_facts()
+    rows = readme_skill_rows()
+    out = []
+    for s in sk_mod.skills(F):
+        run = s.runs[0]
+        kw = {k: v for k, v in run.cfg.items() if k != "command"}
+        c = md.Config(**kw)
+        stem = lambda p: Path(p).stem  # noqa: E731
+        events = run.cfg.get("events", ())
+        row = rows[README_SKILL_ROWS[s.key]]
+        chains = sorted({int(r.cfg.get("chain", 0)) for r in s.runs[: s.n_shown]})
+        out.append(
+            {
+                "key": s.key,
+                "title": s.title,
+                "files": [stem(f) for f in s.files],
+                "nets": {k: stem(v) for k, v in s.nets.items()},
+                "scene": c.scene,
+                "walking": stem(c.onnx or md.MICRO_WALK_ONNX),
+                "sessions": {k: stem(v) for k, v in c.skill_onnx.items()},
+                "action_scale": c.get("action_scale"),
+                "ground_pick_period": c.ground_pick_period,
+                "behavior_s": c.behavior_s,
+                "sit_rise_s": c.sit_rise_s,
+                "chains": chains,
+                "keys": sorted({k for _, k in events}),
+                "ball": run.ball,
+                "timing": s.timing,
+                "command_text": s.command,
+                "used_slots": s.used,
+                "criterion": s.criterion,
+                "readme_row": README_SKILL_ROWS[s.key],
+                "readme_command": row["command"],
+                "readme_measured": row["measured"],
+            }
+        )
+    return out
+
+
+MICRO_EXPERIMENT_QUOTES = {
+    "reference (infer_policy.py)": "baseline",
+    "66.7 Hz": "control_rate",
+    "40.0 Hz": "control_rate",
+    "33.3 Hz": "control_rate",
+    "no last action": "zero_last_action",
+    "raw accelerometer": "raw_accelerometer",
+    "no BAM (XML position PD)": "no_bam",
+    "backlash +/-1 deg": "backlash",
+    "as_trained": "as_trained",
+    "action scale 0.9": "as_deployed",
+    "low-pass 0.5 / 0.7": "as_deployed",
+    "as_deployed": "as_deployed",
+    "6.5 V pack": "battery",
+    "6.5 V pack, as_deployed": "battery",
+}
+
+
+def micro_experiments() -> list[dict]:
+    """experiments.py's Microduck configs (Config kwargs) and the README sentence for each."""
+    import experiments as ex
+
+    out = []
+    for exp, name, kw in ex.micro_configs():
+        out.append({"exp": exp, "name": name, "config": dict(kw),
+                    "readme": MICRO_EXPERIMENT_QUOTES[name]})  # fmt: skip
+    return out
+
+
+def micro_protocol() -> dict:
+    """experiments.py's Microduck protocol: stand, then walk; speed = net world-x from
+    stand + 2 s; shoves added to the base velocity at fixed times."""
+    import experiments as ex
+
+    return {
+        "stand_s": ex.STAND,
+        "seconds": ex.SECONDS,
+        "speeds": list(ex.MICRO_SPEEDS),
+        "measure_from_s": ex.STAND + 2.0,
+        "seeds": len(ex.SEEDS),
+        "shove_magnitudes": list(ex.MICRO_PUSH_MAGNITUDES),
+        "shove_times": list(ex.MICRO_PUSH_T),
+    }
+
+
 def micro_meta(m: mujoco.MjModel) -> tuple[dict, dict]:
     import micro_story as ms
     import skills
@@ -614,6 +879,24 @@ def micro_meta(m: mujoco.MjModel) -> tuple[dict, dict]:
     scales: dict[str, float] = {}
     command = [{"name": n, "unit": u, "range": None} for n, u in ms.CMD]
     man = json.loads((MICRO_POLICIES / "manifest.json").read_text())
+    head_site = next(s for s in mf["sites"] if s["name"] == "head_imu")
+    head_imu = {
+        **head_site,
+        "site": "head_imu",
+        "real": f"{f['head_imu'][0]} on zero3 (read off by default), {f['head_imu'][1]} on beta",
+        "real_ref": f["head_imu_ref"],
+        "label": "head IMU · not in the observation",
+    }
+    bam = bam_facts()
+    # the BAM-converted actuator, as the Python port builds it (bam_convert + the controller's
+    # armature write): what replaces each joint's MJCF position actuator
+    for jt in mf["joints"]:
+        jt["bam_actuator"] = {
+            "forcerange": [-bam["force_limit"], bam["force_limit"]],
+            "armature": bam["armature"],
+            "frictionloss": "rewritten every physics step by BAM's M6 friction model",
+        }
+    cfg = md.Config()
     meta = {
         "control": {
             "loop": "control step, then decimation x (BAM update, mj_step)",
@@ -621,25 +904,52 @@ def micro_meta(m: mujoco.MjModel) -> tuple[dict, dict]:
             "sim_actuator_note": "sim_actuator values are the raw MJCF as compiled; the Python "
             "port replaces them with BAM's XL330 model (ducks/microduck.py bam_convert)",
             "trunk_z0": md.TRUNK_Z0,
-            "bam": {
-                "motor": md.BAM_MOTOR,
-                "model": md.BAM_MODEL,
-                "kp_fw": md.BAM_KP_FW,
-                "vin": md.NOMINAL_V,
+            "trunk_z0_roller": md.TRUNK_Z0_ROLLER,
+            "wheel_frictionloss": md.WHEEL_FRICTIONLOSS,
+            "ball": {
+                "offset_x": md.BALL_OFFSET_X,
+                "offset_abs_y": md.BALL_OFFSET_ABS_Y,
+                "radius": md.BALL_RADIUS,
             },
+            "home_f32": [float(x) for x in md.HOME],  # float32 values, exactly
+            "sim_dt": md.SIM_DT,
+            "decimation": md.DECIMATION,
+            "base_hz": md.BASE_HZ,
+            "switch_threshold": cfg.switch_threshold,
+            "behavior_s": cfg.behavior_s,
+            "ground_pick_period": cfg.ground_pick_period,
+            "end_phase": sk["ip_end_phase"],
+            "nominal_v": md.NOMINAL_V,
+            "volt_clamp": list(md.VOLT_CLAMP),
+            "modes": {
+                k: {kk: list(vv) if isinstance(vv, tuple) else vv for kk, vv in v.items()}
+                for k, v in md.MODES.items()
+            },  # fmt: skip
+            "foot_geoms": list(md.FOOT_GEOMS),
+            "bam": bam,
+            "delay_rng": delay_rng(),
             "scenes": {k: f"scene/{v}" for k, v in md.SCENES.items()}
             | {"backlash": "scene/scene_backlash.xml"},
         },
         "imu": imu,
+        "head_imu": head_imu,
         "feet": feet,
-        "feet_label": "foot (simulated contact, not sensed)",
+        "feet_label": "foot contact · sim only, not seen by the policy",
         "feet_sensed": None,  # no foot switches: the policy never sees contact
         "observation": observation(duck, ms.SOURCES, scales),
         "command": command,
         "refs": file_refs(f),
-        "skills": {"manifest": man, "facts": {k: v for k, v in sk.items() if k != "manifest"}},
+        "skills": {
+            "manifest": man,
+            "facts": {k: v for k, v in sk.items() if k != "manifest"},
+            "presets": skill_presets(),
+        },
+        "experiments": micro_experiments(),
+        "protocol": micro_protocol(),
+        "readme": readme_quotes(),
         "attribution": viz.ATTRIBUTION,
         "licence": "meshes CC BY-NC-SA 4.0 (Pollen Robotics); policies and code Apache-2.0",
+        "policy_licence": "Apache-2.0",
         "hw_root": MICRO_HW.name,
     }
     numbers = {
@@ -678,8 +988,13 @@ def export_duck(name: str, assets: Path) -> dict:
     out = assets / name
     src_dir, scene_files, entry = scenes_of(name)
     files: list[Path] = []
+    per_scene: dict[str, list[str]] = {}
     for s in scene_files:
-        for f in referenced(src_dir / s):
+        refs = referenced(src_dir / s)
+        per_scene[f"scene/{s}"] = sorted(
+            f"scene/{f.relative_to(src_dir.resolve()).as_posix()}" for f in refs
+        )
+        for f in refs:
             if f not in files:
                 files.append(f)
     for f in files:
@@ -752,6 +1067,7 @@ def export_duck(name: str, assets: Path) -> dict:
         "label": duck.title,
         "entry": f"scene/{entry}",
         "scenes": [f"scene/{s}" for s in scene_files],
+        "scene_files": per_scene,  # each scene's own files: the site fetches only these
         "files": scene_entries,
         "meta": entry_of(out / "meta.json"),
         "policies": [
@@ -867,21 +1183,211 @@ def open_fixtures(assets: Path) -> dict[str, Path]:
     return {"rollout": d / "rollout.json", "mlp": d / "mlp.json"}
 
 
-def micro_fixtures(assets: Path) -> dict[str, Path]:
+MICRO_PHYS_CONTROL_STEPS = 50  # reference rollout: per-physics-step records for this many steps
+MICRO_EVENT_T = 0.5  # skill fixtures: the key press
+
+
+def micro_walk_command(vx: float, stand: float):
+    def f(t: float) -> np.ndarray:
+        c = np.zeros(13)
+        if t >= stand:
+            c[0] = vx
+        return c
+
+    return f
+
+
+def micro_model_arrays(sim) -> dict:
+    """The BAM-converted, controller-initialised model (what the TS port must rebuild from the
+    raw scene XML) and the addresses MicroduckSim resolved by name."""
+    m, d = sim.model, sim.data
+    return {
+        "nq": int(m.nq),
+        "nv": int(m.nv),
+        "nu": int(m.nu),
+        "opt": {
+            "timestep": float(m.opt.timestep),
+            "integrator": int(m.opt.integrator),
+            "iterations": int(m.opt.iterations),
+            "ls_iterations": int(m.opt.ls_iterations),
+        },
+        "actuator_gainprm": floats(m.actuator_gainprm[:, :3]),
+        "actuator_biasprm": floats(m.actuator_biasprm[:, :3]),
+        "actuator_biastype": m.actuator_biastype.tolist(),
+        "actuator_ctrllimited": m.actuator_ctrllimited.astype(int).tolist(),
+        "actuator_ctrlspec": m.actuator_ctrlspec.tolist(),
+        "actuator_forcerange": floats(m.actuator_forcerange),
+        "actuator_acc0": floats(m.actuator_acc0),
+        "dof_damping": floats(m.dof_damping),
+        "dof_frictionloss": floats(m.dof_frictionloss),
+        "dof_solref": floats(m.dof_solref),
+        "dof_solimp": floats(m.dof_solimp),
+        "dof_armature": floats(m.dof_armature),
+        "dof_M0": floats(m.dof_M0),
+        "dof_invweight0": floats(m.dof_invweight0),
+        "body_invweight0": floats(m.body_invweight0),
+        "addr": {
+            "qpos": [int(x) for x in sim.qpos_idx],
+            "qvel": [int(x) for x in sim.qvel_idx],
+            "joint_ids": [int(x) for x in m.actuator_trnid[:, 0]],
+            "backlash_qpos": None if sim.bl_qpos is None else [int(x) for x in sim.bl_qpos],
+            "backlash_qvel": None if sim.bl_qvel is None else [int(x) for x in sim.bl_qvel],
+            "base_q": sim.base_q,
+            "base_v": sim.base_v,
+            "trunk": int(sim.trunk_id),
+            "gyro": int(sim.gyro_adr),
+            "acc": int(sim.acc_adr),
+            "ball_q": sim.ball_q,
+            "ball_v": sim.ball_v,
+            "wheel_qvel": [int(x) for x in sim.wheel_qvel],
+            "foot_geoms": [int(x) for x in sim.foot_geoms],
+            "floor_geom": int(sim.floor_geom),
+        },
+        "init": {"qpos": floats(d.qpos), "qvel": floats(d.qvel), "time": float(d.time)},
+    }
+
+
+def micro_run(cfg, seconds: float, phys_steps: int, ball: str | None = None) -> dict:
+    """A MicroduckSim run: per control step what the step sensed and did, and per physics step
+    (for the first `phys_steps` control steps) BAM's outputs and the state after mj_step."""
     from ducks import microduck as md
 
-    sim = md.MicroduckSim(md.Config(command=md.const_command(MICRO_FIXTURE_VX)))
-    recs = sim.run(ROLLOUT_S, stop_on_fall=False)
-    obs = np.array([r["obs"] for r in recs], dtype=np.float32)
+    sim = md.MicroduckSim(cfg)
+    if ball:  # skills.py capture(): the ball pre-placed at the kick offset, then mj_forward
+        sim.place_ball(ball)
+        mujoco.mj_forward(sim.model, sim.data)
+    model = micro_model_arrays(sim)
+    phys: list[dict] = []
+    limit = phys_steps * sim.decimation
+    dofs = sim.qvel_idx
+
+    def hook(s) -> None:
+        if s.counter > limit:
+            return
+        rec = {
+            "n": s.counter,
+            "ctrl": floats(s.data.ctrl),
+            "qpos": floats(s.data.qpos),
+            "qvel": floats(s.data.qvel),
+        }
+        if s.bam_ctrl is not None:
+            rec["q_target"] = floats(s.bam_ctrl.q_target)
+            rec["frictionloss"] = floats(s.model.dof_frictionloss[dofs])
+            rec["damping"] = floats(s.model.dof_damping[dofs])
+        phys.append(rec)
+
+    recs = sim.run(seconds, on_physics=hook, stop_on_fall=False)
+    steps = [
+        {
+            "k": r["k"],
+            "t": r["t"],
+            "policy": r["policy"],
+            "command": floats(r["command"]),
+            "obs": floats(r["obs"]),
+            "action": floats(r["action"]),
+            "target": floats(r["target"]),
+            "ctrl": floats(r["ctrl"]),
+            "torque": floats(r["torque"]) if sim.bam_ctrl is not None else None,
+            "qpos": floats(r["qpos"]),
+            "qvel": floats(r["qvel"]),
+            "contacts": floats(r["contacts"]),
+            "fallen": bool(r["fallen"]),
+        }
+        for r in recs
+    ]
+    return {
+        "sim_dt": md.SIM_DT,
+        "decimation": sim.decimation,
+        "events": [[round(t / sim.control_dt), k] for t, k in cfg.events],
+        "model": model,
+        "steps": steps,
+        "physics": phys,
+    }
+
+
+def micro_fixtures(assets: Path) -> dict[str, Path]:
+    from ducks import microduck as md
+    from fetch_vendor import MICRO_POLICIES
+
+    d = assets / "fixtures" / "micro"
+    stand, vx = ROLLOUT_STAND_S, MICRO_FIXTURE_VX
+    P = lambda f: str(MICRO_POLICIES / f)  # noqa: E731
+    runs = {
+        "rollout": (
+            f"MicroduckSim reference mode (infer_policy.py), seed None: command 0 for {stand} s "
+            f"then vx {vx} m/s, {ROLLOUT_S} s; per physics step for the first "
+            f"{MICRO_PHYS_CONTROL_STEPS} control steps",
+            md.Config(command=micro_walk_command(vx, stand)),
+            ROLLOUT_S,
+            MICRO_PHYS_CONTROL_STEPS,
+            None,
+        ),
+        "as_trained": (
+            "MicroduckSim as_trained on the ground-contact robot (collisions='groundcontact': "
+            "scene_backlash.xml, as the lab runs it), command 0 for 0.5 s then vx 0.3, 1.5 s",
+            md.Config(
+                mode="as_trained", collisions="groundcontact", command=micro_walk_command(vx, 0.5)
+            ),  # fmt: skip
+            1.5,
+            75,
+            None,
+        ),
+        "kick": (
+            f"ball scene, kick_left pressed at {MICRO_EVENT_T} s (manifest window), ball "
+            "pre-placed as skills.py does, 2 s",
+            md.Config(
+                scene="ball",
+                skill_onnx={"kick_left": P("ball_kick_left.onnx")},
+                events=((MICRO_EVENT_T, "kick_left"),),
+            ),  # fmt: skip
+            2.0,
+            0,
+            "left",
+        ),
+        "roulade": (
+            f"roulade pressed at {MICRO_EVENT_T} s with the button held (chain 1, robotd), 3 s",
+            md.Config(
+                skill_onnx={"roulade": P("roulade.onnx")},
+                events=((MICRO_EVENT_T, "roulade"),),
+                chain=1,
+            ),  # fmt: skip
+            3.0,
+            0,
+            None,
+        ),
+    }
+    paths: dict[str, Path] = {}
+    walk_obs = None
+    for key, (protocol, cfg, seconds, phys, ball) in runs.items():
+        out = {"duck": "micro", "protocol": protocol, **micro_run(cfg, seconds, phys, ball)}
+        if key == "rollout":
+            walk_obs = np.array([s["obs"] for s in out["steps"]], dtype=np.float32)
+        write_json(d / f"{key}.json", out)
+        paths[key] = d / f"{key}.json"
+    # each scene's converted model, for the model-building test (backlash = scene_backlash.xml)
+    models = {}
+    model_cfgs = {
+        "default": md.Config(),
+        "backlash": md.Config(backlash=True),
+        "ball": md.Config(scene="ball"),
+        "rollers": md.Config(scene="rollers"),
+        "no_bam": md.Config(bam=False),
+        "vin_6.5": md.Config(vin=6.5),
+        "as_trained": md.Config(mode="as_trained", collisions="groundcontact"),
+    }
+    for key, cfg in model_cfgs.items():
+        models[key] = micro_model_arrays(md.MicroduckSim(cfg))
+    write_json(d / "models.json", {"duck": "micro", "models": models})
+    paths["models"] = d / "models.json"
     mlp = mlp_fixture(
         "micro",
-        obs[pick(len(obs), N_FIXTURE_OBS)],
+        walk_obs[pick(len(walk_obs), N_FIXTURE_OBS)],
         assets,
-        f"MicroduckSim reference walk at {MICRO_FIXTURE_VX} m/s",
+        f"MicroduckSim reference walk (fixtures/micro/rollout.json, vx {vx} m/s)",
     )
-    d = assets / "fixtures" / "micro"
     write_json(d / "mlp.json", mlp)
-    return {"mlp": d / "mlp.json"}
+    paths["mlp"] = d / "mlp.json"
+    return paths
 
 
 # --- check -------------------------------------------------------------------------------------
@@ -896,10 +1402,17 @@ def check(web: Path) -> None:
             assert len(b) == e["bytes"] and sha256(b) == e["sha256"], f"{p}: size/sha256 mismatch"
             lines.append(f"{name}/{e['path']} {e['sha256']}")
         src_dir, _, _ = scenes_of(name)
+        listed = {e["path"] for e in d["files"]}
+        assert set(d["scene_files"]) == set(d["scenes"]), f"{name}: scene_files != scenes"
         for s in d["scenes"]:
+            own = d["scene_files"][s]
+            assert s in own and set(own) <= listed, f"{name}/{s}: scene_files not in files"
             exported = mujoco.MjModel.from_xml_path(str(assets / name / s))
             if src_dir.exists():
                 same_model(exported, mujoco.MjModel.from_xml_path(str(src_dir / Path(s).name)))
+                want = {f"scene/{f.relative_to(src_dir.resolve()).as_posix()}"
+                        for f in referenced(src_dir / Path(s).name)}  # fmt: skip
+                assert set(own) == want, f"{name}/{s}: scene_files != the files it references"
         for p in d["policies"]:
             h = load_blob(assets / name / p["header"]["path"])
             onnx_path = policies_of(name)[p["name"]]

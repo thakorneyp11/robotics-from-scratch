@@ -3,7 +3,7 @@
 // app's public/assets/). Each file is checked against its sha256 before it reaches MuJoCo.
 import manifestJson from '../../assets.json'
 import type { DuckMeta } from './meta'
-import { type Mujoco, type SceneFiles, writeScene } from './mujoco'
+import { type Mujoco, writeScene } from './mujoco'
 
 export interface FileEntry {
   path: string // relative to the duck's folder, e.g. "scene/assets/head.stl"
@@ -15,7 +15,8 @@ export interface DuckEntry {
   label: string
   entry: string // the default scene, e.g. "scene/scene_flat_terrain.xml"
   scenes: string[]
-  files: FileEntry[] // scene XMLs and everything they reference
+  scene_files: Record<string, string[]> // per scene: the files it needs (the site fetches only these)
+  files: FileEntry[] // scene XMLs and everything they reference (the union)
   meta: FileEntry
   policies: { name: string; header: FileEntry; blob: FileEntry }[]
 }
@@ -106,8 +107,39 @@ export interface LoadedDuck {
   meta: DuckMeta
 }
 
-/** Download (or read) one duck's scene files and meta.json, verify them, and write the scene
- *  into MuJoCo's virtual FS under /<duck>/. Policies are not loaded here (loadPolicy). */
+// files already written into the virtual FS, per duck (MuJoCo's module is one per page)
+const written = new Map<DuckName, Set<string>>()
+
+/** Bytes still to download for `scene` (0 once it is in the virtual FS). */
+export function sceneBytes(duck: DuckName, scene: string): number {
+  const d = manifest.ducks[duck]
+  const have = written.get(duck)
+  const own = new Set(d.scene_files[scene] ?? [])
+  return d.files.filter((e) => own.has(e.path) && !have?.has(e.path)).reduce((s, e) => s + e.bytes, 0)
+}
+
+/** Download (or read) the files `scene` needs that aren't in the virtual FS yet, verify them, and
+ *  write them under /<duck>/. Scenes share their meshes, so a second scene fetches only its own. */
+export async function loadScene(
+  mj: Mujoco,
+  duck: DuckName,
+  scene: string,
+  opts: { read?: ByteReader; onProgress?: (p: Progress) => void } = {},
+): Promise<void> {
+  const d = manifest.ducks[duck]
+  const own = d?.scene_files[scene]
+  if (!own) throw new Error(`assets.json: no scene '${scene}' for '${duck}'`)
+  const have = written.get(duck) ?? new Set<string>()
+  written.set(duck, have)
+  const need = new Set(own.filter((p) => !have.has(p)))
+  const entries = d.files.filter((e) => need.has(e.path))
+  const files = await readVerified(entries, duck, opts.read ?? fetchReader(), opts.onProgress)
+  writeScene(mj, `/${duck}`, files)
+  for (const p of files.keys()) have.add(p)
+}
+
+/** Download (or read) one duck's meta.json and its default scene's files (verified), and write the
+ *  scene into MuJoCo's virtual FS under /<duck>/. Other scenes: loadScene. Policies: loadPolicyFiles. */
 export async function loadDuck(
   mj: Mujoco,
   duck: DuckName,
@@ -115,14 +147,26 @@ export async function loadDuck(
 ): Promise<LoadedDuck> {
   const d = manifest.ducks[duck]
   if (!d) throw new Error(`assets.json has no duck '${duck}' (run web_export.py --duck ${duck})`)
-  const files = await readVerified([...d.files, d.meta], duck, opts.read ?? fetchReader(), opts.onProgress)
-  const metaBytes = files.get(d.meta.path)!
-  files.delete(d.meta.path)
-  const scene: SceneFiles = files
-  const root = `/${duck}`
-  writeScene(mj, root, scene)
-  const meta = JSON.parse(new TextDecoder().decode(metaBytes)) as DuckMeta
-  return { duck, root, entry: d.entry, meta }
+  const read = opts.read ?? fetchReader()
+  const total = sceneBytes(duck, d.entry) + d.meta.bytes
+  let metaGot = 0
+  let sceneGot = 0
+  const report = () => opts.onProgress?.({ received: Math.min(sceneGot + metaGot, total), total })
+  const [metaFiles] = await Promise.all([
+    readVerified([d.meta], duck, read, (p) => {
+      metaGot = p.received
+      report()
+    }),
+    loadScene(mj, duck, d.entry, {
+      read,
+      onProgress: (p) => {
+        sceneGot = p.received
+        report()
+      },
+    }),
+  ])
+  const meta = JSON.parse(new TextDecoder().decode(metaFiles.get(d.meta.path)!)) as DuckMeta
+  return { duck, root: `/${duck}`, entry: d.entry, meta }
 }
 
 /** One exported policy: its JSON header and float32 blob (see src/policy/mlp.ts). */

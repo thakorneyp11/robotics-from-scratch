@@ -7,6 +7,18 @@ import type { DuckMeta } from '@/sim/meta'
 
 const cache = new Map<string, Promise<Mlp>>()
 
+/** One policy by name, fetched and checked once per page. */
+export function loadMlp(duck: DuckName, name: string): Promise<Mlp> {
+  const key = `${duck}/${name}`
+  let p = cache.get(key)
+  if (!p) {
+    p = loadPolicyFiles(duck, name).then(({ header, blob }) => new Mlp(header as PolicyHeader, blob))
+    p.catch(() => cache.delete(key)) // a failed fetch can be retried
+    cache.set(key, p)
+  }
+  return p
+}
+
 export type PolicyLoad = { status: 'loading' } | { status: 'ready'; mlp: Mlp } | { status: 'error'; error: string }
 
 export function usePolicy(duck: DuckName, meta: DuckMeta): PolicyLoad {
@@ -14,12 +26,7 @@ export function usePolicy(duck: DuckName, meta: DuckMeta): PolicyLoad {
   const [state, setState] = useState<PolicyLoad>({ status: 'loading' })
   useEffect(() => {
     if (!name) return
-    const key = `${duck}/${name}`
-    let p = cache.get(key)
-    if (!p) {
-      p = loadPolicyFiles(duck, name).then(({ header, blob }) => new Mlp(header as PolicyHeader, blob))
-      cache.set(key, p)
-    }
+    const p = loadMlp(duck, name)
     let live = true
     p.then(
       (mlp) => live && setState({ status: 'ready', mlp }),

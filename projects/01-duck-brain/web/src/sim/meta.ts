@@ -31,6 +31,7 @@ export interface JointMeta {
   home: number // rad
   servo: { model: string; bus_id: number; firmware_kp: number; firmware_kd?: number }
   sim_actuator: SimActuator
+  bam_actuator?: { forcerange: [number, number]; armature: number; frictionloss: string } // Microduck
   refs: Record<string, string> // file:line in the pinned vendor sources
 }
 
@@ -104,6 +105,72 @@ export interface ControlMeta {
   phase_order: string
   phase_period_steps: number
   upvector_sensor: string
+}
+
+/** One Microduck skill as skills.py runs it (web_export.py skill_presets). */
+export interface SkillPreset {
+  key: string
+  title: string
+  files: string[] // policy names, in order of appearance
+  nets: Record<string, string> // Skills.current_policy label -> policy name
+  scene: 'default' | 'ball' | 'rollers'
+  walking: string // the walking slot's policy
+  sessions: Record<string, string> // standing / sitstand / ground_pick / kick_* / roulade -> policy
+  action_scale: number
+  ground_pick_period: number
+  behavior_s: Record<string, number>
+  sit_rise_s: number | null
+  chains: number[]
+  keys: string[] // the Skills keys this skill uses (sit, ground_pick, kick_left, ...)
+  ball: 'left' | 'right' | null // pre-placed at the start (skills.py)
+  timing: string[]
+  command_text: string[]
+  used_slots: number[]
+  criterion: string
+  readme_row: string
+  readme_command: string
+  readme_measured: string
+}
+
+export interface MicroExperiment {
+  exp: string
+  name: string
+  config: Record<string, unknown>
+  readme: string // key into readme quotes
+}
+
+export interface MicroControlMeta {
+  loop: string
+  init: string
+  trunk_z0: number
+  trunk_z0_roller: number
+  wheel_frictionloss: number
+  ball: { offset_x: number; offset_abs_y: number; radius: number }
+  home_f32: number[]
+  sim_dt: number
+  decimation: number
+  base_hz: number
+  switch_threshold: number
+  behavior_s: Record<string, number>
+  ground_pick_period: number
+  end_phase: number
+  nominal_v: number
+  volt_clamp: [number, number]
+  modes: Record<string, Record<string, unknown>>
+  foot_geoms: string[]
+  bam: import('./bam').BamConstants
+  delay_rng: import('./pcg64').Pcg64State & { low: number; high_exclusive: number; first_draws: number[] }
+  scenes: Record<string, string>
+}
+
+export interface MicroMeta extends Omit<DuckMeta, 'control'> {
+  control: MicroControlMeta
+  head_imu: SiteMeta & { site: string; real: string; real_ref: string; label: string }
+  skills: { manifest: { policies: { file: string; kind: string; duration_s?: number; chain?: boolean; action_scale?: number }[] }; facts: Record<string, unknown>; presets: SkillPreset[] }
+  experiments: MicroExperiment[]
+  protocol: { stand_s: number; seconds: number; speeds: number[]; measure_from_s: number; seeds: number; shove_magnitudes: number[]; shove_times: number[] }
+  readme: Record<string, string>
+  policy_licence: string
 }
 
 export interface DuckMeta {

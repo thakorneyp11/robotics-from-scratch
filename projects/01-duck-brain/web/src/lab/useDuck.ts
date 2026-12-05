@@ -17,10 +17,13 @@ interface Job {
 
 const jobs = new Map<DuckName, Job>()
 
-/** Bytes the page downloads for `duck`: its scene files and meta.json, from assets.json. */
+/** Bytes the page downloads to open `duck`: its default scene's files and meta.json, from
+ *  assets.json (other scenes load on demand). */
 export function totalBytes(duck: DuckName): number {
   const d = manifest.ducks[duck]
-  return d ? [...d.files, d.meta].reduce((s, e) => s + e.bytes, 0) : 0
+  if (!d) return 0
+  const own = new Set(d.scene_files[d.entry])
+  return d.files.filter((e) => own.has(e.path)).reduce((s, e) => s + e.bytes, d.meta.bytes)
 }
 
 function job(duck: DuckName): Job {

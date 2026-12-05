@@ -5,12 +5,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { diverging } from '@/lib/ramp'
 import { rfsColor } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import type { LoopSnapshot } from '@/sim/labSim'
 import type { DuckMeta } from '@/sim/meta'
 import { ACCEL_OFFSET_X, ACTION_SCALE, MAX_MOTOR_VELOCITY, PHASE_PERIOD, SIM_DT, type Snapshot } from '@/sim/openDuckSim'
 
 import { Panel, SignedBar } from './controls'
 import { deg, num } from './format'
-import { human, OBS_SHORT, obsNames, TOUCH } from './labUtil'
+import { human, obsNames, obsShort, TOUCH } from './labUtil'
 import { Caps } from './ui'
 
 const AXES = ['x', 'y', 'z']
@@ -89,7 +90,7 @@ export function SensePanel({ snap, lit, accelOffset }: { snap: Snapshot | null; 
 }
 
 // --- OBSERVATION ----------------------------------------------------------------------------
-export function ObsPanel({ snap, meta, lit, zeroHistory }: { snap: Snapshot | null; meta: DuckMeta; lit?: boolean; zeroHistory: boolean }) {
+export function ObsPanel({ snap, meta, lit, zeroHistory }: { snap: LoopSnapshot | null; meta: DuckMeta; lit?: boolean; zeroHistory: boolean }) {
   const names = useMemo(() => obsNames(meta), [meta])
   const [hover, setHover] = useState<number | null>(null)
   const obs = snap?.obs
@@ -103,7 +104,7 @@ export function ObsPanel({ snap, meta, lit, zeroHistory }: { snap: Snapshot | nu
           return (
             <div key={sl.name} className="grid grid-cols-[5.6rem_1fr] items-center gap-x-2">
               <span className={cn('truncate font-mono text-[10.5px]', zeroed ? 'text-primary' : 'text-muted-foreground')}>
-                {OBS_SHORT[sl.name] ?? sl.name}
+                {obsShort(meta, sl.name)}
                 {zeroed && ' · 0'}
               </span>
               <div className="flex gap-px">
@@ -141,7 +142,7 @@ export function ObsPanel({ snap, meta, lit, zeroHistory }: { snap: Snapshot | nu
 }
 
 // --- POLICY ---------------------------------------------------------------------------------
-function HeatCanvas({ values, cols, rowH = 4, dropFrom, label }: { values: Float32Array | null; cols: number; rowH?: number; dropFrom?: number; label: string }) {
+export function HeatCanvas({ values, cols, rowH = 4, dropFrom, label }: { values: Float32Array | null; cols: number; rowH?: number; dropFrom?: number; label: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [w, setW] = useState(0)
   useEffect(() => {

@@ -1,8 +1,12 @@
-// Runs an OpenDuckSim against the wall clock: each animation frame adds its duration x the
-// playback speed to an accumulator and runs that many 2 ms physics steps, capped per frame so a
+// Runs a duck's sim (LabSim: Open Duck or Microduck) against the wall clock: each animation frame adds its duration x the
+// playback speed to an accumulator and runs that many physics steps (2 ms / 5 ms), capped per frame so a
 // slow machine runs behind real time instead of spiralling. Keeps a per-control-step track of the
 // base (for the speed readout) and stops at a fall, as DuckSim.run(stop_on_fall=True) does.
-import { type OpenDuckSim, SIM_DT, type SimOptions, type Snapshot } from '@/sim/openDuckSim'
+import type { LabSim, LoopSnapshot } from '@/sim/labSim'
+import type { OpenDuckSim } from '@/sim/openDuckSim'
+
+type AnySim = LabSim<LoopSnapshot, unknown>
+type SnapOf<T extends AnySim> = NonNullable<ReturnType<T['physicsStep']>>
 
 export interface TrackPoint {
   t: number // sim time of the control step
@@ -12,7 +16,7 @@ export interface TrackPoint {
   fwd: number // base velocity along its heading, m/s
 }
 
-const MAX_STEPS_PER_FRAME = 60 // 120 ms of sim per frame at most
+const MAX_SIM_PER_FRAME = 0.12 // s of sim per frame at most
 const TRACK_MAX = 30_000 // 10 min at 50 Hz
 
 /** Heading of a MuJoCo quaternion (w, x, y, z) about world z. */
@@ -21,25 +25,25 @@ export function yawOf(q: ArrayLike<number>, at = 3): number {
   return Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
 }
 
-export class Runner {
-  readonly sim: OpenDuckSim
+export class Runner<T extends AnySim = OpenDuckSim> {
+  readonly sim: T
   speed = 1
   paused = false
   stopOnFall = true
   fell = false
   readonly track: TrackPoint[] = []
   /** Called for every control step (the stage loop publishes to React from here). */
-  onSnapshot: ((s: Snapshot) => void) | null = null
+  onSnapshot: ((s: SnapOf<T>) => void) | null = null
   private acc = 0
   // wall-clock accounting: sim seconds per wall second, ms of compute per frame
   private window: { wall: number; sim: number; cpu: number; frames: number } = { wall: 0, sim: 0, cpu: 0, frames: 0 }
   stats = { realtime: 0, msPerFrame: 0, fps: 0 }
 
-  constructor(sim: OpenDuckSim) {
+  constructor(sim: T) {
     this.sim = sim
   }
 
-  reset(opts: Partial<SimOptions> = {}): void {
+  reset(opts?: Parameters<T['reset']>[0]): void {
     this.sim.reset(opts)
     this.acc = 0
     this.fell = false
@@ -52,18 +56,19 @@ export class Runner {
     let n = 0
     if (!this.paused && !this.fell) {
       this.acc += dtWall * this.speed
-      n = Math.floor(this.acc / SIM_DT + 1e-9)
-      if (n > MAX_STEPS_PER_FRAME) {
-        n = MAX_STEPS_PER_FRAME
+      n = Math.floor(this.acc / this.sim.dt + 1e-9)
+      const cap = Math.ceil(MAX_SIM_PER_FRAME / this.sim.dt)
+      if (n > cap) {
+        n = cap
         this.acc = 0 // behind real time: drop the backlog
       } else {
-        this.acc -= n * SIM_DT
+        this.acc -= n * this.sim.dt
       }
       for (let i = 0; i < n && !this.fell; i++) this.step()
     }
     const w = this.window
     w.wall += dtWall
-    w.sim += n * SIM_DT
+    w.sim += n * this.sim.dt
     w.cpu += performance.now() - t0
     w.frames += 1
     if (w.wall >= 1) {
@@ -74,14 +79,14 @@ export class Runner {
   }
 
   /** One physics step (and the control step, when one is due). */
-  step(): Snapshot | null {
-    const s = this.sim.physicsStep()
+  step(): SnapOf<T> | null {
+    const s = this.sim.physicsStep() as SnapOf<T> | null
     if (s) this.record(s)
     return s
   }
 
   /** While paused: run to the end of the next control step. */
-  stepControl(): Snapshot | null {
+  stepControl(): SnapOf<T> | null {
     if (this.fell) return null
     for (;;) {
       const s = this.step()
@@ -89,7 +94,7 @@ export class Runner {
     }
   }
 
-  private record(s: Snapshot): void {
+  private record(s: SnapOf<T>): void {
     const q = s.qpos
     const yaw = yawOf(q)
     const fwd = s.qvel[0] * Math.cos(yaw) + s.qvel[1] * Math.sin(yaw) // free joint: world-frame linear velocity

@@ -24,6 +24,8 @@ export interface LiveViewOptions {
   onPerturb?: (p: Perturb | null) => void
   /** Framing: the duck's bounding sphere x this (1 = tight). */
   margin?: number
+  /** Geom names drawn whatever their group (the ball of the kick scene). */
+  alsoGeoms?: string[]
 }
 
 export class LiveView {
@@ -56,7 +58,8 @@ export class LiveView {
     this.colours = { light: rfsColor('fg'), selected: rfsColor('accent') }
     const colours = { dark: rfsColor('dim'), light: rfsColor('fg'), selected: rfsColor('accent') }
     const floor = meta.bodies.filter((b) => b.group === null && !b.free).map((b) => b.id)
-    this.tree = new BodyTree(mj, model, colours, meta.visual_groups, floor)
+    const also = (opts.alsoGeoms ?? []).map((n) => mj.mj_name2id(model, mj.mjtObj.mjOBJ_GEOM.value, n)).filter((g) => g >= 0)
+    this.tree = new BodyTree(mj, model, colours, meta.visual_groups, floor, also)
     stage.scene.add(this.tree.root)
     this.ghostTree = new BodyTree(mj, model, colours, meta.visual_groups, floor)
     this.ghostTree.paint(rfsColor('accent'), 0.28)

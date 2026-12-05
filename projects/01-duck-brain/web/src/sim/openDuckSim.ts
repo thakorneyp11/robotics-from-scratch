@@ -109,6 +109,7 @@ export class OpenDuckSim {
   readonly model: MjModel
   readonly meta: DuckMeta
   readonly policy: Mlp | null
+  readonly dt = SIM_DT
   data!: MjData
   homeCtrl!: Float64Array
   opts: SimOptions

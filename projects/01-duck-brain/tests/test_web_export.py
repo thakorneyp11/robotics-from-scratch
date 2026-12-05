@@ -133,3 +133,39 @@ def test_rollout_fixture(web):
     assert len(r["steps"]) == round(r["steps"][-1]["t"] / (r["sim_dt"] * r["decimation"]))
     s = r["steps"][0]
     assert (len(s["obs"]), len(s["action"]), len(s["ctrl"]), len(s["contacts"])) == (101, 14, 14, 2)
+
+
+@pytest.mark.parametrize("duck", DUCKS)
+def test_scene_files(web, duck):
+    """Each scene lists its own files, all in the union, and only the default scene's are needed
+    to start (the Microduck's other scenes load on demand)."""
+    d = manifest(web)["ducks"][duck]
+    union = {e["path"] for e in d["files"]}
+    assert set(d["scene_files"]) == set(d["scenes"])
+    for s, own in d["scene_files"].items():
+        assert s in own and set(own) <= union
+    assert set().union(*map(set, d["scene_files"].values())) == union
+
+
+MICRO_FIXTURES = ("rollout", "as_trained", "kick", "roulade", "models")
+
+
+def test_micro_fixtures(web):
+    if "micro" not in DUCKS:
+        pytest.skip("Microduck vendor files missing")
+    fx = web / "public" / "assets" / "fixtures" / "micro"
+    for name in MICRO_FIXTURES:
+        assert (fx / f"{name}.json").stat().st_size < FIXTURE_MAX_BYTES, name
+    r = json.loads((fx / "rollout.json").read_text())
+    s = r["steps"][0]
+    lens = (len(s["obs"]), len(s["action"]), len(s["target"]), len(s["command"]))
+    assert lens == (61, 14, 14, 13)
+    assert len(r["physics"]) == r["decimation"] * 50 and "frictionloss" in r["physics"][0]
+    meta = json.loads((web / "public" / "assets" / "micro" / "meta.json").read_text())
+    c = meta["control"]
+    np.testing.assert_array_equal(np.float32(c["home_f32"]), c["home_f32"])
+    assert c["bam"]["params_source"] == "bam/params/xl330/m6.json"
+    assert len(c["delay_rng"]["first_draws"]) == 256
+    keys = {p["key"] for p in meta["skills"]["presets"]}
+    assert keys >= {"walk", "kick_left", "roulade", "roller"}
+    assert all(e["readme"] in meta["readme"] for e in meta["experiments"])

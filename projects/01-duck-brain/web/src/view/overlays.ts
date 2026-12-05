@@ -105,6 +105,20 @@ export class Overlays {
       this.anchors.push({ id: 'imu', kind: 'imu', text: meta.imu.label, body: meta.imu.body_id, obj: g })
     }
 
+    // a second IMU the policy doesn't read (the Microduck's head IMU): a marker only
+    const head = (meta as { head_imu?: { pos: Vec3; body_id: number; label: string } }).head_imu
+    if (head) {
+      const g = new THREE.Group()
+      g.position.copy(v3(head.pos))
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.004, 12, 8), fgMesh)
+      dot.renderOrder = 10
+      const r = ring(0.008, fg)
+      this.owned.add(dot.geometry).add(r.geometry)
+      g.add(dot, r)
+      add('imu', head.body_id, g)
+      this.anchors.push({ id: 'head-imu', kind: 'imu', text: head.label, body: head.body_id, obj: g })
+    }
+
     // joints: a line along the axis through the anchor, and a ring around it
     for (const j of meta.joints) {
       const mat = onTop(new THREE.LineBasicMaterial({ color: new THREE.Color(colours.muted) }))
