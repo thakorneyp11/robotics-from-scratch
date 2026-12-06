@@ -1,0 +1,792 @@
+{
+ "ducks": {
+  "micro": {
+   "entry": "scene/scene.xml",
+   "files": [
+    {
+     "bytes": 235984,
+     "path": "scene/assets/ankle_l_v1.stl",
+     "sha256": "cf4407956caf05b2e9bb2c75764fa365d217f44efb5d365ed18ccfa62db3436f"
+    },
+    {
+     "bytes": 248984,
+     "path": "scene/assets/ankle_left.stl",
+     "sha256": "2ec1bd89205b407efebaa9a8898ad9fea741389d87b80ecc5c96b21d1668119e"
+    },
+    {
+     "bytes": 235784,
+     "path": "scene/assets/ankle_r_v1.stl",
+     "sha256": "0ddd5d3135cde74bddbfbaf6469f50ac02ba44681b796853a052bf0d23751d1d"
+    },
+    {
+     "bytes": 248884,
+     "path": "scene/assets/ankle_right.stl",
+     "sha256": "f83f388ae00787415e76b8ecaab769f08f25b8c4e90c1937ff0fc4d68d81722e"
+    },
+    {
+     "bytes": 69484,
+     "path": "scene/assets/banana_pcb_locker.stl",
+     "sha256": "42ddde9d01bf5d91f88b99847017f14d97d2537ee27383c6d41dd8bf30a51134"
+    },
+    {
+     "bytes": 121084,
+     "path": "scene/assets/bearing_roll.stl",
+     "sha256": "b5603a64b2d965ad75ea847767b5798130852e12a658fde7b5068fc457e2adcc"
+    },
+    {
+     "bytes": 1048584,
+     "path": "scene/assets/bottom_head_shell.stl",
+     "sha256": "1820f7cf96646b0fc0c431f07da87b91b13111bfa9857ab1bf2b1fc3388f8da2"
+    },
+    {
+     "bytes": 942884,
+     "path": "scene/assets/elec_rpi_robot_hat_pcb.stl",
+     "sha256": "1a61582759d82b5b4df9b7d11099bf1bb3944fc77e6b74d3237adf24dd5d03d7"
+    },
+    {
+     "bytes": 570684,
+     "path": "scene/assets/face_part.stl",
+     "sha256": "d0e89a173e7bdc8038c4d413f458140d8f42f1a2f098f67a887c2388eff31718"
+    },
+    {
+     "bytes": 996184,
+     "path": "scene/assets/foot_left.stl",
+     "sha256": "a1f5d43456d0f522bd60870153795f1e8112c1adf9b8b4373b59608d9545c044"
+    },
+    {
+     "bytes": 997684,
+     "path": "scene/assets/foot_right.stl",
+     "sha256": "54f97fa1f0e0e611d31329df9f3c3b17ffcca2d695c579d1d32cbe99e8a6c7ef"
+    },
+    {
+     "bytes": 1048584,
+     "path": "scene/assets/hip_l.stl",
+     "sha256": "e175896932d76dc7648cf939aa39cb7b1d188b783d91745adb9a4cec65e9052c"
+    },
+    {
+     "bytes": 495984,
+     "path": "scene/assets/jaw.stl",
+     "sha256": "45cdbd319a4583095d8daa0db07dee726522a743d59acb82d27d82ded500a1cf"
+    },
+    {
+     "bytes": 336384,
+     "path": "scene/assets/jaw_soft.stl",
+     "sha256": "2d2ade4e86df4b37ce313bb9b96023109dd04bab39dba08b154e76d332fbce2e"
+    },
+    {
+     "bytes": 1048584,
+     "path": "scene/assets/left_shell.stl",
+     "sha256": "2abde8e2b79c9b011cdb11957c67ab4287b45d7301affd4235ab81141118e331"
+    },
+    {
+     "bytes": 738884,
+     "path": "scene/assets/leg.stl",
+     "sha256": "9a91cc1ae31ecd9e0c1ba93f3bb2ad8a12e29bff24ec27d1ac66c0c3037d9fcf"
+    },
+    {
+     "bytes": 93684,
+     "path": "scene/assets/lens.stl",
+     "sha256": "b1c717432ff7666398de58adec6a1b7e03a7e45aa155dbfe27a6152ef19663e5"
+    },
+    {
+     "bytes": 549684,
+     "path": "scene/assets/m12_lens_holder.stl",
+     "sha256": "031d5ffaf6247328cf6d020f6b6695ffb3f8d3f22cf923b85811351d89ecfd7c"
+    },
+    {
+     "bytes": 180884,
+     "path": "scene/assets/motor_support.stl",
+     "sha256": "ce0aa5bef82c7474512d302568c341b9769b3005e0bdb91a19c2eaaba6dad480"
+    },
+    {
+     "bytes": 73484,
+     "path": "scene/assets/neck.stl",
+     "sha256": "b6e86b886153be8a8a776c1cb219c074ee9e89c8bd431117662a2d9e504d7cb5"
+    },
+    {
+     "bytes": 356084,
+     "path": "scene/assets/neck_pitch.stl",
+     "sha256": "a685ce65348ae4d0d49417c69a7a8871f8bbd54a6e3419362be9c334abd5d2ae"
+    },
+    {
+     "bytes": 49284,
+     "path": "scene/assets/noenoeil.stl",
+     "sha256": "e1167b3d5ad7fbbe6e63296bcd0c6b61556611e6bc1367b15ecfd27e3abb72f5"
+    },
+    {
+     "bytes": 1048584,
+     "path": "scene/assets/np_f970.stl",
+     "sha256": "0e55a48281331b3b7b1a363d2e93b6012f37c52045b6dc922a149ca7c1b38388"
+    },
+    {
+     "bytes": 1048584,
+     "path": "scene/assets/pcb__raspberry_pi_zero_2_w.stl",
+     "sha256": "802cc66fc5447c67fc642d1339e55160df10f2ad04a65efd130e35fb7b2d3c90"
+    },
+    {
+     "bytes": 641684,
+     "path": "scene/assets/power_support.stl",
+     "sha256": "ee45e397d3f3422f34940a4b61156c3c11c7e8c2b240451ce5f9ddd1622a130e"
+    },
+    {
+     "bytes": 1048584,
+     "path": "scene/assets/right_shell.stl",
+     "sha256": "3efba3e193cc6aa49d49a9c92cdded0504917397c9e2c5b8fe002a958e2f2d2b"
+    },
+    {
+     "bytes": 115284,
+     "path": "scene/assets/rim.stl",
+     "sha256": "b3c9cc8ea50a1406d289060dc007894e009471f15b59baf443a5545bfc242c6f"
+    },
+    {
+     "bytes": 1048484,
+     "path": "scene/assets/roller_blade.stl",
+     "sha256": "cbdc755394d5046640db6045dd241921654ec17a313db9de8e851c14b918472f"
+    },
+    {
+     "bytes": 1048584,
+     "path": "scene/assets/seeed_bearing__configuration__22x16x4.stl",
+     "sha256": "295ee68ed9766c91fe06d3a2a49d39f7c2f56cc943395d293afdeb013123435e"
+    },
+    {
+     "bytes": 1048584,
+     "path": "scene/assets/seeed_bearing__configuration_default.stl",
+     "sha256": "e815f3483a2e7b80844f3c0938a47e53db38b12faed9b2d364414c19e4322da4"
+    },
+    {
+     "bytes": 393584,
+     "path": "scene/assets/soft_mouth_top.stl",
+     "sha256": "3c2b52b0b6e2ce944a1e1b5a0838e1216be1ad3a34c8cdf91be186e634aec57b"
+    },
+    {
+     "bytes": 789484,
+     "path": "scene/assets/sole_left.stl",
+     "sha256": "e028c8b09fecd4cb354d042bf7fd95a1a1bc2d524d760d62137fa8d74093fc23"
+    },
+    {
+     "bytes": 795184,
+     "path": "scene/assets/sole_right.stl",
+     "sha256": "3f5068872f3add10eb967327651445bdfca635f5a8a01befa0ef05e462b72b4c"
+    },
+    {
+     "bytes": 684,
+     "path": "scene/assets/speaker.stl",
+     "sha256": "75a35f9bcf94cd8e52f99b3fd6ae667b48f52503f9075ee2f699eebe8e7b3ddf"
+    },
+    {
+     "bytes": 352884,
+     "path": "scene/assets/tire.stl",
+     "sha256": "8aa460566e99afcccccd5c0507c883d3f6d1901e28ddd492cf0c7edc41067b54"
+    },
+    {
+     "bytes": 806084,
+     "path": "scene/assets/top_head_shell.stl",
+     "sha256": "6d01f396f514c9d2185cf6b8250b1d8382ac3fa0702eb525bcb284f706196291"
+    },
+    {
+     "bytes": 184984,
+     "path": "scene/assets/trunk_base.stl",
+     "sha256": "aa4f853ae555a8b765e585ce4519c0bbff325ce298ec15a1437792c52a0beac1"
+    },
+    {
+     "bytes": 612584,
+     "path": "scene/assets/upper_leg_left.stl",
+     "sha256": "8cb1c12dfa6d366a318bb1ec16f585427b9a185afeb7738d0a6f41f5db46a07d"
+    },
+    {
+     "bytes": 612584,
+     "path": "scene/assets/upper_leg_right.stl",
+     "sha256": "5caf996cc3e151b01f393cdc6a6a6a940c1d86179d8b7c7f5f85cf1f1ac2fb63"
+    },
+    {
+     "bytes": 180084,
+     "path": "scene/assets/upper_leg_rigidity_plate.stl",
+     "sha256": "231b3e5f1e24d146d735dc158cbcfec0c95a0d0ca8c500f61f04d15d0b665652"
+    },
+    {
+     "bytes": 206384,
+     "path": "scene/assets/xl330.stl",
+     "sha256": "96238ed0d020ce0009cf1a5aa4b6926176c800840318ee65e4375be2298d2744"
+    },
+    {
+     "bytes": 620284,
+     "path": "scene/assets/yaw2roll.stl",
+     "sha256": "6c8f193ec7cb40be0f48eeb5fba81bce2c87f12e1aab3f77f1bc4981386e1495"
+    },
+    {
+     "bytes": 290784,
+     "path": "scene/assets/yaw_roll_motion.stl",
+     "sha256": "b0c9902dee19f06cdb7fa930292e0e1c91e2dc59baa971211495b58ff76c3c60"
+    },
+    {
+     "bytes": 706,
+     "path": "scene/ball.xml",
+     "sha256": "54a455bf454a9b6167655381df91593bbca86695d8d71e29fb6af69454c7c865"
+    },
+    {
+     "bytes": 32904,
+     "path": "scene/robot_groundcontact.xml",
+     "sha256": "99d23867e46e9d4748ff1398016b850f09fb6cf02a558c0272743b39ce3acf15"
+    },
+    {
+     "bytes": 34991,
+     "path": "scene/robot_groundcontact_backlash.xml",
+     "sha256": "8ddae05f00d321945220c632cca13445287c94fdbc1654573142347a5ac87d59"
+    },
+    {
+     "bytes": 35693,
+     "path": "scene/robot_groundcontact_rollers.xml",
+     "sha256": "e410e74978511fa2efdc9dcbe1488964c0c149ecca568a59dc73ef7f8844bf8b"
+    },
+    {
+     "bytes": 2350,
+     "path": "scene/scene.xml",
+     "sha256": "9a85461121ba8273083c482c166f27e143ca386993b3ec8f8d97eb09aa257d31"
+    },
+    {
+     "bytes": 2570,
+     "path": "scene/scene_backlash.xml",
+     "sha256": "2e8abed8258c0299859ca5403e44013da241f494065ed5bf184302923bd03c7d"
+    },
+    {
+     "bytes": 1238,
+     "path": "scene/scene_ball.xml",
+     "sha256": "3a6e69457fe68af692823c46da9e081021e3bf4be6c5381018446762acd20265"
+    },
+    {
+     "bytes": 2439,
+     "path": "scene/scene_rollers.xml",
+     "sha256": "9029044d5b605882c7f10b52b9bf90c9d5572fb25d79033d0d04026a269375ac"
+    }
+   ],
+   "label": "Pollen Microduck",
+   "meta": {
+    "bytes": 58833,
+    "path": "meta.json",
+    "sha256": "d75f571fbdfa72e7b02fe24cbf49202948a92d41872a752146b992eafdd6322c"
+   },
+   "policies": [
+    {
+     "blob": {
+      "bytes": 791584,
+      "path": "policies/alpha_ground_pick.bin",
+      "sha256": "dde7280b3212e65bb5fdea3776268fd46ecd302aff5a583457142a62db5e0167"
+     },
+     "header": {
+      "bytes": 1584,
+      "path": "policies/alpha_ground_pick.json",
+      "sha256": "1e091ed12a87f40060f9a2baca80c7843718cb8931c8b93374f70219b105b393"
+     },
+     "name": "alpha_ground_pick"
+    },
+    {
+     "blob": {
+      "bytes": 791584,
+      "path": "policies/alpha_sitstand.bin",
+      "sha256": "fc55a00f2cb2c5a6d1ca85f6b943ce0c0dacabcf0205c6ac7661e4ecb2076f99"
+     },
+     "header": {
+      "bytes": 1575,
+      "path": "policies/alpha_sitstand.json",
+      "sha256": "98839d749b20e376e9af41033e5a3680569c60d41dfad79d5db54b58b7ab54c5"
+     },
+     "name": "alpha_sitstand"
+    },
+    {
+     "blob": {
+      "bytes": 791584,
+      "path": "policies/alpha_stand.bin",
+      "sha256": "540c1b46fce1ebd140627514557b1e730c81704bfb9be62255c3a363be99bf9f"
+     },
+     "header": {
+      "bytes": 1566,
+      "path": "policies/alpha_stand.json",
+      "sha256": "525f4a4192de71ebd735e20ec891419f0fa34fb24c346f1b12f12d07d3530c06"
+     },
+     "name": "alpha_stand"
+    },
+    {
+     "blob": {
+      "bytes": 791584,
+      "path": "policies/alpha_walking.bin",
+      "sha256": "36159b2dd9d600b9c0ac4f6ee25c0a3cdaf5dc2fb5a9b7885006a2d8afcbb62a"
+     },
+     "header": {
+      "bytes": 1572,
+      "path": "policies/alpha_walking.json",
+      "sha256": "d6086f431898c7da52f2014e3ecb9a8e25a5e834be10d8dceabfe7961ec9c6df"
+     },
+     "name": "alpha_walking"
+    },
+    {
+     "blob": {
+      "bytes": 791584,
+      "path": "policies/ball_kick_left.bin",
+      "sha256": "c0e30a319010d8b14cbe0c6264a94c0f5973076357d2ee4ec0dd000de9f3ad91"
+     },
+     "header": {
+      "bytes": 1575,
+      "path": "policies/ball_kick_left.json",
+      "sha256": "1239dd8fd22fb58b4cb2412fdd303cc43f57587e335c8f4de53eb28460f68c58"
+     },
+     "name": "ball_kick_left"
+    },
+    {
+     "blob": {
+      "bytes": 791584,
+      "path": "policies/ball_kick_right.bin",
+      "sha256": "16004724dc27116c9d1c9716e071229ddbd0fe6c935cac256657f4e3ed3cb5ec"
+     },
+     "header": {
+      "bytes": 1578,
+      "path": "policies/ball_kick_right.json",
+      "sha256": "32c7e4ff93aa932038d39bb9f4b6fbb5101e71ae1c5db3c4809f45e137f60820"
+     },
+     "name": "ball_kick_right"
+    },
+    {
+     "blob": {
+      "bytes": 791584,
+      "path": "policies/roller.bin",
+      "sha256": "73fe9e7ba318dc00e4b6831aa3b1a540065990d009efb1531f614588e44ea5a1"
+     },
+     "header": {
+      "bytes": 1551,
+      "path": "policies/roller.json",
+      "sha256": "0541944e983077704fd0b7f894afc0f2157d1e146e154296bbb7504317ab545e"
+     },
+     "name": "roller"
+    },
+    {
+     "blob": {
+      "bytes": 791584,
+      "path": "policies/roller_crouch.bin",
+      "sha256": "38688e2f007839ab0a723836f4adc2724b8bad557dde1ebda5abe239977d03db"
+     },
+     "header": {
+      "bytes": 1572,
+      "path": "policies/roller_crouch.json",
+      "sha256": "8f6f772f240c38f60e334ce511a55fe54f5eafa5b90eee86878a00875135e987"
+     },
+     "name": "roller_crouch"
+    },
+    {
+     "blob": {
+      "bytes": 791584,
+      "path": "policies/roulade.bin",
+      "sha256": "771025bdcbcef814c687f77751051881b446827f1de8e04f24dc24f587171ea9"
+     },
+     "header": {
+      "bytes": 1554,
+      "path": "policies/roulade.json",
+      "sha256": "c71727ce8b1a3cf55e93eb2b0126ddd327604ddc5d6f76d1cb5d44cb37abec48"
+     },
+     "name": "roulade"
+    },
+    {
+     "blob": {
+      "bytes": 791584,
+      "path": "policies/velstand.bin",
+      "sha256": "0e1633b3c10af67075fdaa9234153b819039e3c300bdbb4ae50acc83e4eea61a"
+     },
+     "header": {
+      "bytes": 1557,
+      "path": "policies/velstand.json",
+      "sha256": "c2c2977c8c93983217d9d6d2bdcc4f63da6979818650add3baa95144c244ada0"
+     },
+     "name": "velstand"
+    }
+   ],
+   "scene_files": {
+    "scene/scene.xml": [
+     "scene/assets/ankle_left.stl",
+     "scene/assets/ankle_right.stl",
+     "scene/assets/banana_pcb_locker.stl",
+     "scene/assets/bearing_roll.stl",
+     "scene/assets/bottom_head_shell.stl",
+     "scene/assets/elec_rpi_robot_hat_pcb.stl",
+     "scene/assets/face_part.stl",
+     "scene/assets/foot_left.stl",
+     "scene/assets/foot_right.stl",
+     "scene/assets/hip_l.stl",
+     "scene/assets/jaw.stl",
+     "scene/assets/jaw_soft.stl",
+     "scene/assets/left_shell.stl",
+     "scene/assets/leg.stl",
+     "scene/assets/lens.stl",
+     "scene/assets/m12_lens_holder.stl",
+     "scene/assets/motor_support.stl",
+     "scene/assets/neck.stl",
+     "scene/assets/neck_pitch.stl",
+     "scene/assets/noenoeil.stl",
+     "scene/assets/np_f970.stl",
+     "scene/assets/pcb__raspberry_pi_zero_2_w.stl",
+     "scene/assets/power_support.stl",
+     "scene/assets/right_shell.stl",
+     "scene/assets/seeed_bearing__configuration__22x16x4.stl",
+     "scene/assets/seeed_bearing__configuration_default.stl",
+     "scene/assets/soft_mouth_top.stl",
+     "scene/assets/sole_left.stl",
+     "scene/assets/sole_right.stl",
+     "scene/assets/speaker.stl",
+     "scene/assets/top_head_shell.stl",
+     "scene/assets/trunk_base.stl",
+     "scene/assets/upper_leg_left.stl",
+     "scene/assets/upper_leg_right.stl",
+     "scene/assets/upper_leg_rigidity_plate.stl",
+     "scene/assets/xl330.stl",
+     "scene/assets/yaw2roll.stl",
+     "scene/assets/yaw_roll_motion.stl",
+     "scene/robot_groundcontact.xml",
+     "scene/scene.xml"
+    ],
+    "scene/scene_backlash.xml": [
+     "scene/assets/ankle_left.stl",
+     "scene/assets/ankle_right.stl",
+     "scene/assets/banana_pcb_locker.stl",
+     "scene/assets/bearing_roll.stl",
+     "scene/assets/bottom_head_shell.stl",
+     "scene/assets/elec_rpi_robot_hat_pcb.stl",
+     "scene/assets/face_part.stl",
+     "scene/assets/foot_left.stl",
+     "scene/assets/foot_right.stl",
+     "scene/assets/hip_l.stl",
+     "scene/assets/jaw.stl",
+     "scene/assets/jaw_soft.stl",
+     "scene/assets/left_shell.stl",
+     "scene/assets/leg.stl",
+     "scene/assets/lens.stl",
+     "scene/assets/m12_lens_holder.stl",
+     "scene/assets/motor_support.stl",
+     "scene/assets/neck.stl",
+     "scene/assets/neck_pitch.stl",
+     "scene/assets/noenoeil.stl",
+     "scene/assets/np_f970.stl",
+     "scene/assets/pcb__raspberry_pi_zero_2_w.stl",
+     "scene/assets/power_support.stl",
+     "scene/assets/right_shell.stl",
+     "scene/assets/seeed_bearing__configuration__22x16x4.stl",
+     "scene/assets/seeed_bearing__configuration_default.stl",
+     "scene/assets/soft_mouth_top.stl",
+     "scene/assets/sole_left.stl",
+     "scene/assets/sole_right.stl",
+     "scene/assets/speaker.stl",
+     "scene/assets/top_head_shell.stl",
+     "scene/assets/trunk_base.stl",
+     "scene/assets/upper_leg_left.stl",
+     "scene/assets/upper_leg_right.stl",
+     "scene/assets/upper_leg_rigidity_plate.stl",
+     "scene/assets/xl330.stl",
+     "scene/assets/yaw2roll.stl",
+     "scene/assets/yaw_roll_motion.stl",
+     "scene/robot_groundcontact_backlash.xml",
+     "scene/scene_backlash.xml"
+    ],
+    "scene/scene_ball.xml": [
+     "scene/assets/ankle_left.stl",
+     "scene/assets/ankle_right.stl",
+     "scene/assets/banana_pcb_locker.stl",
+     "scene/assets/bearing_roll.stl",
+     "scene/assets/bottom_head_shell.stl",
+     "scene/assets/elec_rpi_robot_hat_pcb.stl",
+     "scene/assets/face_part.stl",
+     "scene/assets/foot_left.stl",
+     "scene/assets/foot_right.stl",
+     "scene/assets/hip_l.stl",
+     "scene/assets/jaw.stl",
+     "scene/assets/jaw_soft.stl",
+     "scene/assets/left_shell.stl",
+     "scene/assets/leg.stl",
+     "scene/assets/lens.stl",
+     "scene/assets/m12_lens_holder.stl",
+     "scene/assets/motor_support.stl",
+     "scene/assets/neck.stl",
+     "scene/assets/neck_pitch.stl",
+     "scene/assets/noenoeil.stl",
+     "scene/assets/np_f970.stl",
+     "scene/assets/pcb__raspberry_pi_zero_2_w.stl",
+     "scene/assets/power_support.stl",
+     "scene/assets/right_shell.stl",
+     "scene/assets/seeed_bearing__configuration__22x16x4.stl",
+     "scene/assets/seeed_bearing__configuration_default.stl",
+     "scene/assets/soft_mouth_top.stl",
+     "scene/assets/sole_left.stl",
+     "scene/assets/sole_right.stl",
+     "scene/assets/speaker.stl",
+     "scene/assets/top_head_shell.stl",
+     "scene/assets/trunk_base.stl",
+     "scene/assets/upper_leg_left.stl",
+     "scene/assets/upper_leg_right.stl",
+     "scene/assets/upper_leg_rigidity_plate.stl",
+     "scene/assets/xl330.stl",
+     "scene/assets/yaw2roll.stl",
+     "scene/assets/yaw_roll_motion.stl",
+     "scene/ball.xml",
+     "scene/robot_groundcontact.xml",
+     "scene/scene_ball.xml"
+    ],
+    "scene/scene_rollers.xml": [
+     "scene/assets/ankle_l_v1.stl",
+     "scene/assets/ankle_r_v1.stl",
+     "scene/assets/banana_pcb_locker.stl",
+     "scene/assets/bearing_roll.stl",
+     "scene/assets/bottom_head_shell.stl",
+     "scene/assets/elec_rpi_robot_hat_pcb.stl",
+     "scene/assets/face_part.stl",
+     "scene/assets/hip_l.stl",
+     "scene/assets/jaw.stl",
+     "scene/assets/jaw_soft.stl",
+     "scene/assets/left_shell.stl",
+     "scene/assets/leg.stl",
+     "scene/assets/lens.stl",
+     "scene/assets/m12_lens_holder.stl",
+     "scene/assets/motor_support.stl",
+     "scene/assets/neck.stl",
+     "scene/assets/neck_pitch.stl",
+     "scene/assets/noenoeil.stl",
+     "scene/assets/np_f970.stl",
+     "scene/assets/pcb__raspberry_pi_zero_2_w.stl",
+     "scene/assets/power_support.stl",
+     "scene/assets/right_shell.stl",
+     "scene/assets/rim.stl",
+     "scene/assets/roller_blade.stl",
+     "scene/assets/seeed_bearing__configuration__22x16x4.stl",
+     "scene/assets/seeed_bearing__configuration_default.stl",
+     "scene/assets/soft_mouth_top.stl",
+     "scene/assets/speaker.stl",
+     "scene/assets/tire.stl",
+     "scene/assets/top_head_shell.stl",
+     "scene/assets/trunk_base.stl",
+     "scene/assets/upper_leg_left.stl",
+     "scene/assets/upper_leg_right.stl",
+     "scene/assets/upper_leg_rigidity_plate.stl",
+     "scene/assets/xl330.stl",
+     "scene/assets/yaw2roll.stl",
+     "scene/assets/yaw_roll_motion.stl",
+     "scene/robot_groundcontact_rollers.xml",
+     "scene/scene_rollers.xml"
+    ]
+   },
+   "scenes": [
+    "scene/scene.xml",
+    "scene/scene_ball.xml",
+    "scene/scene_rollers.xml",
+    "scene/scene_backlash.xml"
+   ]
+  },
+  "open": {
+   "entry": "scene/scene_flat_terrain.xml",
+   "files": [
+    {
+     "bytes": 5284,
+     "path": "scene/assets/antenna.stl",
+     "sha256": "8d18ff3ed5dc5beb89c15b95fc886e4d57f5fd8f76969532fe83f679eb0f08e6"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/body_back.stl",
+     "sha256": "7166e8ccd5aa659566bf84c659a36c33248740a18d1eb04b0e34904dde71e733"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/body_front.stl",
+     "sha256": "5c98c85f91a979df57ecda622b64f35689efd2d076df0ca584186daf773cb47c"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/body_middle_bottom.stl",
+     "sha256": "3f91cfeeffc197d39a5e11e26811825cbffdaedcc3eea0f4195d701f994eb203"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/body_middle_top.stl",
+     "sha256": "0929c3d0c45b9b41273b1333655c467bec994f6489df5ea2c7c1298e4c4d7d39"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/foot_bottom_pla.stl",
+     "sha256": "4290199f08b3e8eb4ecd4f07c32c4d77ecf82839396ccd7d6062eea96cef8e6d"
+    },
+    {
+     "bytes": 1684,
+     "path": "scene/assets/foot_bottom_tpu.stl",
+     "sha256": "dfa3c58757e1d838b462d225c2dbfbb517e8fc57e3c6a9979c4894c801386e8a"
+    },
+    {
+     "bytes": 5184,
+     "path": "scene/assets/foot_side.stl",
+     "sha256": "3d564b42ef9c2bae340fd0b06cfadfe905c713ff84ad40b21d4181128d225138"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/foot_top.stl",
+     "sha256": "0712dd6aec2e6d6c821b8bfcd0ba71bf7c8017f63889de5f6847e62814624a40"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/head.stl",
+     "sha256": "e81b30c44d10d93194091d5fbb65bd4ccb6bd4e9504c027344c247d2ffc6eaf4"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/head_bot_sheet.stl",
+     "sha256": "39cdafc528646e1ca627b357e8f9886a9f51df3d53dcfd566d3b7979fd592953"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/head_pitch_to_yaw.stl",
+     "sha256": "a45c8dc5fb75ec001fd1e94185db635c60aa68f163482395d6c55db4ac678238"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/head_yaw_to_roll.stl",
+     "sha256": "3a94ac2824e94326565a3e07f8794c9246c90f78c119a4577835b9c70745557b"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/left_antenna_holder.stl",
+     "sha256": "01536add58f330d36fd9c63c4a6caeb414a1d931a27e501f63567a0785f93d23"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/left_cache.stl",
+     "sha256": "8b50aa42f2f34b1e99c0702e6d6d64ee1b0a7fa7e856d97558b2388310930f85"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/left_knee_to_ankle_left_sheet.stl",
+     "sha256": "e69aff1a7baeedd18676348ea72d185229722f8b1348bb5b2ffcafc7de9715bf"
+    },
+    {
+     "bytes": 5084,
+     "path": "scene/assets/left_knee_to_ankle_right_sheet.stl",
+     "sha256": "2518ec33ff2b018304b80026603d3f88e8e41f27474b5f43f1f7e4b5e10c1461"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/left_roll_to_pitch.stl",
+     "sha256": "1af14b0e3bef3298d20f3d5b985848aaf9dc69097c8b449c43fc63181ee01d66"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/leg_spacer.stl",
+     "sha256": "4f23745dac3598daf9bf6089e3864a318d091a5613af8544aecf3e68d6a6772e"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/neck_left_sheet.stl",
+     "sha256": "2dc8e910a537509a018191c4e2a0b535b78c4ff822b6d2cf39f34427c83e38a6"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/neck_right_sheet.stl",
+     "sha256": "afd4c04b1081a0a68d92a017fabc16d093f1ddeed52a212b5e50585cc2bb928e"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/right_antenna_holder.stl",
+     "sha256": "39604b35cbe5f0070371fc460e51f89b09c20a06c003bff9cf87f7685234648a"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/right_cache.stl",
+     "sha256": "391a1477b223cea4bbea37a64d154188294093c677cc52f62880ec7f001f061e"
+    },
+    {
+     "bytes": 5184,
+     "path": "scene/assets/right_roll_to_pitch.stl",
+     "sha256": "22d3e6f5e0afd386bc0bf288077ae99f3822f82ea4c1e6e47bd36fdcc21d1599"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/roll_motor_bottom.stl",
+     "sha256": "3dc60095901ac2332cfb798dcd53149c2e98abeb636637f6bd7e8b9757fa9ecf"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/roll_motor_top.stl",
+     "sha256": "89872314b73e926dc1a37dc4d0d4756bf74e82316a8f207cb160924ec0372e62"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/trunk_bottom.stl",
+     "sha256": "d2382a154ccb241911225a560cf49985d363d476699a9198eb4ad9d5bfbb5e36"
+    },
+    {
+     "bytes": 5284,
+     "path": "scene/assets/trunk_top.stl",
+     "sha256": "943a7c75a81ede71fc985ecc37ccd8efec05b9be604302e04af8c9fa3a516c16"
+    },
+    {
+     "bytes": 32335,
+     "path": "scene/open_duck_mini_v2.xml",
+     "sha256": "968b18de4e3f55b31252155f52779fa490989f5da92bc9b308e0bb4e81d6bb5c"
+    },
+    {
+     "bytes": 2166,
+     "path": "scene/scene_flat_terrain.xml",
+     "sha256": "f087afa8bbe13f92e934d4a03571f2134abe7d5bb963fce22eec04822e9ae6d0"
+    }
+   ],
+   "label": "Open Duck Mini v2",
+   "meta": {
+    "bytes": 30560,
+    "path": "meta.json",
+    "sha256": "60a9126de40a4a899a5a11acdb426b07da32750c9bc6d424cff9a3da028d698e"
+   },
+   "policies": [
+    {
+     "blob": {
+      "bytes": 881048,
+      "path": "policies/BEST_WALK_ONNX_2.bin",
+      "sha256": "c8a45289de8005ed2e85fcd432a4db9b9a7e642f3a5f28d50d44fe4059fd6579"
+     },
+     "header": {
+      "bytes": 1546,
+      "path": "policies/BEST_WALK_ONNX_2.json",
+      "sha256": "8937a2b24ad992a2879ffe8d53825827c836af9491789cfa9d0b23a921b3d1cb"
+     },
+     "name": "BEST_WALK_ONNX_2"
+    }
+   ],
+   "scene_files": {
+    "scene/scene_flat_terrain.xml": [
+     "scene/assets/antenna.stl",
+     "scene/assets/body_back.stl",
+     "scene/assets/body_front.stl",
+     "scene/assets/body_middle_bottom.stl",
+     "scene/assets/body_middle_top.stl",
+     "scene/assets/foot_bottom_pla.stl",
+     "scene/assets/foot_bottom_tpu.stl",
+     "scene/assets/foot_side.stl",
+     "scene/assets/foot_top.stl",
+     "scene/assets/head.stl",
+     "scene/assets/head_bot_sheet.stl",
+     "scene/assets/head_pitch_to_yaw.stl",
+     "scene/assets/head_yaw_to_roll.stl",
+     "scene/assets/left_antenna_holder.stl",
+     "scene/assets/left_cache.stl",
+     "scene/assets/left_knee_to_ankle_left_sheet.stl",
+     "scene/assets/left_knee_to_ankle_right_sheet.stl",
+     "scene/assets/left_roll_to_pitch.stl",
+     "scene/assets/leg_spacer.stl",
+     "scene/assets/neck_left_sheet.stl",
+     "scene/assets/neck_right_sheet.stl",
+     "scene/assets/right_antenna_holder.stl",
+     "scene/assets/right_cache.stl",
+     "scene/assets/right_roll_to_pitch.stl",
+     "scene/assets/roll_motor_bottom.stl",
+     "scene/assets/roll_motor_top.stl",
+     "scene/assets/trunk_bottom.stl",
+     "scene/assets/trunk_top.stl",
+     "scene/open_duck_mini_v2.xml",
+     "scene/scene_flat_terrain.xml"
+    ]
+   },
+   "scenes": [
+    "scene/scene_flat_terrain.xml"
+   ]
+  }
+ },
+ "version": "9605c0b03e603dde4499bdd6f590537cdc3140dc34e855bf55e7f53ba7d4a8ad"
+}

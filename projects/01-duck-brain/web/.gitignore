@@ -1,0 +1,29 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# web_export.py output: vendor scenes, meshes, policies (third-party; regenerated, never committed)
+public/assets
+# web_export.py --fixtures: parity data for the tests, kept out of public/ so it never ships in dist/
+/fixtures
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
