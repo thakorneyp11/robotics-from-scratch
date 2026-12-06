@@ -1,0 +1,20 @@
+# gitleaks (make secrets, scripts/git-hooks/pre-commit): the default rules, minus folders that are
+# installed, downloaded or generated rather than written here. Each path is matched as a whole
+# folder name, so e.g. "data" does not silence projects/*/demo_data.py.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "installed, third-party, generated or binary-heavy folders"
+paths = [
+  '''(^|/)\.git/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)vendor/''',
+  '''(^|/)data/''',
+  '''(^|/)dist/''',
+  '''(^|/)public/assets/''',
+  '''(^|/)web/fixtures/''',
+  '''(^|/)(__pycache__|\.pytest_cache|\.ruff_cache)/''',
+  '''(^|/)\.claude/worktrees/''',
+]

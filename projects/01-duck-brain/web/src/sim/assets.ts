@@ -1,6 +1,8 @@
 // The Duck Lab's assets: web/assets.json (committed, written by web_export.py) lists every file
-// with its size and sha256; the files themselves are served from VITE_ASSETS_BASE (default: this
-// app's public/assets/). Each file is checked against its sha256 before it reaches MuJoCo.
+// with its size and sha256. With VITE_ASSETS_BASE set (the deployed site), files are fetched by
+// content from `${base}/sha256/<hex>` (uploaded by scripts/upload-assets.mjs); without it (local
+// dev), by path from this app's public/assets/<duck>/. Either way each file is checked against its
+// sha256 before it reaches MuJoCo.
 import manifestJson from '../../assets.json'
 import type { DuckMeta } from './meta'
 import { type Mujoco, writeScene } from './mujoco'
@@ -30,21 +32,36 @@ export type DuckName = 'open' | 'micro'
 
 export const manifest = manifestJson as AssetManifest
 
-/** Where the asset files are served from (no trailing slash). */
-export function assetsBase(): string {
-  const env = import.meta.env.VITE_ASSETS_BASE as string | undefined
-  return (env ?? `${import.meta.env.BASE_URL}assets`).replace(/\/$/, '')
+/** Where the asset files are served from (no trailing slash), and whether by sha256 or by path. */
+export interface AssetSource {
+  base: string
+  byHash: boolean
 }
 
-/** Reads one file (path relative to the assets base); calls `onBytes(n)` as chunks arrive. */
-export type ByteReader = (path: string, onBytes: (n: number) => void) => Promise<Uint8Array>
+/** VITE_ASSETS_BASE, if set and not empty, is a content-addressed store; else public/assets/. */
+export function assetSource(env: string | undefined = import.meta.env.VITE_ASSETS_BASE): AssetSource {
+  const remote = env?.trim()
+  if (remote) return { base: remote.replace(/\/+$/, ''), byHash: true }
+  return { base: `${import.meta.env.BASE_URL}assets`.replace(/\/+$/, ''), byHash: false }
+}
+
+/** The URL of one file: `path` is relative to the assets base, e.g. "open/meta.json". */
+export function assetUrl(src: AssetSource, path: string, sha256?: string): string {
+  if (!src.byHash) return `${src.base}/${path}`
+  if (!sha256) throw new Error(`${path}: no sha256, and the asset store is content-addressed`)
+  return `${src.base}/sha256/${sha256}`
+}
+
+/** Reads one file (path relative to the assets base); calls `onBytes(n)` as chunks arrive. The
+ *  sha256 is passed for readers that fetch by content; readers keyed by path can ignore it. */
+export type ByteReader = (path: string, onBytes: (n: number) => void, sha256?: string) => Promise<Uint8Array>
 
 /** The browser reader: fetch, streamed so progress moves while a file downloads. */
-export function fetchReader(base: string = assetsBase()): ByteReader {
-  return async (path, onBytes) => {
-    const url = `${base}/${path}`
+export function fetchReader(src: AssetSource = assetSource()): ByteReader {
+  return async (path, onBytes, sha256) => {
+    const url = assetUrl(src, path, sha256)
     const res = await fetch(url)
-    if (!res.ok || !res.body) throw new Error(`${url}: HTTP ${res.status}`)
+    if (!res.ok || !res.body) throw new Error(`${src.byHash ? `${path} (${url})` : url}: HTTP ${res.status}`)
     const reader = res.body.getReader()
     const chunks: Uint8Array[] = []
     let n = 0
@@ -87,10 +104,14 @@ export async function readVerified(
   onProgress?.({ received, total })
   const got = await Promise.all(
     entries.map(async (e) => {
-      const bytes = await read(`${prefix}/${e.path}`, (n) => {
-        received += n
-        onProgress?.({ received: Math.min(received, total), total })
-      })
+      const bytes = await read(
+        `${prefix}/${e.path}`,
+        (n) => {
+          received += n
+          onProgress?.({ received: Math.min(received, total), total })
+        },
+        e.sha256,
+      )
       if (bytes.length !== e.bytes) throw new Error(`${prefix}/${e.path}: ${bytes.length} bytes, expected ${e.bytes}`)
       const sha = await sha256Hex(bytes)
       if (sha !== e.sha256) throw new Error(`${prefix}/${e.path}: sha256 ${sha} != manifest ${e.sha256}`)

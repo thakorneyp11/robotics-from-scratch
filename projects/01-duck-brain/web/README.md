@@ -21,7 +21,7 @@ npm ci
 npm run dev        # http://127.0.0.1:5173/
 ```
 
-It is not deployed yet.
+Locally, with `VITE_ASSETS_BASE` unset, the page reads its files from `public/assets/<duck>/<path>`. For the deployed set-up, see Deploy.
 
 ## Tests
 
@@ -40,6 +40,36 @@ The committed `assets.json` lists every file with its size and sha256, plus a ve
 
 `--fixtures` writes `web/fixtures/` for the tests: onnxruntime outputs and sim rollouts. It sits outside `public/`, so `npm run build` copies only what the site loads into `dist/`.
 
+## Deploy
+
+```
+browser ─ duck-lab.thakorns.com ─► Vercel project rfs-duck-lab (static Vite build, no secrets)
+   └───── https://assets.thakorns.com/ducklab/sha256/<hex> ─► R2 bucket rfs-assets (public read, immutable)
+```
+
+The site is a static build on Vercel. The Vercel project's root directory is `web/`. The build also reads files outside it (`common/web/` and `common/assets/fonts/`), so the project must include source files outside the root directory. `vercel.json` holds the build, the security headers and the ignored-build step (`scripts/vercel-ignore.sh`, which skips a build when nothing under `web/`, `common/web/` or the fonts changed).
+
+The Content-Security-Policy allows scripts only from the site itself, and fetches only from the site and `assets.thakorns.com`. `script-src` needs `'unsafe-eval'`: the `@mujoco/mujoco` glue (emscripten's embind) builds its call wrappers with `new Function`, and without it the page never loads MuJoCo. `img-src` allows `data:` for the favicon, which Vite inlines as a data URL. The CSP was checked by serving `dist/` locally with `vercel.json`'s headers and opening the pages in headless Chromium. If you change the CSP, check the pages again the same way: a blocked script shows only as a page that never finishes loading.
+
+The assets are content-addressed: each file is stored once in R2 under its own sha256, at `ducklab/sha256/<hex>`. It is never overwritten and is cached forever. The page still checks every file against `assets.json`.
+
+**The env var.** `VITE_ASSETS_BASE=https://assets.thakorns.com/ducklab`, set in the Vercel project. Vite inlines it into the bundle, so it is public by design; no `VITE_*` variable may hold a secret. With it set, `src/sim/assets.ts` fetches `${VITE_ASSETS_BASE}/sha256/<hex>`; unset, it reads `public/assets/` as in local dev.
+
+**Upload the assets** before a deploy whose `assets.json` changed. From the repo root:
+
+```sh
+make upload-assets           # dry run: checks public/assets/ against assets.json, lists what R2 lacks
+make upload-assets APPLY=1   # uploads those files
+```
+
+The script refuses to upload if a local file is missing or doesn't match `assets.json` (a stale export). It skips files already in R2, so a re-run resumes.
+
+**The R2 key** lives only in `~/.config/rfs/r2.env` (mode 600) on the maintainer's machine, as `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (optionally `R2_BUCKET`). It is an R2 API token for the one bucket `rfs-assets`, with Object Read & Write and a one-year TTL. Rotate or revoke it in Cloudflare → R2 → API tokens. The bucket needs a CORS rule that allows `GET` and `HEAD` from the site's origin.
+
+**The build check.** Vercel runs `node scripts/check-remote-assets.mjs` before `npm run build`. It sends a HEAD for every file in `assets.json` to `${VITE_ASSETS_BASE}/sha256/<hex>`, and the build fails if any is missing, so a site can't ship ahead of its assets. It warns if the responses lack `immutable` caching or a CORS header. Without `VITE_ASSETS_BASE` it skips. Run it by hand with `npm run assets:check -- --base <url>`.
+
+**Rollback.** Use Vercel's Instant Rollback to an earlier deployment. The upload never overwrites or deletes a file, so an earlier deployment still finds every file it lists.
+
 ## How close the browser is to Python
 
 Measured by the tests in `tests/` and the checks in this branch's commits:
@@ -56,4 +86,4 @@ What is not exact: the closed loop. The TS MLP differs from onnxruntime by about
 
 - **Microduck meshes:** CC BY-NC-SA 4.0, © Pollen Robotics. The credit line is pinned to every Microduck view.
 - **Microduck policies and code:** Apache-2.0.
-- **Open Duck sim files:** they come from `Open_Duck_Playground`, which has no licence file. They are not yet cleared for public hosting, so the site stays local.
+- **Open Duck sim files:** they come from `Open_Duck_Playground`, which has no licence file. The deployed site hosts them for this non-commercial demo; if the project's author asks, they come down (drop Open Duck from `assets.json` and its routes).
