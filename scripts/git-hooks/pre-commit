@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Refuse a commit whose staged changes hold a secret. Enabled per clone with `make hooks`
+# (git config core.hooksPath scripts/git-hooks). Rules: the repo's .gitleaks.toml.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, so staged changes were not scanned for secrets" >&2
+  exit 0
+fi
+if ! gitleaks git --staged --redact --no-banner; then
+  echo "pre-commit: gitleaks found a possible secret in the staged changes (redacted above); commit refused" >&2
+  exit 1
+fi

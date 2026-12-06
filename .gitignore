@@ -9,6 +9,12 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 
+# secrets and local deploy state (keys live outside the repo, e.g. ~/.config/rfs/r2.env)
+.env*
+*.pem
+*credentials*
+.vercel/
+
 # render check output
 /check.png
 
