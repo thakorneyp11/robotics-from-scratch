@@ -3,7 +3,7 @@
 #   make demo P=00-demo-kit        run a project's demo.py -> projects/P/media/
 #   make new  P=03-bike-countersteer   scaffold a project from projects/_template
 #   make styleguide                render common/assets/styleguide.png (the design guideline)
-#   make tokens                    write common/web/tokens.css from common/theme.py (web pages)
+#   make tokens                    write common/web/ tokens.css, brand.ts, favicon.svg (theme.py, brand.py)
 #   make test | lint | fmt
 
 P ?=

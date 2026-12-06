@@ -843,11 +843,13 @@ def micro_puppet() -> dict:
     """Puppet's floor default: floor_pose.py's pose (HOME falls on the floor, policy off)."""
     import floor_pose as fp
 
+    tip = fp.tip_time()
+    sag = f"; the loaded servos sag slowly, and it tips at about {tip:.0f} s" if tip else ""
     return {
         "floor_targets": [float(x) for x in fp.floor_targets()],
         "source": f"floor_pose.py: HOME with neck pitch {fp.NECK_PITCH_DEG:g}°; stands "
         f"{fp.STAND_S:g} s from this floor start in MicroduckSim "
-        f"(tilt < {fp.RECOVERED_TILT:g}°, trunk z > {fp.RECOVERED_Z:g} m)",
+        f"(tilt < {fp.RECOVERED_TILT:g}°, trunk z > {fp.RECOVERED_Z:g} m)" + sag,
     }
 
 

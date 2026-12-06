@@ -5,7 +5,7 @@ An open-ended series of robotics projects, one folder each under `projects/NN-sl
 ## Layout
 ```
 common/               shared demo kit: render · video · theme · scene · compose · cards
-common/web/           tokens.css for web pages, generated from theme.py (`make tokens`)
+common/web/           tokens.css, brand.ts and favicon.svg for web pages, generated from theme.py and brand.py (`make tokens`)
 projects/NN-slug/     one project: demo.py, README.md, pyproject.toml (its own deps), media/
 projects/_template/   copied by `make new`
 scripts/              render check, project scaffolding

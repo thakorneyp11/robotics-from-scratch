@@ -3,9 +3,11 @@
 The Duck Lab's Puppet mode drops the Microduck on the floor with the policy off and every servo
 held at a constant target by BAM's XL330 model. At HOME (infer_policy.py DEFAULT_POSE, which is
 also scene.xml's STAND keyframe) it pitches forward and falls: `--why` prints the fall. The floor
-default is HOME with the neck pitched further back, NECK_PITCH_DEG (the owner's pick, found by
-hand in the Lab). The default run sweeps the neck pitch and counts how many single-servo nudges
-the pick survives.
+default is HOME with the neck pitched further back, NECK_PITCH_DEG (the owner's pick). The default
+run sweeps the neck pitch and counts how many single-servo nudges the pick survives.
+
+No constant pose found so far holds for good: the loaded servos sag slowly (the knee's error
+grows), the lean grows with it, and the duck tips in the end. tip_time() measures when.
 
 The start is the web Puppet's floor start, exactly: MicroduckSim's reset (reference mode, BAM on,
 trunk at TRUNK_Z0, joints at HOME), then the targets set once and held; physics steps only (no
@@ -22,6 +24,7 @@ web_export.py writes floor_targets() into the Microduck's meta.json as puppet.fl
 """
 
 import argparse
+import gc
 from multiprocessing import Pool
 
 import common  # noqa: F401  (headless GL setup; import before mujoco)
@@ -31,6 +34,7 @@ from ducks import microduck as md
 
 RECOVERED_TILT, RECOVERED_Z = 25.0, 0.09  # experiments.py:128 (the "gets up" test)
 STAND_S = 10.0
+LONG_S = 300.0  # tip_time() gives up here
 SETTLE_S = 2.0
 NUDGE_S = 5.0
 WORKERS = 12  # processes for the sweep
@@ -61,6 +65,7 @@ def hold(targets: np.ndarray, seconds: float = STAND_S,
     """Targets held from the floor start. With `nudge` = (servo, rad): after SETTLE_S s, that
     servo's target moves by rad (clipped to its range), then `seconds` more."""
     tgt = np.asarray(targets, dtype=np.float64).copy()
+    gc.collect()  # a dropped MicroduckSim is freed only by the cycle collector
     sim = md.MicroduckSim(md.Config())  # reference mode, BAM on: the web Puppet's sim
     sim._set_targets(tgt)
     m = sim.model
@@ -79,6 +84,11 @@ def hold(targets: np.ndarray, seconds: float = STAND_S,
                 return {"stood": False, "t_fail": sim.counter * md.SIM_DT, "tilt_max": worst}
     return {"stood": True, "t_fail": None, "tilt_max": worst, "tilt_end": sim.tilt(),
             "z_end": float(sim.data.qpos[sim.base_q + 2])}  # fmt: skip
+
+
+def tip_time(targets: np.ndarray | None = None) -> float | None:
+    """When the held pose stops being upright (s), or None if it lasts LONG_S."""
+    return hold(floor_targets() if targets is None else targets, LONG_S)["t_fail"]
 
 
 def _nudge(args):
@@ -139,6 +149,9 @@ def sweep() -> None:
     for deg, r in zip(SWEEP_DEG, rows, strict=True):
         fell = "" if r["stood"] else f"{r['t_fail']:6.2f} s"
         print(f"  {deg:6.1f}°   {'yes' if r['stood'] else 'no ':3}   {r['tilt_max']:6.1f}°  {fell}")
+    tip = tip_time()
+    held = f"tips at {tip:.1f} s" if tip else f"holds {LONG_S:g} s"
+    print(f"pick {NECK_PITCH_DEG}°: {held}")
     print(f"pick {NECK_PITCH_DEG}°: ±10° nudges {sum(n10)} / 28, ±5° nudges {sum(n5)} / 28")
     for deg, ok in ((10, n10), (5, n5)):
         fails = [f"{md.JOINTS[i // 2]} {'+' if i % 2 == 0 else '−'}{deg}°"

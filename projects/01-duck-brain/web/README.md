@@ -5,7 +5,7 @@ Project 01's two ducks, live in the browser. Built by Thakorn Swaengkit ([Thakor
 | Route | What it does |
 |---|---|
 | `#micro-dissect`, `#open-dissect` | The duck at its home pose: explode it, click a part for its joint, servo and mass, see where each sensor sits. No hash lands here, on the Pollen Microduck, with a one-line intro. |
-| `#micro-puppet`, `#open-puppet` | A slider per servo, policy off, on a stand or on the floor. A scope shows target vs angle, with a step test. "default targets" (or a double-click on a row) puts targets back without restarting. On the floor the Microduck starts from `meta.json`'s `puppet.floor_targets` (HOME with the neck pitched further back, from `floor_pose.py`), because it falls from HOME. |
+| `#micro-puppet`, `#open-puppet` | A slider per servo, policy off, on a stand or on the floor. A scope shows target vs angle, with a step test. "default targets" (or a double-click on a row) puts targets back without restarting. On the floor the Microduck starts from `meta.json`'s `puppet.floor_targets` (HOME with the neck pitched further back, from `floor_pose.py`), because it falls from HOME. That pose holds for a while, then tips as the servos sag; reset stands it up again. |
 | `#micro-walk`, `#open-walk` | The policy walking, with its control loop on screen: sense, observation, policy, act. Steer it, shove it, drag it, slow it down, step it; "zero command" (or a double-click on a slider) clears the command. The README's experiments are switches. The Microduck has all ten of its policies. |
 | `#compare` | Both ducks side by side on the README's "Two ducks" protocol, with one clock, one shove and a table built from each duck's `meta.json`. |
 
