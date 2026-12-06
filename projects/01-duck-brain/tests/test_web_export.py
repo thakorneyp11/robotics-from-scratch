@@ -36,12 +36,16 @@ TOL = 1e-5
 FIXTURE_MAX_BYTES = 2_000_000
 
 
-def _load_exporter():
-    """web_export.py by path: the project folder is not on sys.path from the repo root."""
-    spec = importlib.util.spec_from_file_location("web_export", PROJECT / "web_export.py")
+def _load(name: str):
+    """A project script by path: the project folder is not on sys.path from the repo root."""
+    spec = importlib.util.spec_from_file_location(name, PROJECT / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _load_exporter():
+    return _load("web_export")
 
 
 @pytest.fixture(scope="module")
@@ -175,3 +179,6 @@ def test_micro_fixtures(web):
     keys = {p["key"] for p in meta["skills"]["presets"]}
     assert keys >= {"walk", "kick_left", "roulade", "roller"}
     assert all(e["readme"] in meta["readme"] for e in meta["experiments"])
+    floor_pose = _load("floor_pose")  # the Puppet's floor default is its pose, as written
+    np.testing.assert_array_equal(meta["puppet"]["floor_targets"], floor_pose.floor_targets())
+    assert "floor_pose.py" in meta["puppet"]["source"]

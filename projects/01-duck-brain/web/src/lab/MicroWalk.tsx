@@ -340,6 +340,18 @@ export function MicroWalk({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
     }
   }
 
+  /** The command every skill starts on (pickSkill): all zero, from the sliders; the run goes on. */
+  const zeroCommand = () => {
+    const zero = new Array(13).fill(0)
+    live.current.cmd = zero
+    setCmd(zero)
+    if (usePreset) {
+      setUsePreset(false)
+      const b = builtRef.current
+      if (b) b.runner.sim.schedule = joystickSchedule(() => live.current.cmd, rollers ? ROLLER_VX_ACCEL : null)
+    }
+  }
+
   const trigger = (key: string, chain = 0) => {
     const b = builtRef.current
     if (!b) return
@@ -427,6 +439,7 @@ export function MicroWalk({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
       track: () => builtRef.current?.runner.track.map((p) => [p.t, p.x, p.y, p.yaw, p.fwd]) ?? [],
       stats: () => builtRef.current?.runner.stats ?? null,
       options: () => builtRef.current?.runner.sim.opts ?? null,
+      command: () => Array.from(builtRef.current?.runner.sim.joystick ?? []),
     }
   })
 
@@ -539,16 +552,21 @@ export function MicroWalk({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
           <SkillPanel presets={presets} preset={preset} onPick={pickSkill} onTrigger={trigger} snap={snap} disabled={!ready} />
 
           <Panel title="Command" aside={<span className="font-mono text-[10px] text-muted-foreground">UI bounds</span>}>
-            {!rollers && (
-              <IconButton
-                label={`Stand ${proto.stand_s} s, then walk ${proto.speeds[proto.speeds.length - 1]} m/s (the README protocol)`}
-                onClick={runPreset}
-                testId="preset"
-                className={cn('mb-2 w-full', usePreset && 'border-primary text-primary')}
-              >
-                stand {proto.stand_s} s → walk {proto.speeds[proto.speeds.length - 1]} m/s
+            <div className="mb-2 flex gap-1.5">
+              {!rollers && (
+                <IconButton
+                  label={`Stand ${proto.stand_s} s, then walk ${proto.speeds[proto.speeds.length - 1]} m/s (the README protocol)`}
+                  onClick={runPreset}
+                  testId="preset"
+                  className={cn('min-w-0 flex-1', usePreset && 'border-primary text-primary')}
+                >
+                  stand {proto.stand_s} s → walk {proto.speeds[proto.speeds.length - 1]} m/s
+                </IconButton>
+              )}
+              <IconButton label="Command back to zero: no twist, head and body at their defaults (the sim keeps running)" onClick={zeroCommand} testId="zero-command" className={cn(rollers && 'flex-1')}>
+                zero command
               </IconButton>
-            )}
+            </div>
             {meta.command.slice(0, 3).map((m, i) => (
               <CommandSlider key={m.name} name={m.name} unit={m.unit} range={bounds[i]} value={shownCmd[i]} onChange={(v) => setCommand(i, v)} />
             ))}
@@ -606,7 +624,7 @@ export function MicroWalk({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
 function CommandSlider({ name, unit, range, value, onChange }: { name: string; unit: string; range: [number, number]; value: number; onChange: (v: number) => void }) {
   const [lo, hi] = range
   return (
-    <div className="grid grid-cols-[5.2rem_1fr_4.4rem] items-center gap-x-2 py-1">
+    <div className="grid grid-cols-[5.2rem_1fr_4.4rem] items-center gap-x-2 py-1" onDoubleClick={() => onChange(0)} title="double-click: back to 0">
       <span className="truncate text-[12px] text-foreground">{name}</span>
       <Slider value={[value]} min={lo} max={hi} step={(hi - lo) / 100} onValueChange={(v) => onChange(Math.round(v[0] * 1000) / 1000)} aria-label={name} data-command={name} />
       <span className="text-right font-mono text-[11px] text-foreground tabular-nums">
@@ -614,6 +632,20 @@ function CommandSlider({ name, unit, range, value, onChange }: { name: string; u
       </span>
     </div>
   )
+}
+
+// Short chip labels, so the chip grid reads at a glance; the full title is the chip's tooltip and
+// the line under the grid. A preset with no entry shows its full title.
+const CHIP: Record<string, string> = {
+  walk: 'Walk',
+  alpha: 'Alpha walk',
+  sit: 'Sit',
+  pick: 'Pick',
+  kick_left: 'Kick L',
+  kick_right: 'Kick R',
+  roulade: 'Roulade',
+  roller: 'Skates',
+  crouch: 'Crouch',
 }
 
 function SkillPanel({
@@ -643,45 +675,40 @@ function SkillPanel({
               type="button"
               role="radio"
               aria-checked={on}
+              title={p.title}
               data-skill={p.key}
               onClick={() => onPick(p.key)}
-              className={cn('border-r border-b border-l-2 border-border border-l-transparent px-1.5 py-1 text-left text-[11.5px] leading-tight', TOUCH, on ? 'border-l-primary bg-card text-foreground' : 'text-muted-foreground hover:text-foreground')}
+              className={cn('truncate border-r border-b border-l-2 border-border border-l-transparent px-1.5 py-1 text-left text-[11.5px] leading-tight', TOUCH, on ? 'border-l-primary bg-card text-foreground' : 'text-muted-foreground hover:text-foreground')}
             >
-              {p.title}
+              {CHIP[p.key] ?? p.title}
             </button>
           )
         })}
       </div>
-      <div className="mt-2 space-y-1 text-[11.5px] leading-snug" data-testid="skill-card">
-        <Caps>{preset.readme_row}</Caps>
-        <p className="text-muted-foreground">
-          <span className="font-mono text-[10px] uppercase">README command:</span> {preset.readme_command}
-        </p>
-        <p className="text-foreground">
-          <span className="font-mono text-[10px] text-muted-foreground uppercase">README measured:</span> {preset.readme_measured}
-        </p>
-        <p className="font-mono text-[10.5px] text-muted-foreground">nets: {preset.files.join(' · ')}</p>
-        <p className="font-mono text-[10.5px] text-muted-foreground">{preset.timing.join(' · ')}</p>
-        <p className="font-mono text-[10.5px] text-muted-foreground">skills.py check: {preset.criterion}</p>
-      </div>
-      {preset.keys.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {preset.keys.flatMap((k) =>
+      <p className="mt-2 truncate text-[12px] text-foreground" data-testid="skill-title">
+        {preset.title}
+      </p>
+      {/* the selected skill's buttons sit right under the chips, above any explanation */}
+      <div className="mt-1.5 flex min-h-7 flex-wrap items-center gap-1.5" data-testid="skill-triggers">
+        {preset.keys.length > 0 ? (
+          preset.keys.flatMap((k) =>
             k === 'roulade'
               ? preset.chains.map((ch) => (
-                  <IconButton key={`${k}${ch}`} label={ch ? 'Roulade, button held (a second window chains)' : 'Roulade, one press'} onClick={() => onTrigger(k, ch)} disabled={disabled} testId={`trigger-${k}-${ch ? 'hold' : 'press'}`}>
+                  <IconButton key={`${k}${ch}`} label={ch ? 'Roulade, button held (a second window chains)' : 'Roulade, one press'} onClick={() => onTrigger(k, ch)} disabled={disabled} testId={`trigger-${k}-${ch ? 'hold' : 'press'}`} className="border-primary text-primary">
                     {ch ? 'roll · hold' : 'roll · press'}
                   </IconButton>
                 ))
               : [
-                  <IconButton key={k} label={`Trigger ${k.replace('_', ' ')}`} onClick={() => onTrigger(k)} disabled={disabled} testId={`trigger-${k}`}>
+                  <IconButton key={k} label={`Trigger ${k.replace('_', ' ')}`} onClick={() => onTrigger(k)} disabled={disabled} testId={`trigger-${k}`} className="border-primary text-primary">
                     {preset.key === 'crouch' && k === 'ground_pick' ? 'crouch' : KEY_LABEL[k]}
                   </IconButton>,
                 ],
-          )}
-        </div>
-      )}
-      <p className="mt-1.5 font-mono text-[10.5px] text-muted-foreground" data-testid="skill-state">
+          )
+        ) : (
+          <span className="text-[11.5px] text-muted-foreground">no button: steer it from Command</span>
+        )}
+      </div>
+      <p className="mt-1.5 truncate font-mono text-[10.5px] text-muted-foreground" data-testid="skill-state">
         {sk ? (
           <>
             policy slot <span className="text-foreground">{sk.policy}</span>
@@ -694,6 +721,27 @@ function SkillPanel({
           '—'
         )}
       </p>
+      <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-foreground" title={`README measured: ${preset.readme_measured}`} data-testid="skill-line">
+        <span className="font-mono text-[10px] text-muted-foreground uppercase">README measured:</span> {preset.readme_measured}
+      </p>
+      <details className="group mt-1" data-testid="skill-details">
+        <summary className={cn('cursor-pointer list-none font-mono text-[10.5px] uppercase tracking-[var(--rfs-tracking)] text-muted-foreground hover:text-foreground', TOUCH)}>
+          <span className="group-open:hidden">+ details</span>
+          <span className="hidden group-open:inline">− details</span>
+        </summary>
+        <div className="mt-1 space-y-1 text-[11.5px] leading-snug" data-testid="skill-card">
+          <Caps>{preset.readme_row}</Caps>
+          <p className="text-muted-foreground">
+            <span className="font-mono text-[10px] uppercase">README command:</span> {preset.readme_command}
+          </p>
+          <p className="text-foreground">
+            <span className="font-mono text-[10px] text-muted-foreground uppercase">README measured:</span> {preset.readme_measured}
+          </p>
+          <p className="font-mono text-[10.5px] text-muted-foreground">nets: {preset.files.join(' · ')}</p>
+          <p className="font-mono text-[10.5px] text-muted-foreground">{preset.timing.join(' · ')}</p>
+          <p className="font-mono text-[10.5px] text-muted-foreground">skills.py check: {preset.criterion}</p>
+        </div>
+      </details>
     </Panel>
   )
 }

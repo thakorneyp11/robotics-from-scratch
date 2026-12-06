@@ -120,7 +120,7 @@ export function Dissect({ mj, duck, intro = false }: { mj: Mujoco; duck: LoadedD
               or run both side by side.
             </p>
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] uppercase tracking-[var(--rfs-tracking)]">
-              {(['open', 'micro'] as const).map((d) => (
+              {(['micro', 'open'] as const).map((d) => (
                 <a key={d} href={`#${d}-dissect`} className={d === duck.duck ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}>
                   {manifest.ducks[d]?.label ?? d}
                 </a>

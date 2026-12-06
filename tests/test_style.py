@@ -90,7 +90,18 @@ def test_web_corners_are_square():
     assert not offenders, "square corners only (rounded-none):\n" + "\n".join(offenders)
 
 
+def test_favicon_colours_come_from_theme():
+    """common/web/favicon.svg (the owner's TS mark) is drawn only in theme colours."""
+    svg = (ROOT / "common" / "web" / "favicon.svg").read_text(encoding="utf-8")
+    used = {c.upper() for c in re.findall(r"#[0-9A-Fa-f]{6}\b", svg)}
+    allowed = {
+        getattr(theme, t).upper() for t in ("BG", "PANEL", "LINE", "DIM", "FG", "MUTED", "ACCENT")
+    }
+    assert used and used <= allowed, used - allowed
+
+
 def test_web_tokens_up_to_date():
+    """tokens.css, brand.ts and favicon.svg match what scripts/theme_css.py generates now."""
     out = subprocess.run([sys.executable, "scripts/theme_css.py", "--check"], cwd=ROOT,
                          capture_output=True, text=True)  # fmt: skip
     assert out.returncode == 0, out.stdout + out.stderr

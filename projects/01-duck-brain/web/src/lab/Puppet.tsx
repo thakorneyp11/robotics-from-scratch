@@ -3,6 +3,8 @@
 // PWM duty -> volts after the supply sag -> DC motor torque, friction rewritten every step), and its
 // panel shows those numbers for the picked joint. The scope shows how far and how late the joint
 // follows. "On a stand" pins the base in the air so the legs swing free: a UI aid, not robot physics.
+// The default targets depend on the base: HOME on the stand; on the floor, the pose meta.json's
+// puppet.floor_targets gives (floor_pose.py: HOME falls there with the policy off), else HOME.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Slider } from '@/components/ui/slider'
@@ -120,6 +122,10 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   const histRef = useRef<History | null>(null)
   const testRef = useRef<StepTest | null>(null)
   const [frame, setFrame] = useState<Frame | null>(null)
+  const home = useMemo(() => meta.joints.map((j) => j.home), [meta])
+  const floorPose = meta.puppet?.floor_targets ?? null
+  /** The targets a base starts from, and that "default targets" goes back to. */
+  const defaultsFor = useCallback((onStand: boolean) => (onStand || !floorPose ? home : floorPose), [home, floorPose])
   const [targets, setTargets] = useState<number[]>(() => meta.joints.map((j) => j.home))
   const [selected, setSelected] = useState<number | null>(null)
   const [stand, setStand] = useState(true)
@@ -259,25 +265,41 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
     setTargets((t) => t.map((x, i) => (i === j ? v : x)))
   }
 
-  const reset = (opts: { stand?: boolean; home?: boolean } = {}) => {
+  /** Restart the sim (joints at HOME, as MicroduckSim / OpenDuckSim reset), with the current
+   *  targets or, with `defaults`, the base's default targets. */
+  const reset = (opts: { stand?: boolean; defaults?: boolean } = {}) => {
     const r = runnerRef.current
     const s = simRef.current
     if (!r || !s) return
-    const keep = opts.home ? meta.joints.map((j) => j.home) : targets
-    r.reset({ baseHold: opts.stand ?? stand })
+    const onStand = opts.stand ?? stand
+    const keep = opts.defaults ? defaultsFor(onStand) : targets
+    r.reset({ baseHold: onStand })
     lift(s)
     s.userTargets.set(keep)
     s.applyUserTargets()
     histRef.current?.clear()
     testRef.current = null
-    if (opts.home) setTargets(keep)
+    if (opts.defaults) setTargets([...keep])
     viewRef.current?.resetCamera()
     publish()
   }
 
   const changeStand = (on: boolean) => {
+    // untouched targets follow the base's default; a pose the user set is kept (to see it on the floor)
+    const untouched = defaultsFor(stand).every((v, i) => Math.abs(v - targets[i]) < 1e-9)
     setStand(on)
-    reset({ stand: on })
+    reset({ stand: on, defaults: untouched })
+  }
+
+  /** Every servo target back to the base's default, live: the sim keeps running (not a reset). */
+  const defaultTargets = () => {
+    const s = simRef.current
+    const d = defaultsFor(stand)
+    if (s) {
+      s.userTargets.set(d)
+      s.applyUserTargets()
+    }
+    setTargets([...d])
   }
 
   const stepTest = () => {
@@ -303,6 +325,16 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
       fell: () => runnerRef.current?.fell ?? false,
       stepTest: () => testRef.current,
       bam: () => frame?.bam ?? null,
+      stand,
+      targets: () => Array.from(simRef.current?.userTargets ?? []),
+      defaults: () => defaultsFor(stand),
+      // the trunk's tilt from vertical (deg) and height (m): the free joint is qpos[0..6] in Puppet's scenes
+      upright: () => {
+        const q = simRef.current?.data.qpos as Float64Array | undefined
+        if (!q) return null
+        const [qx, qy] = [q[4], q[5]]
+        return { tilt: (Math.acos(Math.min(1, Math.max(-1, 1 - 2 * (qx * qx + qy * qy)))) * 180) / Math.PI, z: q[2] }
+      },
     }
   })
 
@@ -314,6 +346,9 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   const test = frame?.test ?? null
   const groups = ORDER.map((g) => ({ g, joints: meta.joints.map((j, i) => ({ j, i })).filter(({ j }) => groupOf(meta, j.body_id) === g) }))
   const bam = frame?.bam ?? null
+  const defaults = defaultsFor(stand)
+  const homeName = mmeta ? 'HOME (infer_policy.py DEFAULT_POSE)' : 'keyframe home'
+  const defaultName = !stand && floorPose ? `the floor pose (${meta.puppet!.source})` : homeName
 
   const readout = (
     <>
@@ -348,8 +383,8 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
                 <Caps className="text-destructive">fell</Caps>
                 <div className="font-mono text-[12px] text-muted-foreground">IMU up-vector z &lt; 0 · only the soles collide, so it stops here</div>
               </div>
-              <IconButton label="Reset, targets back to home" onClick={() => reset({ home: true })} testId="fell-reset">
-                reset to home
+              <IconButton label="Reset, with the default targets" onClick={() => reset({ defaults: true })} testId="fell-reset">
+                reset · default targets
               </IconButton>
             </div>
           </div>
@@ -409,13 +444,18 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
               ]}
               className="w-56"
             />
-            <IconButton label="All targets back to home" onClick={() => reset({ home: true })} testId="home">
-              home
-            </IconButton>
           </div>
         </Section>
 
-        <Section title="Servo targets" aside={<span className="font-mono text-[11px] text-muted-foreground">target · angle</span>}>
+        <Section
+          title="Servo targets"
+          aside={
+            <IconButton label={`Every target back to its default (${defaultName}); the sim keeps running`} onClick={defaultTargets} testId="default-targets">
+              default targets
+            </IconButton>
+          }
+        >
+          <div className="mb-1 flex justify-end font-mono text-[11px] text-muted-foreground">target · angle</div>
           <div className="space-y-3">
             {groups.map(({ g, joints }) => (
               <div key={g}>
@@ -424,7 +464,12 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
                   const on = i === selected
                   const q = frame ? frame.q[i] : j.home
                   return (
-                    <div key={j.name} className={cn('grid grid-cols-[6.4rem_1fr_3.4rem_3.4rem] items-center gap-x-2 border-l-2 py-[3px] pl-2 max-[899px]:py-2.5', on ? 'border-l-primary bg-card' : 'border-l-transparent')}>
+                    <div
+                      key={j.name}
+                      onDoubleClick={() => setTarget(i, defaults[i])}
+                      title="double-click: this target back to its default"
+                      className={cn('grid grid-cols-[6.4rem_1fr_3.4rem_3.4rem] items-center gap-x-2 border-l-2 py-[3px] pl-2 max-[899px]:py-2.5', on ? 'border-l-primary bg-card' : 'border-l-transparent')}
+                    >
                       <button type="button" onClick={() => setSelected(i)} className="truncate text-left text-[12.5px] text-foreground">
                         {human(j.name)}
                       </button>
@@ -447,7 +492,9 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
               </div>
             ))}
           </div>
-          <p className="mt-2.5 font-mono text-[11px] text-muted-foreground">range = the joint's range in the MJCF · start = {mmeta ? 'HOME (infer_policy.py DEFAULT_POSE)' : 'keyframe home'}</p>
+          <p className="mt-2.5 font-mono text-[11px] text-muted-foreground" data-testid="defaults-caption">
+            range = the joint's range in the MJCF · double-click a row for its default · default = {defaultName}
+          </p>
         </Section>
         {!mmeta && <p className="px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{meta.attribution}</p>}
       </aside>

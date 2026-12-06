@@ -213,6 +213,11 @@ function WalkLab({ mj, duck, mlp }: { mj: Mujoco; duck: LoadedDuck; mlp: Mlp }) 
     setCmd(next)
   }
 
+  const zeroCommand = () => {
+    setPreset(false)
+    setCmd(new Array(7).fill(0))
+  }
+
   const doShove = (angle: number) => {
     const s = runnerRef.current?.sim
     if (!s) return
@@ -276,6 +281,7 @@ function WalkLab({ mj, duck, mlp }: { mj: Mujoco; duck: LoadedDuck; mlp: Mlp }) 
       stats: () => runnerRef.current?.stats ?? null,
       options: () => runnerRef.current?.sim.opts ?? null,
       camera: () => viewRef.current?.cameraState() ?? null,
+      command: () => Array.from(runnerRef.current?.sim.last?.command ?? []),
     }
   })
 
@@ -346,9 +352,14 @@ function WalkLab({ mj, duck, mlp }: { mj: Mujoco; duck: LoadedDuck; mlp: Mlp }) 
 
         <div className="grid border-t border-border min-[900px]:grid-cols-3 min-[900px]:divide-x min-[900px]:divide-border max-[899px]:divide-y max-[899px]:divide-border">
           <Panel title="Command" aside={<span className="font-mono text-[10px] text-muted-foreground">training ranges</span>}>
-            <IconButton label="Stand 1 s, then walk 0.15 m/s (the README protocol)" onClick={runPreset} testId="preset" className={cn('mb-2 w-full', preset && 'border-primary text-primary')}>
-              stand {PRESET_STAND_S} s → walk {PRESET_VX} m/s
-            </IconButton>
+            <div className="mb-2 flex gap-1.5">
+              <IconButton label="Stand 1 s, then walk 0.15 m/s (the README protocol)" onClick={runPreset} testId="preset" className={cn('min-w-0 flex-1', preset && 'border-primary text-primary')}>
+                stand {PRESET_STAND_S} s → walk {PRESET_VX} m/s
+              </IconButton>
+              <IconButton label="Command back to zero: no twist, head at its default (the sim keeps running)" onClick={zeroCommand} testId="zero-command">
+                zero command
+              </IconButton>
+            </div>
             {meta.command.slice(0, 3).map((c, i) => (
               <CommandSlider key={c.name} name={c.name} unit={c.unit} range={c.range} value={shownCmd[i]} onChange={(v) => setCommand(i, v)} />
             ))}
@@ -432,7 +443,7 @@ function CommandSlider({ name, unit, range, value, onChange }: { name: string; u
   const [lo, hi] = range ?? [-1, 1]
   const step = (hi - lo) / 100
   return (
-    <div className="grid grid-cols-[4.6rem_1fr_4.4rem] items-center gap-x-2 py-1">
+    <div className="grid grid-cols-[4.6rem_1fr_4.4rem] items-center gap-x-2 py-1" onDoubleClick={() => onChange(0)} title="double-click: back to 0">
       <span className="truncate text-[12px] text-foreground">{name}</span>
       <Slider value={[value]} min={lo} max={hi} step={step} onValueChange={(v) => onChange(Math.round(v[0] * 1000) / 1000)} aria-label={name} data-command={name} />
       <span className="text-right font-mono text-[11px] text-foreground tabular-nums">

@@ -1,8 +1,9 @@
-// Duck Lab: the app shell. Routes on location.hash: #<duck>-<mode> (e.g. #open-dissect), #compare
-// (both ducks side by side); no hash lands on Open Duck's Dissect with a one-line intro;
-// #spike opens the MuJoCo WASM spike in dev builds only.
+// Duck Lab: the app shell. Routes on location.hash: #<duck>-<mode> (e.g. #micro-dissect), #compare
+// (both ducks side by side); no hash lands on the Microduck's Dissect with a one-line intro;
+// #spike opens the MuJoCo WASM spike in dev builds only. Every page ends with the owner's credit.
 import { lazy, Suspense, useEffect, useState } from 'react'
 
+import { BrandMark, CreditStrip, OWNER } from '@/components/Brand'
 import { cn } from '@/lib/utils'
 import { type DuckName, manifest } from '@/sim/assets'
 
@@ -25,13 +26,14 @@ const MODES: { id: Mode; label: string; ducks: DuckName[] }[] = [
   { id: 'puppet', label: 'Puppet', ducks: ['open', 'micro'] },
   { id: 'walk', label: 'Walk', ducks: ['open', 'micro'] },
 ]
+// the switcher's order: the Pollen Microduck first (the landing duck), then Open Duck Mini v2
 const DUCKS: { id: DuckName; ready: boolean }[] = [
-  { id: 'open', ready: true },
   { id: 'micro', ready: true },
+  { id: 'open', ready: true },
 ]
 
 type Route = { kind: 'lab'; duck: DuckName; mode: Mode; intro?: boolean } | { kind: 'compare' } | { kind: 'spike' }
-const LANDING: Route = { kind: 'lab', duck: 'open', mode: 'dissect', intro: true }
+const LANDING: Route = { kind: 'lab', duck: 'micro', mode: 'dissect', intro: true }
 
 function parse(hash: string): Route {
   if (hash === '#spike' && import.meta.env.DEV) return { kind: 'spike' }
@@ -64,9 +66,17 @@ function Header({ route, go }: { route: Route; go: (r: Route) => void }) {
     cn('flex items-baseline gap-2 border-r border-border px-3 py-1.5 text-[13px] last:border-r-0 max-[899px]:min-h-11 max-[899px]:items-center', active ? 'bg-card text-foreground' : 'text-muted-foreground hover:text-foreground')
   return (
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border px-4 py-2.5">
-      <div className="flex items-baseline gap-3">
-        <h1 className="text-base font-semibold text-foreground">Duck Lab</h1>
-        <Caps>01 · duck-brain</Caps>
+      <div className="flex items-center gap-3">
+        <a href={OWNER.site} target="_blank" rel="noopener" aria-label={`${OWNER.name}, ${OWNER.siteLabel}`} className="block">
+          <BrandMark className="size-6" />
+        </a>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h1 className="text-base font-semibold text-foreground">Duck Lab</h1>
+          <Caps>01 · duck-brain</Caps>
+          <a href={OWNER.site} target="_blank" rel="noopener" className="font-mono text-[11px] text-muted-foreground hover:text-foreground" data-testid="byline">
+            by <span className="text-foreground">{OWNER.handle}</span>
+          </a>
+        </div>
       </div>
       <nav aria-label="Duck" className="flex border border-border">
         {DUCKS.map((d) => {
@@ -94,7 +104,7 @@ function Header({ route, go }: { route: Route; go: (r: Route) => void }) {
         <nav aria-label="Mode" className="flex gap-5 min-[900px]:ml-auto">
           {MODES.map((m) => {
             const active = cur?.mode === m.id
-            const ready = m.ducks.includes(cur?.duck ?? 'open')
+            const ready = m.ducks.includes(cur?.duck ?? 'micro')
             return (
               <button
                 key={m.id}
@@ -102,7 +112,7 @@ function Header({ route, go }: { route: Route; go: (r: Route) => void }) {
                 disabled={!ready}
                 aria-current={active ? 'page' : undefined}
                 data-mode={m.id}
-                onClick={() => go({ kind: 'lab', duck: cur?.duck ?? 'open', mode: m.id })}
+                onClick={() => go({ kind: 'lab', duck: cur?.duck ?? 'micro', mode: m.id })}
                 className={cn(
                   '-mb-[11px] flex items-baseline gap-1.5 border-b-2 pb-2 text-[13px] max-[899px]:min-h-11 max-[899px]:items-center',
                   active ? 'border-b-foreground text-foreground' : 'border-b-transparent text-muted-foreground',
@@ -161,6 +171,7 @@ export default function App() {
       ) : (
         <Lab duck={route.duck} mode={route.mode} intro={!!route.intro} />
       )}
+      <CreditStrip />
     </div>
   )
 }

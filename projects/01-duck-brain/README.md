@@ -15,10 +15,10 @@
 
 ![Duck Lab's Walk mode: Open Duck walking, with its sense, observation, policy and act panels live](media/lab/walk.png)
 
-[`web/`](web/README.md) runs both ducks live in the browser: MuJoCo compiled to WASM, each published policy in TypeScript, in the same loop as the Python ports. In it you can:
+[`web/`](web/README.md) runs both ducks live in the browser: MuJoCo compiled to WASM, each published policy in TypeScript, in the same loop as the Python ports. Built by Thakorn Swaengkit ([ThakornS](https://thakorns.com)). It opens on the Pollen Microduck. In it you can:
 
 - **Dissect** a duck: explode it, click a part for its joint, servo and mass, and see where each sensor sits.
-- **Puppet** it: move each servo by hand, policy off, and watch target vs angle.
+- **Puppet** it: move each servo by hand, policy off, and watch target vs angle. On the floor the Microduck falls from HOME, so it starts with its neck pitched further back, a pose [`floor_pose.py`](floor_pose.py) checks it can hold.
 - **Walk** it: steer, shove and drag the duck while its control loop runs on screen, step by step if you like. The experiments below are switches.
 - **Compare** them: both ducks on the protocol below, side by side, with one shove for both.
 

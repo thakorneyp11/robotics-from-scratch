@@ -1,15 +1,15 @@
 # Duck Lab (web)
 
-Project 01's two ducks, live in the browser. MuJoCo runs compiled to WASM (`@mujoco/mujoco` 4.0.1, the version the Python side runs). three.js draws it. The UI is React, Tailwind v4 and shadcn/ui. Each duck's published policy runs in TypeScript, in the same control loop as the Python ports in `ducks/`.
+Project 01's two ducks, live in the browser. Built by Thakorn Swaengkit ([ThakornS](https://thakorns.com)); every page carries that credit, and the favicon is the TS mark in theme colours. MuJoCo runs compiled to WASM (`@mujoco/mujoco` 4.0.1, the version the Python side runs). three.js draws it. The UI is React, Tailwind v4 and shadcn/ui. Each duck's published policy runs in TypeScript, in the same control loop as the Python ports in `ducks/`.
 
 | Route | What it does |
 |---|---|
-| `#open-dissect`, `#micro-dissect` | The duck at its home pose: explode it, click a part for its joint, servo and mass, see where each sensor sits. No hash lands here, on Open Duck, with a one-line intro. |
-| `#open-puppet`, `#micro-puppet` | A slider per servo, policy off, on a stand or on the floor. A scope shows target vs angle, with a step test. |
-| `#open-walk`, `#micro-walk` | The policy walking, with its control loop on screen: sense, observation, policy, act. Steer it, shove it, drag it, slow it down, step it. The README's experiments are switches. The Microduck has all ten of its policies. |
+| `#micro-dissect`, `#open-dissect` | The duck at its home pose: explode it, click a part for its joint, servo and mass, see where each sensor sits. No hash lands here, on the Pollen Microduck, with a one-line intro. |
+| `#micro-puppet`, `#open-puppet` | A slider per servo, policy off, on a stand or on the floor. A scope shows target vs angle, with a step test. "default targets" (or a double-click on a row) puts targets back without restarting. On the floor the Microduck starts from `meta.json`'s `puppet.floor_targets` (HOME with the neck pitched further back, from `floor_pose.py`), because it falls from HOME. |
+| `#micro-walk`, `#open-walk` | The policy walking, with its control loop on screen: sense, observation, policy, act. Steer it, shove it, drag it, slow it down, step it; "zero command" (or a double-click on a slider) clears the command. The README's experiments are switches. The Microduck has all ten of its policies. |
 | `#compare` | Both ducks side by side on the README's "Two ducks" protocol, with one clock, one shove and a table built from each duck's `meta.json`. |
 
-Colours and fonts come from `common/web/tokens.css`. No colour literal belongs in `src/`.
+Colours and fonts come from `common/web/tokens.css`. No colour literal belongs in `src/`. The credit's facts and the TS glyphs come from `common/brand.py`, through the generated `common/web/brand.ts` and `common/web/favicon.svg` (`make tokens`).
 
 ## Run it locally
 

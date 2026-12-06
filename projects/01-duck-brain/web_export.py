@@ -839,6 +839,18 @@ def micro_protocol() -> dict:
     }
 
 
+def micro_puppet() -> dict:
+    """Puppet's floor default: floor_pose.py's pose (HOME falls on the floor, policy off)."""
+    import floor_pose as fp
+
+    return {
+        "floor_targets": [float(x) for x in fp.floor_targets()],
+        "source": f"floor_pose.py: HOME with neck pitch {fp.NECK_PITCH_DEG:g}°; stands "
+        f"{fp.STAND_S:g} s from this floor start in MicroduckSim "
+        f"(tilt < {fp.RECOVERED_TILT:g}°, trunk z > {fp.RECOVERED_Z:g} m)",
+    }
+
+
 def micro_meta(m: mujoco.MjModel) -> tuple[dict, dict]:
     import micro_story as ms
     import skills
@@ -947,6 +959,7 @@ def micro_meta(m: mujoco.MjModel) -> tuple[dict, dict]:
         },
         "experiments": micro_experiments(),
         "protocol": micro_protocol(),
+        "puppet": micro_puppet(),
         "readme": readme_quotes(),
         "attribution": viz.ATTRIBUTION,
         "licence": "meshes CC BY-NC-SA 4.0 (Pollen Robotics); policies and code Apache-2.0",

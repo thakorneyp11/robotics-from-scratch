@@ -173,7 +173,15 @@ export interface MicroMeta extends Omit<DuckMeta, 'control'> {
   policy_licence: string
 }
 
+/** Puppet mode's floor default (web_export.py from floor_pose.py): targets the duck holds,
+ *  policy off, on the floor; `source` names the script and its criteria. */
+export interface PuppetMeta {
+  floor_targets: number[]
+  source: string
+}
+
 export interface DuckMeta {
+  puppet?: PuppetMeta
   duck: string
   label: string
   entry: string
