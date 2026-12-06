@@ -73,9 +73,6 @@ function Header({ route, go }: { route: Route; go: (r: Route) => void }) {
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
           <h1 className="text-base font-semibold text-foreground">Duck Lab</h1>
           <Caps>01 · duck-brain</Caps>
-          <a href={OWNER.site} target="_blank" rel="noopener" className="font-mono text-[11px] text-muted-foreground hover:text-foreground" data-testid="byline">
-            by <span className="text-foreground">{OWNER.handle}</span>
-          </a>
         </div>
       </div>
       <nav aria-label="Duck" className="flex border border-border">

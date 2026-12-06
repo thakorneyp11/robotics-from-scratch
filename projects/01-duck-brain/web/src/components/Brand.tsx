@@ -30,7 +30,7 @@ export function CreditStrip() {
     <footer className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-border px-4 py-1.5 font-mono text-[11px] text-muted-foreground" data-testid="credit">
       <span>Built by</span>
       <a href={OWNER.site} target="_blank" rel="noopener" className={cn(link, 'text-foreground')}>
-        {OWNER.name}
+        {OWNER.handle}
       </a>
       <span aria-hidden>·</span>
       <a href={OWNER.site} target="_blank" rel="noopener" className={link}>
