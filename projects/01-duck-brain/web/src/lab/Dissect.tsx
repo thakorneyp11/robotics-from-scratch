@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
-import { type LoadedDuck, manifest } from '@/sim/assets'
+import type { LoadedDuck } from '@/sim/assets'
 import type { MicroMeta } from '@/sim/meta'
 import { loadModel, type Mujoco } from '@/sim/mujoco'
 import { initOpenDuck } from '@/sim/openDuck'
@@ -50,7 +50,7 @@ function homePose(mj: Mujoco, duck: LoadedDuck): { model: MjModel; data: MjData 
   return { model, data }
 }
 
-export function Dissect({ mj, duck, intro = false }: { mj: Mujoco; duck: LoadedDuck; intro?: boolean }) {
+export function Dissect({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   const meta = duck.meta
   const host = useRef<HTMLDivElement>(null)
   const labelHost = useRef<HTMLDivElement>(null)
@@ -109,24 +109,6 @@ export function Dissect({ mj, duck, intro = false }: { mj: Mujoco; duck: LoadedD
     }
   }, [explode, body])
 
-  const introSection = intro && (
-    <section className="border-b border-l-2 border-border border-l-primary px-4 py-3" data-testid="intro">
-      <p className="text-[13px] leading-relaxed text-foreground">
-        Project 01's two ducks, live in your browser: MuJoCo compiled to WebAssembly, each duck's published policy in the loop. Take one apart here, move its servos in Puppet, walk it in Walk,
-        or run both side by side.
-      </p>
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] uppercase tracking-[var(--rfs-tracking)]">
-        {(['micro', 'open'] as const).map((d) => (
-          <a key={d} href={`#${d}-dissect`} className={d === duck.duck ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}>
-            {manifest.ducks[d]?.label ?? d}
-          </a>
-        ))}
-        <a href="#compare" className="text-muted-foreground hover:text-foreground">
-          Compare
-        </a>
-      </div>
-    </section>
-  )
   const viewSection = (
     <Section title="View">
       <div className="flex items-center gap-3">
@@ -154,7 +136,6 @@ export function Dissect({ mj, duck, intro = false }: { mj: Mujoco; duck: LoadedD
       label: 'Parts',
       content: (
         <>
-          {introSection}
           <PartCard meta={meta} body={body} />
           {partsList}
         </>
@@ -192,7 +173,6 @@ export function Dissect({ mj, duck, intro = false }: { mj: Mujoco; duck: LoadedD
         <MobileTabs tab={tab} onTab={setTab} tabs={phoneTabs} />
       ) : (
       <aside className="min-h-0 border-t border-border min-[900px]:flex-[35] min-[900px]:overflow-y-auto min-[900px]:border-t-0 min-[900px]:border-l">
-        {introSection}
         {viewSection}
         <PartCard meta={meta} body={body} />
         {partsList}

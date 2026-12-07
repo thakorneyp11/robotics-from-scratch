@@ -1,5 +1,5 @@
 // Duck Lab: the app shell. Routes on location.hash: #<duck>-<mode> (e.g. #micro-dissect), #compare
-// (both ducks side by side); no hash lands on the Microduck's Dissect with a one-line intro;
+// (both ducks side by side); no hash lands on the Microduck's Dissect;
 // #spike opens the MuJoCo WASM spike in dev builds only. Every page ends with the owner's credit.
 import { ChevronDown } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
@@ -34,8 +34,8 @@ const DUCKS: { id: DuckName; ready: boolean }[] = [
   { id: 'open', ready: true },
 ]
 
-type Route = { kind: 'lab'; duck: DuckName; mode: Mode; intro?: boolean } | { kind: 'compare' } | { kind: 'spike' }
-const LANDING: Route = { kind: 'lab', duck: 'micro', mode: 'dissect', intro: true }
+type Route = { kind: 'lab'; duck: DuckName; mode: Mode } | { kind: 'compare' } | { kind: 'spike' }
+const LANDING: Route = { kind: 'lab', duck: 'micro', mode: 'dissect' }
 
 function parse(hash: string): Route {
   if (hash === '#spike' && import.meta.env.DEV) return { kind: 'spike' }
@@ -174,7 +174,7 @@ function PhoneHeader({ cur, compare, go }: { cur: Extract<Route, { kind: 'lab' }
   )
 }
 
-function Lab({ duck, mode, intro }: { duck: DuckName; mode: Mode; intro: boolean }) {
+function Lab({ duck, mode }: { duck: DuckName; mode: Mode }) {
   const state = useDuck(duck)
   const label = manifest.ducks[duck]?.label ?? duck
   if (state.status !== 'ready') return <Loading label={label} state={state} />
@@ -191,7 +191,7 @@ function Lab({ duck, mode, intro }: { duck: DuckName; mode: Mode; intro: boolean
       ) : mode === 'puppet' ? (
         <Puppet key="puppet" mj={state.mj} duck={state.duck} />
       ) : (
-        <Dissect key="dissect" mj={state.mj} duck={state.duck} intro={intro} />
+        <Dissect key="dissect" mj={state.mj} duck={state.duck} />
       )}
     </Suspense>
   )
@@ -215,7 +215,7 @@ export default function App() {
           <Compare />
         </Suspense>
       ) : (
-        <Lab duck={route.duck} mode={route.mode} intro={!!route.intro} />
+        <Lab duck={route.duck} mode={route.mode} />
       )}
       {/* phone: the credit line ends each section panel instead */}
       {!narrow && <CreditStrip />}
