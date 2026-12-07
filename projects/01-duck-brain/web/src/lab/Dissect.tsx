@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
+import { cn } from '@/lib/utils'
 import { type LoadedDuck, manifest } from '@/sim/assets'
 import type { MicroMeta } from '@/sim/meta'
 import { loadModel, type Mujoco } from '@/sim/mujoco'
@@ -16,6 +17,8 @@ import { Stage } from '@/view/stage'
 import { Attribution } from './Attribution'
 import { PartCard } from './PartCard'
 import { PartsList } from './PartsList'
+import { MobileTabs } from './mobile'
+import { LAND_ROW, LAND_VIEW, useNarrow, VIEW_H } from './mobileUtil'
 import { Senses } from './Senses'
 import { Caps, Section } from './ui'
 
@@ -56,6 +59,8 @@ export function Dissect({ mj, duck, intro = false }: { mj: Mujoco; duck: LoadedD
   const [hovered, setHovered] = useState<number | null>(null)
   const [explode, setExplode] = useState(0)
   const [overlays, setOverlays] = useState<OverlayState>({ imu: true, axes: true, feet: true, labels: true })
+  const narrow = useNarrow()
+  const [tab, setTab] = useState('parts') // phone: the section below the view
   const body = useMemo(() => meta.bodies.find((b) => b.id === selected) ?? null, [meta, selected])
   const latest = useRef({ selected, explode, overlays })
   useEffect(() => {
@@ -68,7 +73,13 @@ export function Dissect({ mj, duck, intro = false }: { mj: Mujoco; duck: LoadedD
     if (!el || !lh) return
     const { model, data } = homePose(mj, duck)
     const stage = new Stage(el)
-    const v = new DissectView(stage, lh, mj, model, data, meta, { onHover: setHovered, onSelect: setSelected })
+    const v = new DissectView(stage, lh, mj, model, data, meta, {
+      onHover: setHovered,
+      onSelect: (id) => {
+        setSelected(id)
+        if (id !== null) setTab('parts') // phone: a part picked on the duck opens its card
+      },
+    })
     view.current = v
     const now = latest.current // a re-created view starts from the panel's state
     v.setOverlays(now.overlays)
@@ -98,13 +109,78 @@ export function Dissect({ mj, duck, intro = false }: { mj: Mujoco; duck: LoadedD
     }
   }, [explode, body])
 
+  const introSection = intro && (
+    <section className="border-b border-l-2 border-border border-l-primary px-4 py-3" data-testid="intro">
+      <p className="text-[13px] leading-relaxed text-foreground">
+        Project 01's two ducks, live in your browser: MuJoCo compiled to WebAssembly, each duck's published policy in the loop. Take one apart here, move its servos in Puppet, walk it in Walk,
+        or run both side by side.
+      </p>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] uppercase tracking-[var(--rfs-tracking)]">
+        {(['micro', 'open'] as const).map((d) => (
+          <a key={d} href={`#${d}-dissect`} className={d === duck.duck ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}>
+            {manifest.ducks[d]?.label ?? d}
+          </a>
+        ))}
+        <a href="#compare" className="text-muted-foreground hover:text-foreground">
+          Compare
+        </a>
+      </div>
+    </section>
+  )
+  const viewSection = (
+    <Section title="View">
+      <div className="flex items-center gap-3">
+        <span className="w-16 text-[13px] text-foreground">Explode</span>
+        <Slider value={[explode]} min={0} max={100} step={1} onValueChange={(v) => setExplode(v[0])} aria-label="Explode" className="flex-1" />
+        <span className="w-10 text-right font-mono text-[13px] text-foreground" data-testid="explode-value">
+          {explode}%
+        </span>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
+        {TOGGLES.map((t) => (
+          <label key={t.key} className="flex cursor-pointer items-center justify-between gap-2 text-[13px] text-foreground">
+            {t.key === 'feet' && !meta.feet_sensed ? 'Foot contact (sim)' : t.label}
+            <Switch size="sm" data-toggle={t.key} checked={overlays[t.key]} onCheckedChange={(on) => setOverlays((s) => ({ ...s, [t.key]: on }))} />
+          </label>
+        ))}
+      </div>
+    </Section>
+  )
+  const partsList = <PartsList meta={meta} selected={selected} hovered={hovered} onSelect={setSelected} onHover={(id) => setHovered(id)} />
+  const openCredit = duck.duck !== 'micro' && <p className="px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{meta.attribution}</p>
+  const phoneTabs = [
+    {
+      id: 'parts',
+      label: 'Parts',
+      content: (
+        <>
+          {introSection}
+          <PartCard meta={meta} body={body} />
+          {partsList}
+        </>
+      ),
+    },
+    { id: 'view', label: 'View', content: viewSection },
+    {
+      id: 'senses',
+      label: 'Senses',
+      content: (
+        <>
+          <Senses meta={meta} />
+          {openCredit}
+        </>
+      ),
+    },
+  ]
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
-      <div className="relative h-[58svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:flex-[65]">
+    <div className={cn('flex min-h-0 flex-1 flex-col min-[900px]:flex-row', LAND_ROW)}>
+      <div className={cn('relative h-[58svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:flex-[65]', VIEW_H, LAND_VIEW)}>
         <div ref={host} className="absolute inset-0" />
         <div ref={labelHost} className="pointer-events-none absolute inset-0" />
         <div className="pointer-events-none absolute top-3 left-4">
           <Caps>home pose · physics paused</Caps>
+          {narrow && body && <div className="mt-1 font-mono text-[12px] text-foreground">{body.label}</div>}
         </div>
         <Button variant="ghost" size="sm" className="absolute top-1.5 right-2 font-mono text-[11px] uppercase tracking-[var(--rfs-tracking)] text-muted-foreground" onClick={() => view.current?.resetCamera()}>
           Reset view
@@ -112,47 +188,18 @@ export function Dissect({ mj, duck, intro = false }: { mj: Mujoco; duck: LoadedD
         {duck.duck === 'micro' && <Attribution meta={meta as unknown as MicroMeta} />}
       </div>
 
+      {narrow ? (
+        <MobileTabs tab={tab} onTab={setTab} tabs={phoneTabs} />
+      ) : (
       <aside className="min-h-0 border-t border-border min-[900px]:flex-[35] min-[900px]:overflow-y-auto min-[900px]:border-t-0 min-[900px]:border-l">
-        {intro && (
-          <section className="border-b border-l-2 border-border border-l-primary px-4 py-3" data-testid="intro">
-            <p className="text-[13px] leading-relaxed text-foreground">
-              Project 01's two ducks, live in your browser: MuJoCo compiled to WebAssembly, each duck's published policy in the loop. Take one apart here, move its servos in Puppet, walk it in Walk,
-              or run both side by side.
-            </p>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] uppercase tracking-[var(--rfs-tracking)]">
-              {(['micro', 'open'] as const).map((d) => (
-                <a key={d} href={`#${d}-dissect`} className={d === duck.duck ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}>
-                  {manifest.ducks[d]?.label ?? d}
-                </a>
-              ))}
-              <a href="#compare" className="text-muted-foreground hover:text-foreground">
-                Compare
-              </a>
-            </div>
-          </section>
-        )}
-        <Section title="View">
-          <div className="flex items-center gap-3">
-            <span className="w-16 text-[13px] text-foreground">Explode</span>
-            <Slider value={[explode]} min={0} max={100} step={1} onValueChange={(v) => setExplode(v[0])} aria-label="Explode" className="flex-1" />
-            <span className="w-10 text-right font-mono text-[13px] text-foreground" data-testid="explode-value">
-              {explode}%
-            </span>
-          </div>
-          <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
-            {TOGGLES.map((t) => (
-              <label key={t.key} className="flex cursor-pointer items-center justify-between gap-2 text-[13px] text-foreground">
-                {t.key === 'feet' && !meta.feet_sensed ? 'Foot contact (sim)' : t.label}
-                <Switch size="sm" data-toggle={t.key} checked={overlays[t.key]} onCheckedChange={(on) => setOverlays((s) => ({ ...s, [t.key]: on }))} />
-              </label>
-            ))}
-          </div>
-        </Section>
+        {introSection}
+        {viewSection}
         <PartCard meta={meta} body={body} />
-        <PartsList meta={meta} selected={selected} hovered={hovered} onSelect={setSelected} onHover={(id) => setHovered(id)} />
+        {partsList}
         <Senses meta={meta} />
-        {duck.duck !== 'micro' && <p className="px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{meta.attribution}</p>}
+        {openCredit}
       </aside>
+      )}
     </div>
   )
 }

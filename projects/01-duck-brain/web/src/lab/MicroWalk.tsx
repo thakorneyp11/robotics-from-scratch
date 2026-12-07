@@ -26,6 +26,8 @@ import './labHook'
 import { hzLabel, TOUCH } from './labUtil'
 import { ObsPanel } from './loop'
 import { MicroActPanel, MicroPolicyPanel, MicroSensePanel } from './microLoop'
+import { DrivePad, MobileTabs, ViewTransport } from './mobile'
+import { INSIDE_SHORT, LAND_ROW, LAND_VIEW, useNarrow, VIEW_H } from './mobileUtil'
 import { BALL_WINDOW_S, DOWN_TILT, joystickSchedule, needsBacklash, optionsFor, presetSchedule, ROLLER_VX_ACCEL, uiBounds, UP_TILT, UP_Z } from './microUtil'
 import { Runner, yawOf } from './runner'
 import { Caps } from './ui'
@@ -118,6 +120,9 @@ export function MicroWalk({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   const [shove, setShove] = useState(proto.shove_magnitudes[proto.shove_magnitudes.length - 2] ?? 1)
   const [poseOpen, setPoseOpen] = useState(false)
   const [stage, setStage] = useState<number | null>(null)
+  const narrow = useNarrow()
+  const [tab, setTab] = useState('drive') // phone: the section below the view
+  const [inside, setInside] = useState(0) // phone: the loop stage the Inside tab shows
 
   const preset = presets.find((p) => p.key === presetKey) ?? presets[0]
   const exp = exps[expIdx]
@@ -328,9 +333,9 @@ export function MicroWalk({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   }
 
   const shownCmd = usePreset && !rollers ? (frame?.joystick ?? new Array(13).fill(0)) : cmd
-  const setCommand = (i: number, v: number) => {
+  const setCommands = (pairs: [number, number][]) => {
     const next = [...shownCmd]
-    next[i] = v
+    for (const [i, v] of pairs) next[i] = v
     live.current.cmd = next
     setCmd(next)
     if (usePreset) {
@@ -339,6 +344,8 @@ export function MicroWalk({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
       if (b) b.runner.sim.schedule = joystickSchedule(() => live.current.cmd, rollers ? ROLLER_VX_ACCEL : null)
     }
   }
+
+  const setCommand = (i: number, v: number) => setCommands([[i, v]])
 
   /** The command every skill starts on (pickSkill): all zero, from the sliders; the run goes on. */
   const zeroCommand = () => {
@@ -456,20 +463,190 @@ export function MicroWalk({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
     return g
   }, [exps])
 
+  const skillPanel = <SkillPanel presets={presets} preset={preset} onPick={pickSkill} onTrigger={trigger} snap={snap} disabled={!ready} />
+  const commandPanel = (
+    <Panel title="Command" aside={<span className="font-mono text-[10px] text-muted-foreground">UI bounds</span>}>
+      <div className="mb-2 flex gap-1.5">
+        {!rollers && (
+          <IconButton
+            label={`Stand ${proto.stand_s} s, then walk ${proto.speeds[proto.speeds.length - 1]} m/s (the README protocol)`}
+            onClick={runPreset}
+            testId="preset"
+            className={cn('min-w-0 flex-1', usePreset && 'border-primary text-primary')}
+          >
+            stand {proto.stand_s} s → walk {proto.speeds[proto.speeds.length - 1]} m/s
+          </IconButton>
+        )}
+        <IconButton label="Command back to zero: no twist, head and body at their defaults (the sim keeps running)" onClick={zeroCommand} testId="zero-command" className={cn(rollers && 'flex-1')}>
+          zero command
+        </IconButton>
+      </div>
+      {meta.command.slice(0, 3).map((m, i) => (
+        <CommandSlider key={m.name} name={m.name} unit={m.unit} range={bounds[i]} value={shownCmd[i]} onChange={(v) => setCommand(i, v)} />
+      ))}
+      {poseOpen &&
+        meta.command.slice(3).map((m, j) => <CommandSlider key={m.name} name={m.name} unit={m.unit} range={bounds[j + 3]} value={shownCmd[j + 3]} onChange={(v) => setCommand(j + 3, v)} />)}
+      <button type="button" onClick={() => setPoseOpen(!poseOpen)} className={cn('mt-1 font-mono text-[10.5px] uppercase tracking-[var(--rfs-tracking)] text-muted-foreground hover:text-foreground', TOUCH)}>
+        {poseOpen ? 'hide head + body pose' : `show head + body pose (${meta.command.length - 3})`}
+      </button>
+      <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+        {preset.command_text[1]}
+        {rollers && ' vx slews towards the slider (see the skill’s timing).'} Slider ranges are the lab’s own: meta.json gives none.
+      </p>
+      <div className="mt-1.5 font-mono text-[10.5px] text-muted-foreground" data-testid="policy-command">
+        policy sees vx {snap ? num(snap.command[0], 3) : '—'} · vy {snap ? num(snap.command[1], 3) : '—'} · wz {snap ? num(snap.command[2], 3) : '—'}
+      </div>
+    </Panel>
+  )
+  const shovePanel = (
+    <Panel title="Shove" aside={<span className="font-mono text-[10px] text-muted-foreground">m/s · experiments.py</span>}>
+      <Seg label="Shove size" value={shove} onChange={setShove} options={proto.shove_magnitudes.map((m) => ({ id: m, label: String(m) }))} className="mb-2" />
+      <div className="grid grid-cols-4 gap-1">
+        <IconButton label="Shove forward" onClick={() => doShove(0)} testId="shove-forward">
+          <ArrowUp />
+        </IconButton>
+        <IconButton label="Shove to its left" onClick={() => doShove(Math.PI / 2)}>
+          <ArrowLeft />
+        </IconButton>
+        <IconButton label="Shove backward" onClick={() => doShove(Math.PI)}>
+          <ArrowDown />
+        </IconButton>
+        <IconButton label="Shove to its right" onClick={() => doShove(-Math.PI / 2)}>
+          <ArrowRight />
+        </IconButton>
+      </div>
+      <p className="mt-2 text-[11px] leading-snug text-muted-foreground">README: {meta.readme.gets_up}</p>
+    </Panel>
+  )
+  const expPanel = <ExperimentsPanel groups={groups} expIdx={expIdx} onPick={pickExp} meta={meta} preset={preset} />
+  const loopPanels = [
+    <MicroSensePanel key="sense" snap={snap} meta={meta} lit={stage === 0} raw={opts.rawAccelerometer} />,
+    <ObsPanel key="obs" snap={snap} meta={duck.meta} lit={stage === 1} zeroHistory={opts.zeroLastAction} />,
+    <MicroPolicyPanel key="policy" snap={snap} meta={duck.meta} lit={stage === 2} net={runningNet} activation={mlp?.header.layers[0]?.activation ?? null} />,
+    <MicroActPanel key="act" snap={snap} meta={meta} lit={stage === 3} scale={scaleText} vin={opts.vin} ghost={ghost} onGhost={setGhost} />,
+  ]
+  const credit = (
+    <p className={cn('px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground', TOUCH)}>
+          physics {frame ? `${frame.msPerFrame.toFixed(1)} ms per frame` : '—'} · {meta.attribution} · policies {meta.policy_licence}
+        </p>
+  )
+
+  // phone: Drive puts vx and the yaw rate on one thumb pad; vy and the head + body pose stay sliders
+  const driveTab = (
+    <div className="px-3 py-2.5" data-testid="drive-tab">
+      <div className="mb-2.5 flex gap-1.5">
+        {!rollers && (
+          <IconButton
+            label={`Stand ${proto.stand_s} s, then walk ${proto.speeds[proto.speeds.length - 1]} m/s (the README protocol)`}
+            onClick={runPreset}
+            testId="preset"
+            className={cn('min-w-0 flex-1', usePreset && 'border-primary text-primary')}
+          >
+            stand {proto.stand_s} s → walk {proto.speeds[proto.speeds.length - 1]} m/s
+          </IconButton>
+        )}
+        <IconButton label="Command back to zero: no twist, head and body at their defaults (the sim keeps running)" onClick={zeroCommand} testId="zero-command" className={cn(rollers && 'flex-1')}>
+          zero
+        </IconButton>
+      </div>
+      <div className="flex items-center gap-3">
+        <DrivePad vx={shownCmd[0]} wz={shownCmd[2]} vxRange={bounds[0]} wzRange={bounds[2]} onChange={(vx, wz) => setCommands([[0, vx], [2, wz]])} />
+        <div className="min-w-0 flex-1 font-mono text-[12px] leading-relaxed text-muted-foreground">
+          <div>
+            {meta.command[0].name} <span className="text-foreground tabular-nums">{num(shownCmd[0], 3)}</span> {meta.command[0].unit}
+          </div>
+          <div>
+            {meta.command[2].name} <span className="text-foreground tabular-nums">{num(shownCmd[2], 3)}</span> {meta.command[2].unit}
+          </div>
+          <div data-testid="policy-command">
+            policy sees vx {snap ? num(snap.command[0], 3) : '—'} · wz {snap ? num(snap.command[2], 3) : '—'}
+          </div>
+          <p className="mt-1.5 font-sans leading-snug">Up and down for speed, left and right to turn. The knob stays where you let go; zero stops.</p>
+        </div>
+      </div>
+      <div className="mt-2">
+        <CommandSlider name={meta.command[1].name} unit={meta.command[1].unit} range={bounds[1]} value={shownCmd[1]} onChange={(v) => setCommand(1, v)} />
+        {poseOpen &&
+          meta.command.slice(3).map((m, j) => <CommandSlider key={m.name} name={m.name} unit={m.unit} range={bounds[j + 3]} value={shownCmd[j + 3]} onChange={(v) => setCommand(j + 3, v)} />)}
+        <button type="button" onClick={() => setPoseOpen(!poseOpen)} className={cn('mt-1 font-mono text-[10.5px] uppercase tracking-[var(--rfs-tracking)] text-muted-foreground hover:text-foreground', TOUCH)}>
+          {poseOpen ? 'hide head + body pose' : `show head + body pose (${meta.command.length - 3})`}
+        </button>
+        <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+          {preset.command_text[1]}
+          {rollers && ' vx slews towards the pad (see the skill’s timing).'} Ranges are the lab’s own: meta.json gives none.
+        </p>
+      </div>
+    </div>
+  )
+  // phone: one loop stage at a time; the walk-through pauses the sim and lights each stage in turn
+  const shown = stage ?? inside
+  const insideTab = (
+    <div data-testid="inside-tab">
+      <div className="flex gap-1 px-3 pt-2.5">
+        {STEPS.map((st, i) => (
+          <button
+            key={st.name}
+            type="button"
+            aria-pressed={i === shown}
+            onClick={() => {
+              setInside(i)
+              if (stage !== null) setStage(i)
+            }}
+            className={cn('h-9 flex-1 border font-mono text-[12px]', i === shown ? 'border-foreground text-foreground' : 'border-border text-muted-foreground')}
+          >
+            {i + 1} {INSIDE_SHORT[i]}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <IconButton
+          label="Pause and walk through one control step"
+          onClick={() => {
+            if (!paused) setPaused(true)
+            nextStage()
+          }}
+          testId="walkthrough"
+        >
+          {stage === null ? 'walk through one step' : stage < STEPS.length - 1 ? `next: ${STEPS[stage + 1].name}` : 'next: run the step'}
+        </IconButton>
+        {stage !== null && (
+          <p className="basis-full font-mono text-[11px] text-muted-foreground" data-testid="stage-text">
+            <span className="text-primary">
+              {stage + 1} · {STEPS[stage].name}
+            </span>{' '}
+            {STEPS[stage].text}
+            {stage === 3 && `, ${decimation} × ${c.sim_dt * 1000} ms`}
+          </p>
+        )}
+      </div>
+      {loopPanels[shown]}
+    </div>
+  )
+  const phoneTabs = [
+    { id: 'drive', label: 'Drive', content: driveTab },
+    { id: 'skills', label: 'Skills', content: skillPanel },
+    { id: 'shove', label: 'Shove', content: shovePanel },
+    { id: 'inside', label: 'Inside', content: insideTab },
+    { id: 'tests', label: 'Tests', content: <>{expPanel}{credit}</> },
+  ]
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
-      <div className="flex min-w-0 flex-col min-[900px]:min-h-0 min-[900px]:flex-[62]">
-        <div className="relative h-[50svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:min-h-[260px] min-[900px]:flex-1">
+    <div className={cn('flex min-h-0 flex-1 flex-col min-[900px]:flex-row', LAND_ROW)}>
+      <div className={cn('flex min-w-0 flex-col min-[900px]:min-h-0 min-[900px]:flex-[62]', LAND_VIEW)}>
+        <div className={cn('relative h-[50svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:min-h-[260px] min-[900px]:flex-1', VIEW_H, '[@media(max-height:500px)_and_(orientation:landscape)]:!h-auto [@media(max-height:500px)_and_(orientation:landscape)]:flex-1')}>
           <div ref={host} className="absolute inset-0" />
           <div className="pointer-events-none absolute top-2.5 left-4 max-w-[calc(100%-13rem)] space-y-1 font-mono text-[12px] text-foreground" data-testid="readout">
             <div>
-              <Caps>forward, 2 s mean</Caps> <span className="tabular-nums" data-testid="speed">{fwd === null ? '—' : `${num(fwd, 3)} m/s`}</span>
+              <Caps>{narrow ? 'fwd' : 'forward, 2 s mean'}</Caps> <span className="tabular-nums" data-testid="speed">{fwd === null ? '—' : `${num(fwd, 3)} m/s`}</span>
             </div>
             <div>
-              <Caps>heading change</Caps> <span className="tabular-nums">{heading === null ? '—' : `${heading.toFixed(1).replace('-', '−')}°`}</span>
+              <Caps>{narrow ? 'turn' : 'heading change'}</Caps> <span className="tabular-nums">{heading === null ? '—' : `${heading.toFixed(1).replace('-', '−')}°`}</span>
             </div>
-            <div className="text-muted-foreground">
+            <div className="text-muted-foreground max-[899px]:hidden">
               t {(frame?.time ?? 0).toFixed(2)} s · {hzLabel(decimation, c.sim_dt)} Hz{frame && frame.realtime > 0 && !paused ? ` · ${frame.realtime.toFixed(2)}× real time` : ''}
+            </div>
+            <div className="text-muted-foreground min-[900px]:hidden">
+              t {(frame?.time ?? 0).toFixed(2)} s{frame && frame.realtime > 0 && !paused ? ` · ${frame.realtime.toFixed(2)}×` : ''}
             </div>
             {ev?.down && (
               <div className="flex items-baseline gap-2" data-testid="down">
@@ -530,8 +707,10 @@ export function MicroWalk({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
           )}
           <p className="pointer-events-none absolute bottom-6 left-4 hidden font-mono text-[11px] text-muted-foreground min-[900px]:block">drag the duck to pull it · W S / ↑ ↓ vx · A D / ← → turn · X stop · Space pause</p>
           <Attribution meta={meta} />
+          {narrow && <ViewTransport paused={paused} onPause={setPaused} speed={speed} onSpeed={setSpeed} onStep={stepOnce} onReset={() => restartNow()} />}
         </div>
 
+        {!narrow && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-2">
           <Transport paused={paused} onPause={setPaused} speed={speed} onSpeed={setSpeed} onStep={stepOnce} onReset={() => restartNow()} />
           <IconButton label="Walk through one control step" onClick={nextStage} disabled={!paused} testId="walkthrough">
@@ -547,76 +726,28 @@ export function MicroWalk({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
             </p>
           )}
         </div>
+        )}
 
+        {!narrow && (
         <div className="grid border-t border-border min-[900px]:h-[44svh] min-[900px]:grid-cols-3 min-[900px]:grid-rows-[minmax(0,1fr)] min-[900px]:divide-x min-[900px]:divide-border max-[899px]:divide-y max-[899px]:divide-border [&>*]:min-[900px]:overflow-y-auto">
-          <SkillPanel presets={presets} preset={preset} onPick={pickSkill} onTrigger={trigger} snap={snap} disabled={!ready} />
-
-          <Panel title="Command" aside={<span className="font-mono text-[10px] text-muted-foreground">UI bounds</span>}>
-            <div className="mb-2 flex gap-1.5">
-              {!rollers && (
-                <IconButton
-                  label={`Stand ${proto.stand_s} s, then walk ${proto.speeds[proto.speeds.length - 1]} m/s (the README protocol)`}
-                  onClick={runPreset}
-                  testId="preset"
-                  className={cn('min-w-0 flex-1', usePreset && 'border-primary text-primary')}
-                >
-                  stand {proto.stand_s} s → walk {proto.speeds[proto.speeds.length - 1]} m/s
-                </IconButton>
-              )}
-              <IconButton label="Command back to zero: no twist, head and body at their defaults (the sim keeps running)" onClick={zeroCommand} testId="zero-command" className={cn(rollers && 'flex-1')}>
-                zero command
-              </IconButton>
-            </div>
-            {meta.command.slice(0, 3).map((m, i) => (
-              <CommandSlider key={m.name} name={m.name} unit={m.unit} range={bounds[i]} value={shownCmd[i]} onChange={(v) => setCommand(i, v)} />
-            ))}
-            {poseOpen &&
-              meta.command.slice(3).map((m, j) => <CommandSlider key={m.name} name={m.name} unit={m.unit} range={bounds[j + 3]} value={shownCmd[j + 3]} onChange={(v) => setCommand(j + 3, v)} />)}
-            <button type="button" onClick={() => setPoseOpen(!poseOpen)} className={cn('mt-1 font-mono text-[10.5px] uppercase tracking-[var(--rfs-tracking)] text-muted-foreground hover:text-foreground', TOUCH)}>
-              {poseOpen ? 'hide head + body pose' : `show head + body pose (${meta.command.length - 3})`}
-            </button>
-            <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
-              {preset.command_text[1]}
-              {rollers && ' vx slews towards the slider (see the skill’s timing).'} Slider ranges are the lab’s own: meta.json gives none.
-            </p>
-            <div className="mt-1.5 font-mono text-[10.5px] text-muted-foreground" data-testid="policy-command">
-              policy sees vx {snap ? num(snap.command[0], 3) : '—'} · vy {snap ? num(snap.command[1], 3) : '—'} · wz {snap ? num(snap.command[2], 3) : '—'}
-            </div>
-          </Panel>
-
+          {skillPanel}
+          {commandPanel}
           <div className="max-[899px]:divide-y max-[899px]:divide-border">
-            <Panel title="Shove" aside={<span className="font-mono text-[10px] text-muted-foreground">m/s · experiments.py</span>}>
-              <Seg label="Shove size" value={shove} onChange={setShove} options={proto.shove_magnitudes.map((m) => ({ id: m, label: String(m) }))} className="mb-2" />
-              <div className="grid grid-cols-4 gap-1">
-                <IconButton label="Shove forward" onClick={() => doShove(0)} testId="shove-forward">
-                  <ArrowUp />
-                </IconButton>
-                <IconButton label="Shove to its left" onClick={() => doShove(Math.PI / 2)}>
-                  <ArrowLeft />
-                </IconButton>
-                <IconButton label="Shove backward" onClick={() => doShove(Math.PI)}>
-                  <ArrowDown />
-                </IconButton>
-                <IconButton label="Shove to its right" onClick={() => doShove(-Math.PI / 2)}>
-                  <ArrowRight />
-                </IconButton>
-              </div>
-              <p className="mt-2 text-[11px] leading-snug text-muted-foreground">README: {meta.readme.gets_up}</p>
-            </Panel>
-            <ExperimentsPanel groups={groups} expIdx={expIdx} onPick={pickExp} meta={meta} preset={preset} />
+            {shovePanel}
+            {expPanel}
           </div>
         </div>
+        )}
       </div>
 
+      {narrow ? (
+        <MobileTabs tab={tab} onTab={setTab} tabs={phoneTabs} />
+      ) : (
       <aside className="min-h-0 border-t border-border min-[900px]:flex-[38] min-[900px]:overflow-y-auto min-[900px]:border-t-0 min-[900px]:border-l">
-        <MicroSensePanel snap={snap} meta={meta} lit={stage === 0} raw={opts.rawAccelerometer} />
-        <ObsPanel snap={snap} meta={duck.meta} lit={stage === 1} zeroHistory={opts.zeroLastAction} />
-        <MicroPolicyPanel snap={snap} meta={duck.meta} lit={stage === 2} net={runningNet} activation={mlp?.header.layers[0]?.activation ?? null} />
-        <MicroActPanel snap={snap} meta={meta} lit={stage === 3} scale={scaleText} vin={opts.vin} ghost={ghost} onGhost={setGhost} />
-        <p className={cn('px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground', TOUCH)}>
-          physics {frame ? `${frame.msPerFrame.toFixed(1)} ms per frame` : '—'} · {meta.attribution} · policies {meta.policy_licence}
-        </p>
+        {loopPanels}
+        {credit}
       </aside>
+      )}
     </div>
   )
 }

@@ -23,6 +23,8 @@ import { num } from './format'
 import './labHook'
 import { OPEN_PROTOCOL } from './labUtil'
 import { Loading } from './Loading'
+import { MobileTabs } from './mobile'
+import { LAND_ROW, LAND_VIEW, useNarrow } from './mobileUtil'
 import { DOWN_TILT, optionsFor, presetSchedule, UP_TILT, UP_Z } from './microUtil'
 import { Runner, yawOf } from './runner'
 import { Caps } from './ui'
@@ -120,6 +122,8 @@ function CompareLab({ mj, open, micro, openMlp, microMlp }: { mj: Mujoco; open: 
   const [speed, setSpeed] = useState(1)
   const [shove, setShove] = useState(shoves[Math.min(4, shoves.length - 1)])
   const [sides, setSides] = useState<Record<Key, Side> | null>(null)
+  const narrow = useNarrow()
+  const [tab, setTab] = useState('run') // phone: the section below the two views
   const live = useRef({ paused, speed })
   useEffect(() => {
     live.current = { paused, speed }
@@ -295,56 +299,85 @@ function CompareLab({ mj, open, micro, openMlp, microMlp }: { mj: Mujoco; open: 
     micro: `${preset.walking} · ${exp.name} physics`,
   }
 
-  return (
-    <div className="min-h-0 flex-1 min-[900px]:overflow-y-auto" data-testid="compare">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border px-4 py-2">
-        <IconButton label="Start the protocol for both" onClick={start} testId="compare-start" className="border-primary text-primary">
-          <Play />
-          <span>
-            stand {stand.micro} s → walk {vx.open} / {vx.micro} m/s
-          </span>
-        </IconButton>
-        <Transport paused={paused} onPause={setPaused} speed={speed} onSpeed={setSpeed} onReset={reset} />
-        <div className="flex flex-wrap items-center gap-2">
-          <Caps>shove both · m/s</Caps>
-          <Seg label="Shove size" value={shove} onChange={setShove} options={shoves.map((m) => ({ id: m, label: `${m}` }))} />
-          <div className="flex gap-1">
-            <IconButton label="Shove both forward" onClick={() => doShove(0)} testId="shove-forward">
-              <ArrowUp />
-            </IconButton>
-            <IconButton label="Shove both to their left" onClick={() => doShove(Math.PI / 2)} testId="shove-left">
-              <ArrowLeft />
-            </IconButton>
-            <IconButton label="Shove both backward" onClick={() => doShove(Math.PI)} testId="shove-back">
-              <ArrowDown />
-            </IconButton>
-            <IconButton label="Shove both to their right" onClick={() => doShove(-Math.PI / 2)} testId="shove-right">
-              <ArrowRight />
-            </IconButton>
-          </div>
+  const controls = (
+    <>
+      <IconButton label="Start the protocol for both" onClick={start} testId="compare-start" className="border-primary text-primary">
+        <Play />
+        <span>
+          stand {stand.micro} s → walk {vx.open} / {vx.micro} m/s
+        </span>
+      </IconButton>
+      <Transport paused={paused} onPause={setPaused} speed={speed} onSpeed={setSpeed} onReset={reset} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Caps>shove both · m/s</Caps>
+        <Seg label="Shove size" value={shove} onChange={setShove} options={shoves.map((m) => ({ id: m, label: `${m}` }))} />
+        <div className="flex gap-1">
+          <IconButton label="Shove both forward" onClick={() => doShove(0)} testId="shove-forward">
+            <ArrowUp />
+          </IconButton>
+          <IconButton label="Shove both to their left" onClick={() => doShove(Math.PI / 2)} testId="shove-left">
+            <ArrowLeft />
+          </IconButton>
+          <IconButton label="Shove both backward" onClick={() => doShove(Math.PI)} testId="shove-back">
+            <ArrowDown />
+          </IconButton>
+          <IconButton label="Shove both to their right" onClick={() => doShove(-Math.PI / 2)} testId="shove-right">
+            <ArrowRight />
+          </IconButton>
         </div>
       </div>
+    </>
+  )
+  const footnote = (
+    <p className="px-4 py-3 text-[12px] leading-relaxed text-muted-foreground">
+      Live rows are one run in this browser: forward speed is the base velocity along its heading, averaged over the last 2 s of sim time. The README's walk test averages net forward
+      distance over 12 s and 5 starts, so the two are not the same number. Each duck walks at its own working command: from a standstill the shipped Microduck policy doesn't step at{' '}
+      {proto.speeds[0]} m/s.
+    </p>
+  )
+  const phoneTabs = [
+    { id: 'run', label: 'Run', content: <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-3 py-3">{controls}</div> },
+    {
+      id: 'live',
+      label: 'Live',
+      content: (
+        <>
+          <RowGroup title="Live · this run" rows={liveRows} mono />
+          {footnote}
+        </>
+      ),
+    },
+    { id: 'specs', label: 'Specs', content: <RowGroup title="From each duck's meta.json" rows={rows} /> },
+  ]
 
-      <div className="grid min-[900px]:grid-cols-2 min-[900px]:divide-x min-[900px]:divide-border max-[899px]:divide-y max-[899px]:divide-border">
+  return (
+    <div className={cn('min-h-0 flex-1', narrow ? cn('flex flex-col', LAND_ROW) : 'min-[900px]:overflow-y-auto')} data-testid="compare">
+      {!narrow && <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border px-4 py-2">{controls}</div>}
+
+      {/* phone: the two ducks side by side, pinned above the sections */}
+      <div className={cn('grid shrink-0 grid-cols-2 divide-x divide-border', narrow && LAND_VIEW)}>
         {(['open', 'micro'] as const).map((k) => {
           const s = sides?.[k]
           return (
-            <div key={k} className="relative h-[40svh] min-h-[240px] overflow-hidden min-[900px]:h-[44svh] min-[900px]:min-h-[300px]">
+            <div key={k} className="relative h-[40svh] min-h-[200px] overflow-hidden min-[900px]:h-[44svh] min-[900px]:min-h-[300px] [@media(max-height:500px)_and_(orientation:landscape)]:!h-auto [@media(max-height:500px)_and_(orientation:landscape)]:!min-h-0">
               <div ref={k === 'open' ? hostOpen : hostMicro} className="absolute inset-0" data-testid={`view-${k}`} />
-              <div className="pointer-events-none absolute top-2.5 left-4 space-y-1">
-                <div className="text-[13px] font-semibold text-foreground">{labels[k]}</div>
-                <Caps>{subtitles[k]}</Caps>
+              <div className="pointer-events-none absolute top-2.5 left-4 space-y-1 max-[899px]:left-2.5">
+                <div className="text-[13px] font-semibold text-foreground">{narrow ? SHORT[k] : labels[k]}</div>
+                {!narrow && <Caps>{subtitles[k]}</Caps>}
                 <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
                   t {(s?.t ?? 0).toFixed(2)} s · vx <span className="text-foreground">{num(s?.vx ?? 0, 3)}</span> m/s
                 </div>
                 {s?.stopped && <Caps className="text-destructive">fell · sim stopped</Caps>}
               </div>
-              {k === 'micro' && <Attribution meta={mmeta} />}
+              {k === 'micro' && <Attribution meta={mmeta} className="max-[899px]:max-w-[calc(100%-1rem)]" />}
             </div>
           )
         })}
       </div>
 
+      {narrow ? (
+        <MobileTabs tab={tab} onTab={setTab} tabs={phoneTabs} />
+      ) : (
       <section className="border-t border-border" aria-label="Comparison" data-testid="compare-table">
         <div className="hidden border-b border-border px-4 py-2 min-[900px]:grid min-[900px]:grid-cols-[13rem_1fr_1fr] min-[900px]:gap-x-6">
           <span />
@@ -353,12 +386,9 @@ function CompareLab({ mj, open, micro, openMlp, microMlp }: { mj: Mujoco; open: 
         </div>
         <RowGroup title="Live · this run" rows={liveRows} mono />
         <RowGroup title="From each duck's meta.json" rows={rows} />
-        <p className="px-4 py-3 text-[12px] leading-relaxed text-muted-foreground">
-          Live rows are one run in this browser: forward speed is the base velocity along its heading, averaged over the last 2 s of sim time. The README's walk test averages net forward
-          distance over 12 s and 5 starts, so the two are not the same number. Each duck walks at its own working command: from a standstill the shipped Microduck policy doesn't step at{' '}
-          {proto.speeds[0]} m/s.
-        </p>
+        {footnote}
       </section>
+      )}
     </div>
   )
 }
