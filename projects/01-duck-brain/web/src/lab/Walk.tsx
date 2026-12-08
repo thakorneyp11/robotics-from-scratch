@@ -19,6 +19,8 @@ import { num } from './format'
 import './labHook'
 import { hzLabel, OPEN_PROTOCOL, TOUCH } from './labUtil'
 import { ActPanel, ObsPanel, PolicyPanel, SensePanel } from './loop'
+import { DrivePad, MobileTabs, ViewTransport } from './mobile'
+import { INSIDE_SHORT, LAND_ROW, LAND_VIEW, useNarrow, VIEW_H } from './mobileUtil'
 import { Runner, yawOf } from './runner'
 import { Caps } from './ui'
 import { usePolicy } from './usePolicy'
@@ -106,6 +108,9 @@ function WalkLab({ mj, duck, mlp }: { mj: Mujoco; duck: LoadedDuck; mlp: Mlp }) 
   const [shove, setShove] = useState(SHOVES[1])
   const [stage, setStage] = useState<number | null>(null)
   const [compact, setCompact] = useState(true)
+  const narrow = useNarrow()
+  const [tab, setTab] = useState('drive') // phone: the section below the view
+  const [inside, setInside] = useState(0) // phone: the loop stage the Inside tab shows
   const live = useRef({ ghost, follow, paused, speed, preset, cmd })
   useEffect(() => {
     live.current = { ghost, follow, paused, speed, preset, cmd }
@@ -206,12 +211,13 @@ function WalkLab({ mj, duck, mlp }: { mj: Mujoco; duck: LoadedDuck; mlp: Mlp }) 
   const snap = frame?.snap ?? null
   const shownCmd = preset ? (snap ? Array.from(snap.command) : new Array(7).fill(0)) : cmd
 
-  const setCommand = (i: number, v: number) => {
+  const setCommands = (pairs: [number, number][]) => {
     const next = [...shownCmd]
-    next[i] = v
+    for (const [i, v] of pairs) next[i] = v
     setPreset(false)
     setCmd(next)
   }
+  const setCommand = (i: number, v: number) => setCommands([[i, v]])
 
   const zeroCommand = () => {
     setPreset(false)
@@ -291,20 +297,194 @@ function WalkLab({ mj, duck, mlp }: { mj: Mujoco; duck: LoadedDuck; mlp: Mlp }) 
   const rate = readmeRate(exp)
   const decimation = frame?.decimation ?? exp.decimation
 
+  const commandPanel = (
+    <Panel title="Command" aside={<span className="font-mono text-[10px] text-muted-foreground">training ranges</span>}>
+      <div className="mb-2 flex gap-1.5">
+        <IconButton label="Stand 1 s, then walk 0.15 m/s (the README protocol)" onClick={runPreset} testId="preset" className={cn('min-w-0 flex-1', preset && 'border-primary text-primary')}>
+          stand {PRESET_STAND_S} s → walk {PRESET_VX} m/s
+        </IconButton>
+        <IconButton label="Command back to zero: no twist, head at its default (the sim keeps running)" onClick={zeroCommand} testId="zero-command">
+          zero command
+        </IconButton>
+      </div>
+      {meta.command.slice(0, 3).map((c, i) => (
+        <CommandSlider key={c.name} name={c.name} unit={c.unit} range={c.range} value={shownCmd[i]} onChange={(v) => setCommand(i, v)} />
+      ))}
+      {!compact && meta.command.slice(3).map((c, j) => (
+        <CommandSlider key={c.name} name={c.name} unit={c.unit} range={c.range} value={shownCmd[j + 3]} onChange={(v) => setCommand(j + 3, v)} />
+      ))}
+      <button type="button" onClick={() => setCompact(!compact)} className={cn('mt-1 font-mono text-[10.5px] uppercase tracking-[var(--rfs-tracking)] text-muted-foreground hover:text-foreground', TOUCH)}>
+        {compact ? 'show head commands' : 'hide head commands'}
+      </button>
+    </Panel>
+  )
+  const shovePanel = (
+    <Panel title="Shove">
+      <Seg label="Shove size" value={shove} onChange={setShove} options={SHOVES.map((m) => ({ id: m, label: `${m} m/s` }))} className="mb-2" />
+      <div className="grid grid-cols-3 gap-1">
+        <span />
+        <IconButton label="Shove forward" onClick={() => doShove(0)} testId="shove-forward">
+          <ArrowUp />
+        </IconButton>
+        <span />
+        <IconButton label="Shove to its left" onClick={() => doShove(Math.PI / 2)}>
+          <ArrowLeft />
+        </IconButton>
+        <IconButton label="Shove backward" onClick={() => doShove(Math.PI)}>
+          <ArrowDown />
+        </IconButton>
+        <IconButton label="Shove to its right" onClick={() => doShove(-Math.PI / 2)}>
+          <ArrowRight />
+        </IconButton>
+      </div>
+      <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+        Adds the speed to the base's velocity, as the README's shove test and training do (here relative to its heading; theirs use world-frame directions). Or drag the duck: a spring pulls the grabbed point (MuJoCo-viewer style).
+      </p>
+    </Panel>
+  )
+  const expPanel = (
+    <Panel title="Experiments" aside={<span className="font-mono text-[10px] text-muted-foreground">a change restarts</span>}>
+      <SwitchRow
+        label={`Accelerometer x offset +${ACCEL_OFFSET_X}`}
+        checked={exp.accelOffset}
+        onChange={(on) => changeExp({ accelOffset: on })}
+        testId="exp-accel"
+        hint={exp.accelOffset ? 'as mujoco_infer.py adds it; training and the robot add 0. README: off walks 0.1101 m/s (+15 %)' : 'as training and the robot. README: measured 0.1101 m/s vs 0.0959 with it (+15 %)'}
+      />
+      <SwitchRow
+        label="Zero the last-3-action history"
+        checked={exp.zeroHistory}
+        onChange={(on) => changeExp({ zeroHistory: on })}
+        testId="exp-history"
+        hint={`${3 * N_ACT} observation numbers set to 0. README: measured 0.0147 m/s (−85 %)`}
+      />
+      <div className="mt-1.5 space-y-1.5">
+        <Seg label="Control rate" value={exp.decimation} onChange={(d) => changeExp({ decimation: d })} options={RATES.map((d) => ({ id: d, label: `${hzLabel(d)} Hz` }))} />
+        <Caps>phase clock</Caps>
+        <Seg
+          label="Phase clock"
+          value={exp.clock}
+          onChange={(c) => changeExp({ clock: c })}
+          options={[
+            { id: 'step', label: 'per step', title: 'the phase advances 1 tick per control step (both vendor loops)' },
+            { id: 'real', label: 'real time', title: 'the phase advances decimation/10 ticks per step' },
+          ]}
+        />
+        {rate && <p className="text-[11px] leading-snug text-muted-foreground">{rate}</p>}
+      </div>
+      <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">README runs: 5 seeds, 16 s, 0.15 m/s command.</p>
+    </Panel>
+  )
+  const loopPanels = [
+    <SensePanel key="sense" snap={snap} lit={stage === 0} accelOffset={exp.accelOffset} />,
+    <ObsPanel key="obs" snap={snap} meta={meta} lit={stage === 1} zeroHistory={exp.zeroHistory} />,
+    <PolicyPanel key="policy" snap={snap} meta={meta} lit={stage === 2} on />,
+    <ActPanel key="act" snap={snap} meta={meta} lit={stage === 3} ghost={ghost} onGhost={setGhost} />,
+  ]
+  const credit = <p className={cn('px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground', TOUCH)}>{meta.attribution}</p>
+
+  // phone: Drive puts forward speed and turn rate on one thumb pad; side speed and the head stay sliders
+  const range = (i: number): [number, number] => meta.command[i].range ?? [-1, 1]
+  const driveTab = (
+    <div className="px-3 py-2.5" data-testid="drive-tab">
+      <div className="mb-2.5 flex gap-1.5">
+        <IconButton label="Stand 1 s, then walk 0.15 m/s (the README protocol)" onClick={runPreset} testId="preset" className={cn('min-w-0 flex-1', preset && 'border-primary text-primary')}>
+          stand {PRESET_STAND_S} s → walk {PRESET_VX} m/s
+        </IconButton>
+        <IconButton label="Command back to zero: no twist, head at its default (the sim keeps running)" onClick={zeroCommand} testId="zero-command">
+          zero
+        </IconButton>
+      </div>
+      <div className="flex items-center gap-3">
+        <DrivePad vx={shownCmd[0]} wz={shownCmd[2]} vxRange={range(0)} wzRange={range(2)} onChange={(vx, wz) => setCommands([[0, vx], [2, wz]])} />
+        <div className="min-w-0 flex-1 font-mono text-[12px] leading-relaxed text-muted-foreground">
+          <div>
+            {meta.command[0].name} <span className="text-foreground tabular-nums">{num(shownCmd[0], 3)}</span> {meta.command[0].unit}
+          </div>
+          <div>
+            {meta.command[2].name} <span className="text-foreground tabular-nums">{num(shownCmd[2], 3)}</span> {meta.command[2].unit}
+          </div>
+          <p className="mt-1.5 font-sans leading-snug">Up and down for speed, left and right to turn. The knob stays where you let go; zero stops.</p>
+        </div>
+      </div>
+      <div className="mt-2">
+        <CommandSlider name={meta.command[1].name} unit={meta.command[1].unit} range={meta.command[1].range} value={shownCmd[1]} onChange={(v) => setCommand(1, v)} />
+        {!compact &&
+          meta.command.slice(3).map((c, j) => <CommandSlider key={c.name} name={c.name} unit={c.unit} range={c.range} value={shownCmd[j + 3]} onChange={(v) => setCommand(j + 3, v)} />)}
+        <button type="button" onClick={() => setCompact(!compact)} className={cn('mt-1 font-mono text-[10.5px] uppercase tracking-[var(--rfs-tracking)] text-muted-foreground hover:text-foreground', TOUCH)}>
+          {compact ? 'show head commands' : 'hide head commands'}
+        </button>
+      </div>
+    </div>
+  )
+  // phone: one loop stage at a time; the walk-through pauses the sim and lights each stage in turn
+  const shown = stage ?? inside
+  const insideTab = (
+    <div data-testid="inside-tab">
+      <div className="flex gap-1 px-3 pt-2.5">
+        {STEPS.map((st, i) => (
+          <button
+            key={st.name}
+            type="button"
+            aria-pressed={i === shown}
+            onClick={() => {
+              setInside(i)
+              if (stage !== null) setStage(i)
+            }}
+            className={cn('h-9 flex-1 border font-mono text-[12px]', i === shown ? 'border-foreground text-foreground' : 'border-border text-muted-foreground')}
+          >
+            {i + 1} {INSIDE_SHORT[i]}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <IconButton
+          label="Pause and walk through one control step"
+          onClick={() => {
+            if (!paused) setPaused(true)
+            nextStage()
+          }}
+          testId="walkthrough"
+        >
+          {stage === null ? 'walk through one step' : stage < STEPS.length - 1 ? `next: ${STEPS[stage + 1].name}` : 'next: run the step'}
+        </IconButton>
+        {stage !== null && (
+          <p className="basis-full font-mono text-[11px] text-muted-foreground" data-testid="stage-text">
+            <span className="text-primary">
+              {stage + 1} · {STEPS[stage].name}
+            </span>{' '}
+            {STEPS[stage].text}
+            {stage === 3 && `, ${decimation} × ${SIM_DT * 1000} ms`}
+          </p>
+        )}
+      </div>
+      {loopPanels[shown]}
+    </div>
+  )
+  const phoneTabs = [
+    { id: 'drive', label: 'Drive', content: driveTab },
+    { id: 'shove', label: 'Shove', content: shovePanel },
+    { id: 'inside', label: 'Inside', content: insideTab },
+    { id: 'tests', label: 'Tests', content: <>{expPanel}{credit}</> },
+  ]
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
-      <div className="flex min-w-0 flex-col min-[900px]:min-h-0 min-[900px]:flex-[62]">
-        <div className="relative h-[50svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:min-h-[260px] min-[900px]:flex-1">
+    <div className={cn('flex min-h-0 flex-1 flex-col min-[900px]:flex-row', LAND_ROW)}>
+      <div className={cn('flex min-w-0 flex-col min-[900px]:min-h-0 min-[900px]:flex-[62]', LAND_VIEW)}>
+        <div className={cn('relative h-[50svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:min-h-[260px] min-[900px]:flex-1', VIEW_H, '[@media(max-height:500px)_and_(orientation:landscape)]:!h-auto [@media(max-height:500px)_and_(orientation:landscape)]:flex-1')}>
           <div ref={host} className="absolute inset-0" />
           <div className="pointer-events-none absolute top-2.5 left-4 max-w-[calc(100%-13rem)] space-y-1 font-mono text-[12px] text-foreground" data-testid="readout">
             <div>
-              <Caps>forward, 2 s mean</Caps> <span className="tabular-nums" data-testid="speed">{fwd === null ? '—' : `${num(fwd, 3)} m/s`}</span>
+              <Caps>{narrow ? 'fwd' : 'forward, 2 s mean'}</Caps> <span className="tabular-nums" data-testid="speed">{fwd === null ? '—' : `${num(fwd, 3)} m/s`}</span>
             </div>
             <div>
-              <Caps>heading change</Caps> <span className="tabular-nums">{heading === null ? '—' : `${heading.toFixed(1).replace('-', '−')}°`}</span>
+              <Caps>{narrow ? 'turn' : 'heading change'}</Caps> <span className="tabular-nums">{heading === null ? '—' : `${heading.toFixed(1).replace('-', '−')}°`}</span>
             </div>
-            <div className="text-muted-foreground">
+            <div className="text-muted-foreground max-[899px]:hidden">
               t {(frame?.time ?? 0).toFixed(2)} s · {hzLabel(exp.decimation)} Hz{frame && frame.realtime > 0 && !paused ? ` · ${frame.realtime.toFixed(2)}× real time` : ''}
+            </div>
+            <div className="text-muted-foreground min-[900px]:hidden">
+              t {(frame?.time ?? 0).toFixed(2)} s{frame && frame.realtime > 0 && !paused ? ` · ${frame.realtime.toFixed(2)}×` : ''}
             </div>
           </div>
           <div className="absolute top-1.5 right-2 flex items-center gap-3">
@@ -332,8 +512,10 @@ function WalkLab({ mj, duck, mlp }: { mj: Mujoco; duck: LoadedDuck; mlp: Mlp }) 
           <p className="pointer-events-none absolute bottom-2 left-4 hidden font-mono text-[11px] text-muted-foreground min-[900px]:block">
             drag the duck to pull it · W S / ↑ ↓ speed · A D / ← → turn · X stop · Space pause
           </p>
+          {narrow && <ViewTransport paused={paused} onPause={setPaused} speed={speed} onSpeed={setSpeed} onStep={stepOnce} onReset={() => reset()} />}
         </div>
 
+        {!narrow && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-2">
           <Transport paused={paused} onPause={setPaused} speed={speed} onSpeed={setSpeed} onStep={stepOnce} onReset={() => reset()} />
           <IconButton label="Walk through one control step" onClick={nextStage} disabled={!paused} testId="walkthrough">
@@ -349,92 +531,25 @@ function WalkLab({ mj, duck, mlp }: { mj: Mujoco; duck: LoadedDuck; mlp: Mlp }) 
             </p>
           )}
         </div>
+        )}
 
+        {!narrow && (
         <div className="grid border-t border-border min-[900px]:grid-cols-3 min-[900px]:divide-x min-[900px]:divide-border max-[899px]:divide-y max-[899px]:divide-border">
-          <Panel title="Command" aside={<span className="font-mono text-[10px] text-muted-foreground">training ranges</span>}>
-            <div className="mb-2 flex gap-1.5">
-              <IconButton label="Stand 1 s, then walk 0.15 m/s (the README protocol)" onClick={runPreset} testId="preset" className={cn('min-w-0 flex-1', preset && 'border-primary text-primary')}>
-                stand {PRESET_STAND_S} s → walk {PRESET_VX} m/s
-              </IconButton>
-              <IconButton label="Command back to zero: no twist, head at its default (the sim keeps running)" onClick={zeroCommand} testId="zero-command">
-                zero command
-              </IconButton>
-            </div>
-            {meta.command.slice(0, 3).map((c, i) => (
-              <CommandSlider key={c.name} name={c.name} unit={c.unit} range={c.range} value={shownCmd[i]} onChange={(v) => setCommand(i, v)} />
-            ))}
-            {!compact && meta.command.slice(3).map((c, j) => (
-              <CommandSlider key={c.name} name={c.name} unit={c.unit} range={c.range} value={shownCmd[j + 3]} onChange={(v) => setCommand(j + 3, v)} />
-            ))}
-            <button type="button" onClick={() => setCompact(!compact)} className={cn('mt-1 font-mono text-[10.5px] uppercase tracking-[var(--rfs-tracking)] text-muted-foreground hover:text-foreground', TOUCH)}>
-              {compact ? 'show head commands' : 'hide head commands'}
-            </button>
-          </Panel>
-
-          <Panel title="Shove">
-            <Seg label="Shove size" value={shove} onChange={setShove} options={SHOVES.map((m) => ({ id: m, label: `${m} m/s` }))} className="mb-2" />
-            <div className="grid grid-cols-3 gap-1">
-              <span />
-              <IconButton label="Shove forward" onClick={() => doShove(0)} testId="shove-forward">
-                <ArrowUp />
-              </IconButton>
-              <span />
-              <IconButton label="Shove to its left" onClick={() => doShove(Math.PI / 2)}>
-                <ArrowLeft />
-              </IconButton>
-              <IconButton label="Shove backward" onClick={() => doShove(Math.PI)}>
-                <ArrowDown />
-              </IconButton>
-              <IconButton label="Shove to its right" onClick={() => doShove(-Math.PI / 2)}>
-                <ArrowRight />
-              </IconButton>
-            </div>
-            <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
-              Adds the speed to the base's velocity, as the README's shove test and training do (here relative to its heading; theirs use world-frame directions). Or drag the duck: a spring pulls the grabbed point (MuJoCo-viewer style).
-            </p>
-          </Panel>
-
-          <Panel title="Experiments" aside={<span className="font-mono text-[10px] text-muted-foreground">a change restarts</span>}>
-            <SwitchRow
-              label={`Accelerometer x offset +${ACCEL_OFFSET_X}`}
-              checked={exp.accelOffset}
-              onChange={(on) => changeExp({ accelOffset: on })}
-              testId="exp-accel"
-              hint={exp.accelOffset ? 'as mujoco_infer.py adds it; training and the robot add 0. README: off walks 0.1101 m/s (+15 %)' : 'as training and the robot. README: measured 0.1101 m/s vs 0.0959 with it (+15 %)'}
-            />
-            <SwitchRow
-              label="Zero the last-3-action history"
-              checked={exp.zeroHistory}
-              onChange={(on) => changeExp({ zeroHistory: on })}
-              testId="exp-history"
-              hint={`${3 * N_ACT} observation numbers set to 0. README: measured 0.0147 m/s (−85 %)`}
-            />
-            <div className="mt-1.5 space-y-1.5">
-              <Seg label="Control rate" value={exp.decimation} onChange={(d) => changeExp({ decimation: d })} options={RATES.map((d) => ({ id: d, label: `${hzLabel(d)} Hz` }))} />
-              <Caps>phase clock</Caps>
-              <Seg
-                label="Phase clock"
-                value={exp.clock}
-                onChange={(c) => changeExp({ clock: c })}
-                options={[
-                  { id: 'step', label: 'per step', title: 'the phase advances 1 tick per control step (both vendor loops)' },
-                  { id: 'real', label: 'real time', title: 'the phase advances decimation/10 ticks per step' },
-                ]}
-              />
-              {rate && <p className="text-[11px] leading-snug text-muted-foreground">{rate}</p>}
-            </div>
-            <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">README runs: 5 seeds, 16 s, 0.15 m/s command.</p>
-          </Panel>
+          {commandPanel}
+          {shovePanel}
+          {expPanel}
         </div>
+        )}
       </div>
 
+      {narrow ? (
+        <MobileTabs tab={tab} onTab={setTab} tabs={phoneTabs} />
+      ) : (
       <aside className="min-h-0 border-t border-border min-[900px]:flex-[38] min-[900px]:overflow-y-auto min-[900px]:border-t-0 min-[900px]:border-l">
-        <SensePanel snap={snap} lit={stage === 0} accelOffset={exp.accelOffset} />
-        <ObsPanel snap={snap} meta={meta} lit={stage === 1} zeroHistory={exp.zeroHistory} />
-        <PolicyPanel snap={snap} meta={meta} lit={stage === 2} on />
-        <ActPanel snap={snap} meta={meta} lit={stage === 3} ghost={ghost} onGhost={setGhost} />
-        <p className={cn('px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground', TOUCH)}>{meta.attribution}</p>
+        {loopPanels}
+        {credit}
       </aside>
+      )}
     </div>
   )
 }

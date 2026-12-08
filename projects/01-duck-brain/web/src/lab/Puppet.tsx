@@ -5,6 +5,7 @@
 // follows. "On a stand" pins the base in the air so the legs swing free: a UI aid, not robot physics.
 // The default targets depend on the base: HOME on the stand; on the floor, the pose meta.json's
 // puppet.floor_targets gives (floor_pose.py: HOME falls there with the policy off), else HOME.
+import { RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Slider } from '@/components/ui/slider'
@@ -24,6 +25,8 @@ import './labHook'
 import { human, TOUCH } from './labUtil'
 import { Runner } from './runner'
 import { Scope } from './Scope'
+import { MobileTabs, ViewTransport } from './mobile'
+import { LAND_ROW, LAND_VIEW, useNarrow, VIEW_H } from './mobileUtil'
 import { Caps, Row, Section } from './ui'
 
 const ORDER = ['Head & neck', 'Left leg', 'Right leg']
@@ -132,6 +135,14 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   const [ghost, setGhost] = useState(true)
   const [paused, setPausedState] = useState(false)
   const [speed, setSpeedState] = useState(1)
+  const narrow = useNarrow()
+  const [tab, setTab] = useState('joints') // phone: the section below the view
+  // phone: the joint group whose sliders show. Picking a joint (on the duck or by its slider)
+  // brings its group up; a group tapped after that pick wins until the next pick.
+  const [jpick, setJpick] = useState<{ g: string; sel: number | null }>({ g: ORDER[0], sel: null })
+  const selGroup = selected === null ? null : groupOf(meta, meta.joints[selected].body_id)
+  const jgroup = jpick.sel === selected || selGroup === null || !ORDER.includes(selGroup) ? jpick.g : selGroup
+  const setJgroup = (g: string) => setJpick({ g, sel: selected })
   const live = useRef({ ghost, selected })
   useEffect(() => {
     live.current = { ghost, selected }
@@ -350,6 +361,117 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   const homeName = mmeta ? 'HOME (infer_policy.py DEFAULT_POSE)' : 'keyframe home'
   const defaultName = !stand && floorPose ? `the floor pose (${meta.puppet!.source})` : homeName
 
+  const scopeSection = (
+    <Section title={sel ? `Scope · ${human(sel.name)}` : 'Scope'} aside={sel && <span className="font-mono text-[11px] text-muted-foreground">last {SCOPE_S} s · {dt * 1000} ms samples</span>}>
+      {sel && series ? (
+        <div data-testid="scope">
+          <Scope t={series.t} actual={series.q} target={series.u} window={SCOPE_S} />
+          <div className="mt-2 grid grid-cols-[4.5rem_1fr_8.5rem] items-center gap-x-2">
+            <Caps>torque</Caps>
+            <SignedBar v={tau} scale={lim} tone={Math.abs(tau) >= 0.999 * lim ? 'bad' : 'auto'} />
+            <span className="text-right font-mono text-[11px] text-foreground tabular-nums">
+              {tau.toFixed(2).replace('-', '−')} <span className="text-muted-foreground">/ ±{num(lim, 3)} N·m</span>
+            </span>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <IconButton label={`Step the target by ${STEP_DEG}° and time the response`} onClick={stepTest} testId="step-test">
+              step test {STEP_DEG}°
+            </IconButton>
+            <span className="font-mono text-[11px] text-muted-foreground" data-testid="lag">
+              {test && test.joint === selected
+                ? test.result !== null
+                  ? <>90 % of the step in <span className="text-foreground">{Math.round(test.result * 1000)} ms</span> ({test.stand ? 'on a stand' : 'on the floor'}, measured)</>
+                  : test.failed
+                    ? 'no reading: the target moved, or it took over 1 s'
+                    : 'measuring…'
+                : `time to 90 % of a ${STEP_DEG}° target step`}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <p className="text-[13px] text-muted-foreground">Pick a joint (move its slider or click the part) to see its target and angle over time.</p>
+      )}
+    </Section>
+  )
+
+  // phone: one group's sliders at a time, each with its own reset (double-click is mouse only)
+  const jointsTab = (
+    <div className="px-3 py-2" data-testid="joints-tab">
+      <Seg label="Joint group" value={jgroup} onChange={setJgroup} options={ORDER.map((g) => ({ id: g, label: g === 'Head & neck' ? 'Head' : g }))} className="mb-1" />
+      {groups
+        .find((x) => x.g === jgroup)
+        ?.joints.map(({ j, i }) => {
+          const on = i === selected
+          const q = frame ? frame.q[i] : j.home
+          return (
+            <div key={j.name} className={cn('grid min-h-12 grid-cols-[6.4rem_1fr_3.6rem_2.5rem] items-center gap-x-2 border-b border-l-2 border-b-border pl-2', on ? 'border-l-primary bg-card' : 'border-l-transparent')}>
+              <button type="button" onClick={() => setSelected(i)} className="truncate text-left text-[13px] text-foreground">
+                {human(j.name)}
+              </button>
+              <Slider
+                value={[targets[i]]}
+                min={j.range[0]}
+                max={j.range[1]}
+                step={(j.range[1] - j.range[0]) / 200}
+                onValueChange={(v) => setTarget(i, v[0])}
+                onPointerDown={() => setSelected(i)}
+                aria-label={`${human(j.name)} target`}
+                data-joint={j.name}
+              />
+              <span className="text-right font-mono text-[12px] leading-tight text-foreground tabular-nums">
+                {deg(targets[i])}
+                <span className="block text-[11px] text-muted-foreground">{deg(q)}</span>
+              </span>
+              <IconButton label={`${human(j.name)} back to its default`} onClick={() => setTarget(i, defaults[i])} className="size-10 px-0">
+                <RotateCcw />
+              </IconButton>
+            </div>
+          )
+        })}
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <span className="font-mono text-[11px] text-muted-foreground">target · angle</span>
+        <IconButton label={`Every target back to its default (${defaultName}); the sim keeps running`} onClick={defaultTargets} testId="default-targets">
+          all defaults
+        </IconButton>
+      </div>
+    </div>
+  )
+
+  const runTab = (
+    <Section title="Run">
+      <Seg
+        label="Base"
+        value={stand ? 'stand' : 'floor'}
+        onChange={(v) => changeStand(v === 'stand')}
+        options={[
+          { id: 'stand', label: 'on a stand' },
+          { id: 'floor', label: 'on the floor' },
+        ]}
+      />
+      <p className="mt-1.5 text-[12px] leading-snug text-muted-foreground">{stand ? 'The base is pinned in the air so the legs swing free: a UI aid, not robot physics.' : 'Free base on the floor, policy off.'}</p>
+      <div className="mt-3 flex items-start justify-between gap-3">
+        <span className="text-[13px] text-foreground">
+          Ghost
+          <span className="block text-[12px] leading-snug text-muted-foreground">the duck at its targets (forward kinematics), shown while they differ by over {Math.round((GHOST_MIN * 180) / Math.PI)}°</span>
+        </span>
+        <IconButton label={ghost ? 'Hide the ghost' : 'Show the ghost'} onClick={() => setGhost(!ghost)} className={cn('px-3', ghost && 'border-primary text-primary')}>
+          {ghost ? 'on' : 'off'}
+        </IconButton>
+      </div>
+      <p className="mt-3 font-mono text-[11px] text-muted-foreground" data-testid="defaults-caption">
+        range = the joint's range in the MJCF · default = {defaultName}
+      </p>
+      {!mmeta && <p className="mt-2 font-mono text-[10px] leading-relaxed text-muted-foreground">{meta.attribution}</p>}
+    </Section>
+  )
+
+  const phoneTabs = [
+    { id: 'joints', label: 'Joints', content: jointsTab },
+    { id: 'run', label: 'Run', content: runTab },
+    { id: 'scope', label: 'Scope', content: scopeSection },
+    ...(mmeta ? [{ id: 'servo', label: 'Servo', content: <BamPanel meta={mmeta} joint={sel?.name ?? null} bam={bam} /> }] : []),
+  ]
+
   const readout = (
     <>
       <Caps>{stand ? 'on a stand · base pinned in the air (UI aid, not robot physics)' : 'on the floor · free base'}</Caps>
@@ -360,14 +482,26 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
   )
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
+    <div className={cn('flex min-h-0 flex-1 flex-col min-[900px]:flex-row', LAND_ROW)}>
       {/* narrow screens: the readout sits above the view, never over the duck's head */}
-      <div className="space-y-1 border-b border-border px-4 py-2 min-[900px]:hidden" data-testid="readout-strip">
-        {readout}
-      </div>
-      <div className="relative h-[48svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:flex-[60]">
+      {narrow ? null : (
+        <div className="space-y-1 border-b border-border px-4 py-2 min-[900px]:hidden" data-testid="readout-strip">
+          {readout}
+        </div>
+      )}
+      <div className={cn('relative h-[48svh] shrink-0 overflow-hidden min-[900px]:h-auto min-[900px]:flex-[60]', VIEW_H, LAND_VIEW)}>
         <div ref={host} className="absolute inset-0" />
         <div className="pointer-events-none absolute top-2.5 left-4 hidden max-w-[calc(100%-13rem)] space-y-1 min-[900px]:block">{readout}</div>
+        {narrow && (
+          <div className="pointer-events-none absolute top-2 left-3 max-w-[calc(100%-8rem)] font-mono text-[11px] leading-snug text-muted-foreground" data-testid="readout">
+            <Caps>{stand ? 'on a stand' : 'on the floor'}</Caps> · t {(frame?.time ?? 0).toFixed(2)} s
+            {sel && (
+              <div>
+                <span className="text-foreground">{human(sel.name)}</span> {deg(targets[selected!])} → {deg(frame ? frame.q[selected!] : sel.home)}
+              </div>
+            )}
+          </div>
+        )}
         <div className="absolute top-1.5 right-2 flex items-center gap-3">
           <button type="button" aria-pressed={ghost} onClick={() => setGhost(!ghost)} className={cn('font-mono text-[11px] uppercase tracking-[var(--rfs-tracking)]', ghost ? 'text-primary' : 'text-muted-foreground hover:text-foreground', TOUCH)}>
             ghost {ghost ? 'on' : 'off'}
@@ -389,45 +523,20 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
             </div>
           </div>
         )}
-        {ghost && (
+        {ghost && !narrow && (
           <p className={cn('pointer-events-none absolute bottom-2 left-4 font-mono text-[11px] text-muted-foreground max-[899px]:bottom-7', micro && 'bottom-7 max-[899px]:bottom-10')}>
             <span className="text-primary">ghost</span> = the duck at its targets (forward kinematics), shown while they differ by over {Math.round((GHOST_MIN * 180) / Math.PI)}°
           </p>
         )}
         {mmeta && <Attribution meta={mmeta} />}
+        {narrow && <ViewTransport paused={paused} onPause={setPaused} speed={speed} onSpeed={setSpeed} onStep={() => runnerRef.current?.stepControl()} onReset={() => reset()} />}
       </div>
 
+      {narrow ? (
+        <MobileTabs tab={tab} onTab={setTab} tabs={phoneTabs} />
+      ) : (
       <aside className="min-h-0 border-t border-border min-[900px]:flex-[40] min-[900px]:overflow-y-auto min-[900px]:border-t-0 min-[900px]:border-l">
-        <Section title={sel ? `Scope · ${human(sel.name)}` : 'Scope'} aside={sel && <span className="font-mono text-[11px] text-muted-foreground">last {SCOPE_S} s · {dt * 1000} ms samples</span>}>
-          {sel && series ? (
-            <div data-testid="scope">
-              <Scope t={series.t} actual={series.q} target={series.u} window={SCOPE_S} />
-              <div className="mt-2 grid grid-cols-[4.5rem_1fr_8.5rem] items-center gap-x-2">
-                <Caps>torque</Caps>
-                <SignedBar v={tau} scale={lim} tone={Math.abs(tau) >= 0.999 * lim ? 'bad' : 'auto'} />
-                <span className="text-right font-mono text-[11px] text-foreground tabular-nums">
-                  {tau.toFixed(2).replace('-', '−')} <span className="text-muted-foreground">/ ±{num(lim, 3)} N·m</span>
-                </span>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <IconButton label={`Step the target by ${STEP_DEG}° and time the response`} onClick={stepTest} testId="step-test">
-                  step test {STEP_DEG}°
-                </IconButton>
-                <span className="font-mono text-[11px] text-muted-foreground" data-testid="lag">
-                  {test && test.joint === selected
-                    ? test.result !== null
-                      ? <>90 % of the step in <span className="text-foreground">{Math.round(test.result * 1000)} ms</span> ({test.stand ? 'on a stand' : 'on the floor'}, measured)</>
-                      : test.failed
-                        ? 'no reading: the target moved, or it took over 1 s'
-                        : 'measuring…'
-                    : `time to 90 % of a ${STEP_DEG}° target step`}
-                </span>
-              </div>
-            </div>
-          ) : (
-            <p className="text-[13px] text-muted-foreground">Pick a joint (move its slider or click the part) to see its target and angle over time.</p>
-          )}
-        </Section>
+        {scopeSection}
 
         {mmeta && <BamPanel meta={mmeta} joint={sel?.name ?? null} bam={bam} />}
 
@@ -498,6 +607,7 @@ export function Puppet({ mj, duck }: { mj: Mujoco; duck: LoadedDuck }) {
         </Section>
         {!mmeta && <p className="px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{meta.attribution}</p>}
       </aside>
+      )}
     </div>
   )
 }

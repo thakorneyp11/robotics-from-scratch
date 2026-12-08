@@ -4,10 +4,12 @@ Project 01's two ducks, live in the browser. Built by Thakorn Swaengkit ([Thakor
 
 | Route | What it does |
 |---|---|
-| `#micro-dissect`, `#open-dissect` | The duck at its home pose: explode it, click a part for its joint, servo and mass, see where each sensor sits. No hash lands here, on the Pollen Microduck, with a one-line intro. |
+| `#micro-dissect`, `#open-dissect` | The duck at its home pose: explode it, click a part for its joint, servo and mass, see where each sensor sits. No hash lands here, on the Pollen Microduck. |
 | `#micro-puppet`, `#open-puppet` | A slider per servo, policy off, on a stand or on the floor. A scope shows target vs angle, with a step test. "default targets" (or a double-click on a row) puts targets back without restarting. On the floor the Microduck starts from `meta.json`'s `puppet.floor_targets` (HOME with the neck pitched further back, from `floor_pose.py`), because it falls from HOME. That pose holds for a while, then tips as the servos sag; reset stands it up again. |
 | `#micro-walk`, `#open-walk` | The policy walking, with its control loop on screen: sense, observation, policy, act. Steer it, shove it, drag it, slow it down, step it; "zero command" (or a double-click on a slider) clears the command. The README's experiments are switches. The Microduck has all ten of its policies. |
 | `#compare` | Both ducks side by side on the README's "Two ducks" protocol, with one clock, one shove and a table built from each duck's `meta.json`. |
+
+On a phone (under 900 px wide) every route keeps the 3D view pinned at the top and shows one section at a time below it, picked from a tab strip: Dissect has Parts, View and Senses; Puppet has Joints (one group of sliders at a time, each with its own reset), Run, Scope and Servo; Walk has Drive (a thumb pad for forward speed and turn rate), Skills, Shove, Inside (one loop stage at a time) and Tests; Compare puts the two ducks side by side over Run, Live and Specs. Pause, step, speed and reset sit on the view. Held sideways, the view and the sections sit side by side. Desktop keeps its own layout (`src/lab/mobile.tsx`).
 
 Colours and fonts come from `common/web/tokens.css`. No colour literal belongs in `src/`. The credit's facts and the TS glyphs come from `common/brand.py`, through the generated `common/web/brand.ts` and `common/web/favicon.svg` (`make tokens`).
 
