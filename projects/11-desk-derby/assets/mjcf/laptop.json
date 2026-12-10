@@ -1,0 +1,26 @@
+{
+ "name": "laptop",
+ "title": "Laptop",
+ "joints": [
+  {
+   "name": "lid",
+   "control": "position",
+   "lo": 0.0,
+   "hi": 2.356194490192345,
+   "effort": 3.0,
+   "rest": 0.0
+  }
+ ],
+ "spawn_z": 0.0,
+ "spawn_euler": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "inputs": {
+  "mass": "1.4 kg (base 1.0, lid 0.4)",
+  "size": "0.31 x 0.22 x 0.016 m closed",
+  "motor": "lid hinge 0-135 deg, +/-3 N m"
+ },
+ "nconmax": 32
+}

@@ -1,0 +1,90 @@
+<mujoco model="office_chair">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic"/>
+  <default>
+    <geom rgba="0.6 0.6 0.6 1" condim="3" priority="1"/>
+    <joint armature="0.0005" damping="0.01"/>
+  </default>
+  <worldbody>
+    <body name="base" pos="0 0 0">
+      <freejoint name="root"/>
+      <geom name="hub" type="box" size="0.05 0.05 0.03" pos="0 0 0.09" mass="1.0"/>
+      <geom name="column" type="capsule" fromto="0 0 0.12 0 0 0.42" size="0.025" mass="1.0"/>
+      <geom name="spoke0" type="capsule" fromto="0 0 0.09 0.3300 0.0000 0.075"
+            size="0.018" mass="0.6"/>
+      <body name="fork0" pos="0.3300 0.0000 0.06">
+        <joint name="swivel0" type="hinge" axis="0 0 1" damping="0.002"/>
+        <geom name="fork0" type="capsule" fromto="0 0 0.012 -0.025 0 -0.01" size="0.008"
+              mass="0.05" contype="0" conaffinity="0"/>
+        <body name="wheel0" pos="-0.025 0 -0.035">
+          <joint name="roll0" type="hinge" axis="0 1 0" damping="0.001"/>
+          <geom name="wheel0" type="sphere" size="0.025" mass="0.1" friction="0.8 0.005 0.0001"/>
+        </body>
+      </body>
+      <geom name="spoke1" type="capsule" fromto="0 0 0.09 0.1020 0.3138 0.075"
+            size="0.018" mass="0.6"/>
+      <body name="fork1" pos="0.1020 0.3138 0.06">
+        <joint name="swivel1" type="hinge" axis="0 0 1" damping="0.002"/>
+        <geom name="fork1" type="capsule" fromto="0 0 0.012 -0.025 0 -0.01" size="0.008"
+              mass="0.05" contype="0" conaffinity="0"/>
+        <body name="wheel1" pos="-0.025 0 -0.035">
+          <joint name="roll1" type="hinge" axis="0 1 0" damping="0.001"/>
+          <geom name="wheel1" type="sphere" size="0.025" mass="0.1" friction="0.8 0.005 0.0001"/>
+        </body>
+      </body>
+      <geom name="spoke2" type="capsule" fromto="0 0 0.09 -0.2670 0.1940 0.075"
+            size="0.018" mass="0.6"/>
+      <body name="fork2" pos="-0.2670 0.1940 0.06">
+        <joint name="swivel2" type="hinge" axis="0 0 1" damping="0.002"/>
+        <geom name="fork2" type="capsule" fromto="0 0 0.012 -0.025 0 -0.01" size="0.008"
+              mass="0.05" contype="0" conaffinity="0"/>
+        <body name="wheel2" pos="-0.025 0 -0.035">
+          <joint name="roll2" type="hinge" axis="0 1 0" damping="0.001"/>
+          <geom name="wheel2" type="sphere" size="0.025" mass="0.1" friction="0.8 0.005 0.0001"/>
+        </body>
+      </body>
+      <geom name="spoke3" type="capsule" fromto="0 0 0.09 -0.2670 -0.1940 0.075"
+            size="0.018" mass="0.6"/>
+      <body name="fork3" pos="-0.2670 -0.1940 0.06">
+        <joint name="swivel3" type="hinge" axis="0 0 1" damping="0.002"/>
+        <geom name="fork3" type="capsule" fromto="0 0 0.012 -0.025 0 -0.01" size="0.008"
+              mass="0.05" contype="0" conaffinity="0"/>
+        <body name="wheel3" pos="-0.025 0 -0.035">
+          <joint name="roll3" type="hinge" axis="0 1 0" damping="0.001"/>
+          <geom name="wheel3" type="sphere" size="0.025" mass="0.1" friction="0.8 0.005 0.0001"/>
+        </body>
+      </body>
+      <geom name="spoke4" type="capsule" fromto="0 0 0.09 0.1020 -0.3138 0.075"
+            size="0.018" mass="0.6"/>
+      <body name="fork4" pos="0.1020 -0.3138 0.06">
+        <joint name="swivel4" type="hinge" axis="0 0 1" damping="0.002"/>
+        <geom name="fork4" type="capsule" fromto="0 0 0.012 -0.025 0 -0.01" size="0.008"
+              mass="0.05" contype="0" conaffinity="0"/>
+        <body name="wheel4" pos="-0.025 0 -0.035">
+          <joint name="roll4" type="hinge" axis="0 1 0" damping="0.001"/>
+          <geom name="wheel4" type="sphere" size="0.025" mass="0.1" friction="0.8 0.005 0.0001"/>
+        </body>
+      </body>
+      <body name="seat" pos="0 0 0.45">
+        <joint name="seat_spin" type="hinge" axis="0 0 1" damping="0.05"/>
+        <geom name="seat_accent" type="box" size="0.24 0.24 0.04" pos="0 0 0.04" mass="4.0"/>
+        <body name="back" pos="-0.22 0 0.08">
+          <joint name="back_tilt" type="hinge" axis="0 -1 0" range="-0.087266 0.436332"/>
+          <geom name="back_post" type="box" size="0.015 0.04 0.08" pos="-0.02 0 0.06" mass="0.5"/>
+          <geom name="back_accent" type="box" size="0.03 0.22 0.2" pos="-0.03 0 0.32" mass="2.0"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity name="seat_spin" joint="seat_spin" kv="2" ctrlrange="-8 8" forcerange="-4 4"/>
+    <position name="back_tilt" joint="back_tilt" kp="200" kv="13" ctrlrange="-0.087266 0.436332" forcerange="-40 40"/>
+  </actuator>
+  <contact>
+    <exclude body1="base" body2="wheel0"/>
+    <exclude body1="base" body2="wheel1"/>
+    <exclude body1="base" body2="wheel2"/>
+    <exclude body1="base" body2="wheel3"/>
+    <exclude body1="base" body2="wheel4"/>
+  </contact>
+</mujoco>

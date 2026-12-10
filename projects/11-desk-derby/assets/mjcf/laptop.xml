@@ -1,0 +1,24 @@
+<mujoco model="laptop">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic"/>
+  <default>
+    <geom rgba="0.6 0.6 0.6 1" condim="3" priority="1"/>
+    <joint armature="0.0005" damping="0.01"/>
+  </default>
+  <worldbody>
+    <body name="base" pos="0 0 0">
+      <freejoint name="root"/>
+      <geom name="base_body" type="box" size="0.11 0.155 0.005" pos="0 0 0.005" mass="1.0"
+            friction="0.6 0.005 0.0001"/>
+      <body name="lid" pos="-0.11 0 0.010">
+        <joint name="lid" type="hinge" axis="0 -1 0" range="0 2.356194"/>
+        <geom name="lid_accent" type="box" size="0.11 0.155 0.003" pos="0.11 0 0.003" mass="0.4"
+              friction="0.3 0.005 0.0001"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="lid" joint="lid" kp="10" kv="0.5" ctrlrange="0 2.356194" forcerange="-3 3"/>
+  </actuator>
+
+</mujoco>

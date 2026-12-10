@@ -1,0 +1,25 @@
+<mujoco model="stapler">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic"/>
+  <default>
+    <geom rgba="0.6 0.6 0.6 1" condim="3" priority="1"/>
+    <joint armature="0.0005" damping="0.01"/>
+  </default>
+  <worldbody>
+    <body name="base" pos="0 0 0">
+      <freejoint name="root"/>
+      <geom name="base_body" type="box" size="0.085 0.02 0.006" pos="0 0 0.006" mass="0.12"
+            friction="0.5 0.005 0.0001"/>
+      <geom name="base_post" type="box" size="0.012 0.016 0.014" pos="-0.073 0 0.026" mass="0.03"/>
+      <body name="arm" pos="-0.08 0 0.04">
+        <joint name="arm" type="hinge" axis="0 -1 0" range="0 3.141593"/>
+        <geom name="arm_accent" type="box" size="0.082 0.018 0.01" pos="0.082 0 0.0" mass="0.2"
+              friction="0.4 0.005 0.0001"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="arm" joint="arm" kp="3" kv="0.15" ctrlrange="0 3.141593" forcerange="-0.7 0.7"/>
+  </actuator>
+
+</mujoco>
