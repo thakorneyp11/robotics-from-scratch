@@ -1,76 +1,45 @@
-"""11 · desk-derby: TODO one-line question.
+"""11 · desk-derby: five office objects, their own motors, one PPO recipe: which one races fastest?
 
 Writes into media/:
-  hero.gif   6-15 s loop that makes sense with the sound off
-  long.mp4   30-60 s: title card, experiment, result chart, end card
-  chart.png  the result chart
+  hero.gif   the race's first 16 s from one fixed camera, all five lanes (< 5 MB)
+  long.mp4   title, the full race (wide shot + a follow-cam tile per racer), the chart, end card
+  chart.png  the learning ladder: each racer's 20 s distance at every checkpoint
 
-Run:  make demo P=11-desk-derby
+Every frame is a CPU replay of the racers' best checkpoints and every number is measured by
+that replay or read from data/eval. demo.py renders only: it needs the training exports
+(experiments/race/train_race.py) and the CPU evals (experiments/race/cpu_eval.py) first.
+
+Run:  make demo P=11-desk-derby     (or: uv run --no-sync python demo.py [--quick])
 """
 
+import argparse
+import time
+
 import common  # noqa: F401  (headless GL + ffmpeg setup; import before mujoco)
-from common import cards, compose, paths, scene, theme, video
+from common import paths
 
-import matplotlib.pyplot as plt
-import mujoco
-import numpy as np
+from experiments.core import objects
+from experiments.core.paths import DATA
+from experiments.race import media, race
 
-FPS = 30
-NN = paths.project_number(__file__)
-MEDIA = paths.media_dir(__file__)
-TITLE = "desk-derby"
-QUESTION = "TODO: the one-line question this project answers."
-
-
-def build_model() -> mujoco.MjModel:
-    """TODO: the scene. scene.themed() adds the skybox, floor, lights and offscreen size."""
-    return mujoco.MjModel.from_xml_string(
-        scene.themed('<body pos="0 0 0.3"><freejoint/><geom type="sphere" size="0.1" '
-                     'material="accent"/></body>')
-    )  # fmt: skip
-
-
-def experiment() -> tuple[list[list[np.ndarray]], list[str], np.ndarray, list[np.ndarray]]:
-    """TODO: run the variants. Return (clips, labels, t, metric per variant)."""
-    raise NotImplementedError("write the experiment for 11-desk-derby")
+REQUIRED = paths.REQUIRED_MEDIA
 
 
 def main() -> None:
-    clips, labels, t, metrics = experiment()
-    colors = [theme.MUTED, theme.FG, theme.ACCENT][-len(clips) :]
-
-    # chart rules (common/theme.py): ACCENT = the result, baselines MUTED / FG / DIM, each
-    # line labelled at its end (no legend), horizontal grid only, mono ticks, a title that
-    # states the finding, one finding per image
-    def draw(ax, i):
-        for y, c, n in zip(metrics, colors, labels, strict=True):
-            ax.plot(t[: i + 1], y[: i + 1], color=c)
-            theme.end_label(ax, t[i], y[i], n, c)
-        ax.set_xlim(t[0], t[-1] + 0.18 * (t[-1] - t[0]))  # room for the end labels
-        theme.style_axes(ax)
-
-    # tiles split by hairlines; the result's tile carries the accent
-    row = compose.side_by_side(clips, labels=labels, highlight=len(clips) - 1)
-    body = compose.chart_strip(row, draw)
-
-    video.write_gif(MEDIA / "hero.gif", video.loop_crossfade(row, 8), fps=FPS)
-    video.write_mp4(
-        MEDIA / "long.mp4",
-        video.concat(
-            cards.title_card(NN, TITLE, QUESTION, size=body[0].shape[:2], fps=FPS),
-            body,
-            video.hold(body[-1], 1.5, FPS),
-            cards.end_card(NN, size=body[0].shape[:2], fps=FPS),
-        ),
-        fps=FPS,
-    )
-    fig, ax = plt.subplots(figsize=(8, 4.5))
-    for y, c, n in zip(metrics, colors, labels, strict=True):
-        ax.plot(t, y, color=c)
-        theme.end_label(ax, t[-1], y[-1], n, c)
-    ax.set_title(QUESTION, loc="left")  # replace with a title that states the finding
-    theme.style_axes(ax)
-    fig.savefig(MEDIA / "chart.png")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--quick", action="store_true", help="4 s clips, for iterating")
+    a = ap.parse_args()
+    for nm in objects.ORDER:
+        kind, seed = race.RACE_RUNS.get(nm, ("full", 42))
+        best = DATA / "eval" / f"race_{nm}_{kind}_s{seed}" / "best.json"
+        if not best.exists():
+            raise SystemExit(f"missing {best}: train the racer and run cpu_eval first")
+    t0 = time.time()
+    media.main(quick=a.quick)
+    missing = [n for n in REQUIRED if not (media.MEDIA / n).exists()]
+    if missing:
+        raise SystemExit(f"demo.py did not write: {', '.join(missing)}")
+    print(f"demo: {', '.join(REQUIRED)} in {time.time() - t0:.0f} s", flush=True)
 
 
 if __name__ == "__main__":

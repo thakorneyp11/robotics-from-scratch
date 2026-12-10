@@ -32,6 +32,16 @@ WIDE = (H - TILE[0] - 1, W)
 ORD = ("1ST", "2ND", "3RD", "4TH", "5TH")
 
 
+# The run each racer races on: (kind, seed). The box's seed-42 run collapsed to standing still
+# (same config); the cabinet races with +/-150 N drawer motors (full150, owner's choice).
+RACE_RUNS = {"cardboard_box": ("full", 43), "filing_cabinet": ("full150", 42)}
+
+
+def race_onnx(racer: str) -> Path:
+    kind, seed = RACE_RUNS.get(racer, ("full", 42))
+    return best_onnx(racer, kind, seed)
+
+
 def best_onnx(racer: str, kind: str = "full", seed: int = 42) -> Path:
     """The CPU-eval best checkpoint of a run (data/eval/<run>/best.json), else its last."""
     run = DATA / "training" / f"race_{racer}_{kind}_s{seed}"
@@ -54,7 +64,10 @@ def lines_xml(finish: float, n: int) -> str:
     return "\n".join(out)
 
 
-def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True):
+def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True, *,
+         wide_size=WIDE, wide_cam=None, tiles: bool = True):  # fmt: skip
+    """The rollout filmed: a wide shot (following the pack, or `wide_cam`) and, with `tiles`,
+    a follow-cam tile per racer. Returns (wide frames, tiles or None, tracks, orders)."""
     n = len(names)
     state = {"leader": 0, "finish": {}, "x": None}
     accent_geoms: dict[int, list[int]] = {}
@@ -80,10 +93,11 @@ def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True):
                     m.geom_rgba[g] = theme.rgba01(c)
 
     def wide(d, drivers):
-        lead = max(dr.progress(d) for dr in drivers)
-        x = min(max(lead - 0.8, 0.0), finish - 0.6)
-        state["x"] = x if state["x"] is None else 0.93 * state["x"] + 0.07 * x
-        return render.free_camera((state["x"] + 0.4, 0.0, 0.2), 9.5, 200.0, -32.0)
+        # the pack's middle, held between the start and the finish line; racers run at the camera
+        prog = sorted(dr.progress(d) for dr in drivers)
+        x = min(max(prog[len(prog) // 2], 0.0), finish)
+        state["x"] = x if state["x"] is None else 0.95 * state["x"] + 0.05 * x
+        return render.free_camera((state["x"], 0.0, 0.3), 5.4, 196.0, -19.0)
 
     tile_cams = [films.follow_cam(nm, k) for k, nm in enumerate(names)]
     # simulate renders every camera at one size, so the wide shot and the tiles are two
@@ -93,14 +107,18 @@ def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True):
     def record(d, i):
         orders.append((list(state["order"]), dict(state["finish"])))
 
-    wide_frames, tracks = films.simulate(names, onnxs, seconds, size=WIDE, cams=[wide],
+    wide_frames, tracks = films.simulate(names, onnxs, seconds, size=wide_size,
+                                         cams=[wide_cam or wide],
                                          colors=theme.FG, floor_extra=lines_xml(finish, n),
                                          before_frame=before, on_frame=record)  # fmt: skip
+    if not tiles:
+        return wide_frames[0], None, tracks, orders
     state.update(x=None, finish={})
-    tiles, _ = films.simulate(names, onnxs, seconds, size=TILE, cams=tile_cams,
+    # metre labels live on the wide shot; in a small tile they pile up
+    tile_frames, _ = films.simulate(names, onnxs, seconds, size=TILE, cams=tile_cams,
                               colors=theme.FG, floor_extra=lines_xml(finish, n),
-                              before_frame=before)  # fmt: skip
-    return wide_frames[0], tiles, tracks, orders
+                              before_frame=before, labels=False)  # fmt: skip
+    return wide_frames[0], tile_frames, tracks, orders
 
 
 def compose_film(names, wide, tiles, tracks, orders, finish: float):
@@ -139,7 +157,11 @@ def main() -> None:
     p.add_argument("--out", default="review_clips/4-race/race.mp4")
     a = p.parse_args()
     names = list(objects.ORDER)
-    onnxs = [HERE / o for o in a.onnx] if a.onnx else [best_onnx(nm, a.kind) for nm in names]
+    onnxs = (
+        [HERE / o for o in a.onnx]
+        if a.onnx
+        else [race_onnx(nm) if a.kind == "full" else best_onnx(nm, a.kind) for nm in names]
+    )
     wide, tiles, tracks, orders = race(names, onnxs, a.finish, a.seconds)
     film = compose_film(names, wide, tiles, tracks, orders, a.finish)
     out = HERE / a.out

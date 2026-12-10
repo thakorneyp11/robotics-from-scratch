@@ -145,7 +145,8 @@ CABINET = Racer(
     joints=[Joint(f"drawer{i}", "position", 0.0, 0.45, DRAWER_N, rest=0.0) for i in range(3)],
     spawn_z=0.0,
     inputs={"mass": "30.5 kg (shell 20, three drawers 3.5 each)",
-            "size": "0.47 x 0.62 x 1.0 m", "motor": f"3 drawer slides 0-0.45 m, +/-{DRAWER_N:.0f} N each (was +/-60 N)"},
+            "size": "0.47 x 0.62 x 1.0 m",
+            "motor": f"3 drawer slides 0-0.45 m, +/-{DRAWER_N:.0f} N each (was +/-60 N)"},
     nconmax=48,
 )  # fmt: skip
 _drawers = "\n".join(

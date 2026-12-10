@@ -29,6 +29,8 @@ CKPTS = (
      "replayed on the CPU at 7 spawn angles; the best one is filmed alone and next to "
      "iteration 0."),
     ("4-race", "4 · The race", "All five in their own lanes, each on its best checkpoint."),
+    ("5-media", "5 · Project media", "What `make demo P=11-desk-derby` writes to media/: the "
+     "hero GIF, the long cut and the chart."),
 )  # fmt: skip
 ZIPS = DATA / "zips"
 PAGE = DATA / "review_page"
@@ -61,7 +63,7 @@ def table(head, rows) -> str:
 def clip(path: str, caption: str) -> str:
     media = (
         f'<img src="{path}" alt="{html.escape(caption)}">'
-        if path.endswith(".png")
+        if path.endswith((".png", ".gif"))
         else f'<video src="{path}" controls muted loop playsinline preload="metadata"></video>'
     )
     return f"<figure>{media}<figcaption>{html.escape(caption)}</figcaption></figure>"  # fmt: skip
@@ -70,7 +72,7 @@ def clip(path: str, caption: str) -> str:
 def body(folder: str, files: dict) -> str:
     d = REVIEW / folder
     for f in sorted(d.iterdir()):
-        if f.suffix in (".mp4", ".png", ".json"):
+        if f.suffix in (".mp4", ".png", ".gif", ".json"):
             files[f"{folder}/{f.name}"] = str(f)
     parts = []
     if folder == "1-models":
@@ -140,6 +142,7 @@ def body(folder: str, files: dict) -> str:
             table(
                 (
                     "racer",
+                    "run",
                     "best iteration",
                     "mean dist at 10 s (m)",
                     "mean dist at 20 s (m)",
@@ -148,6 +151,7 @@ def body(folder: str, files: dict) -> str:
                 [
                     (
                         title(k),
+                        v["run"],
                         v["best_iteration"],
                         f"{v['best_dist10_mean']:+.2f}",
                         f"{v['best_dist_mean']:+.2f}",
@@ -162,9 +166,17 @@ def body(folder: str, files: dict) -> str:
             figs.append(clip(f"{folder}/{k}_before_after.mp4", f"{title(k)}: iteration 0 vs best"))
             figs.append(clip(f"{folder}/{k}_best.mp4", f"{title(k)}: best checkpoint"))
     else:
-        figs = [
-            clip(f"{folder}/{f.name}", f.stem.replace("_", " ")) for f in sorted(d.glob("*.mp4"))
-        ]
+        if (d / "race.json").exists():
+            r = json.loads((d / "race.json").read_text())
+            parts.append(table(
+                ("place", "racer", "time to " + f"{r['finish_m']:.1f} m", "dist at end (m)",
+                 "checkpoint"),
+                [(i + 1, title(q["racer"]),
+                  f"{q['time_s']:.2f} s" if q["time_s"] is not None else "DNF",
+                  f"{q['dist_end_m']:+.2f}", r["checkpoints"][q["racer"]].split("training/")[-1])
+                 for i, q in enumerate(r["places"])]))  # fmt: skip
+        media = [f for f in sorted(d.iterdir()) if f.suffix in (".gif", ".mp4", ".png")]
+        figs = [clip(f"{folder}/{f.name}", f.name) for f in media]
     return "".join(parts) + f'<div class="grid">{"".join(figs)}</div>'  # fmt: skip
 
 
