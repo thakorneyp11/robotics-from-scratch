@@ -2,6 +2,8 @@
 
 ![hero](media/hero.gif)
 
+*The race, replayed on the CPU: a fixed wide shot over the 3.0 m course, a camera following each racer below, the leader in orange. It runs until the fourth racer is home (15.1 s).*
+
 **Question:** five office objects, each moved only by its own motors (a laptop lid, a chair's seat and backrest, a stapler arm, a filing cabinet's drawers, a cardboard box's flaps), all trained with the same PPO recipe. Which one learns to race fastest down a lane?
 
 **Build:**
@@ -39,6 +41,20 @@
   - The chair works its seat and backrest and rolls on its casters.
   - The laptop flaps its lid and scoots.
   - The box beats its flaps and shuffles.
+- **Each racer alone:** the checkpoint it races with, filmed solo on its lane for 10 s from a spawn yaw of 0°, with a camera that follows it. The numbers on screen are the replay's own: time, distance along the lane, forward speed, and `up` (+1 upright, −1 upside down).
+
+| laptop | office chair | stapler |
+|---|---|---|
+| ![laptop](media/run_laptop.gif) | ![office chair](media/run_office_chair.gif) | ![stapler](media/run_stapler.gif) |
+| iteration 100 (9.9M env steps): **2.05 m** in 10 s | iteration 1499 (147M): **2.20 m** | iteration 500 (49M): **2.25 m** |
+
+| filing cabinet (±150 N) | cardboard box (seed 43) |
+|---|---|
+| ![filing cabinet](media/run_filing_cabinet.gif) | ![cardboard box](media/run_cardboard_box.gif) |
+| iteration 200 (20M): **3.20 m** in 10 s | iteration 1300 (128M): **0.52 m** |
+
+  These 10 s distances are from the single 0° film (`data/race/runs.json`); the table above scores each checkpoint as the mean of 7 yaws over 20 s.
+
 - **Most of the learning is early.** The laptop, chair and cabinet reach at least 90 % of their best distance by iteration 100 (9.9M env steps); the stapler reaches 84 % and the box 51 %. The laptop and the cabinet peak early (iterations 100 and 200) and then lose 9 % and 12 % by iteration 1499 as the cost terms smooth their motion. See `media/chart.png`.
 
 ![chart](media/chart.png)

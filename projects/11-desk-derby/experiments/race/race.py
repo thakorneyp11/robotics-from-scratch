@@ -27,10 +27,15 @@ from ..core.paths import DATA, HERE
 from . import films
 
 W, H = 1920, 1080
-TILE = (376, 383)  # h, w: five tiles and four hairlines fill 1919 px
-WIDE = (H - TILE[0] - 1, W)
-TEXT = H // 40 + 1  # px: every label in the 1080 film, at the style floor (1/40 of H) or above
 ORD = ("1ST", "2ND", "3RD", "4TH", "5TH")
+
+
+def layout(h: int = H, w: int = W) -> tuple[tuple[int, int], tuple[int, int], int]:
+    """(tile (h, w), wide (h, w), text px) for an h x w film: five tiles and four hairlines
+    under a wide shot (1080p: 383 px tiles, 376 tall); every label at the style floor
+    (1/40 of h) or above."""
+    tile = (round(h * 376 / 1080), (w - 4) // 5)
+    return tile, (h - tile[0] - 1, w), h // 40 + 1
 
 
 # The run each racer races on: (kind, seed). The box's seed-42 run collapsed to standing still
@@ -66,10 +71,13 @@ def lines_xml(finish: float, n: int) -> str:
 
 
 def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True, *,
-         wide_size=WIDE, wide_cam=None, tiles: bool = True,
-         label_px: int | None = TEXT):  # fmt: skip
+         film=(H, W), wide_size=None, wide_cam=None, tiles: bool = True,
+         label_px: int | None = None):  # fmt: skip
     """The rollout filmed: a wide shot (following the pack, or `wide_cam`) and, with `tiles`,
     a follow-cam tile per racer. Returns (wide frames, tiles or None, tracks, orders)."""
+    tile, wide_default, text = layout(*film)
+    wide_size = wide_size or wide_default
+    label_px = text if label_px is None else label_px or None
     n = len(names)
     state = {"leader": 0, "finish": {}, "x": None}
     accent_geoms: dict[int, list[int]] = {}
@@ -118,22 +126,24 @@ def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True, 
         return wide_frames[0], None, tracks, orders
     state.update(x=None, finish={})
     # metre labels live on the wide shot; in a small tile they pile up
-    tile_frames, _ = films.simulate(names, onnxs, seconds, size=TILE, cams=tile_cams,
+    tile_frames, _ = films.simulate(names, onnxs, seconds, size=tile, cams=tile_cams,
                               colors=theme.FG, floor_extra=lines_xml(finish, n),
                               before_frame=before, labels=False)  # fmt: skip
     return wide_frames[0], tile_frames, tracks, orders
 
 
-def compose_film(names, wide, tiles, tracks, orders, finish: float):
+def compose_film(names, wide, tiles, tracks, orders, finish: float, film=(H, W)):
+    tile, _, text = layout(*film)
+    w = film[1]
     titles = [objects.RACERS[nm][0].title for nm in names]
     out = []
     for i, f in enumerate(wide):
         order, fin = orders[i]
         t = tracks[0].t[i]
-        f = compose.label(f, "DESK DERBY", "tl", caps=True, color=theme.FG, size=TEXT)
-        f = compose.label(f, f"t {t:5.1f} s", "tr", mono=True, color=theme.FG, size=TEXT)
+        f = compose.label(f, "DESK DERBY", "tl", caps=True, color=theme.FG, size=text)
+        f = compose.label(f, f"t {t:5.1f} s", "tr", mono=True, color=theme.FG, size=text)
         f = compose.label(f, f"finish {finish:.1f} m", "bl", caps=True, color=theme.MUTED,
-                          size=TEXT)  # fmt: skip
+                          size=text)  # fmt: skip
         cells = []
         for k in range(len(names)):
             c = tiles[k][i]
@@ -142,13 +152,13 @@ def compose_film(names, wide, tiles, tracks, orders, finish: float):
                 txt = f"{ORD[place]}  {fin[k]:.1f} s"
             else:
                 txt = f"{tracks[k].dist[i]:+.2f} m"
-            c = compose.label(c, txt, "bl", mono=True, size=TEXT,
+            c = compose.label(c, txt, "bl", mono=True, size=text,
                               color=theme.ACCENT if k == order[0] else theme.FG)  # fmt: skip
             cells.append([c])
         row = compose.grid(cells, cols=len(names), labels=titles, highlight=order[0],
-                           label_size=TEXT)[0]  # fmt: skip
-        row = compose.letterbox(row, (TILE[0], W))
-        frame = np.vstack([f, compose.solid((1, W), theme.LINE), row])
+                           label_size=text)[0]  # fmt: skip
+        row = compose.letterbox(row, (tile[0], w))
+        frame = np.vstack([f, compose.solid((1, w), theme.LINE), row])
         out.append(frame)
     return out
 

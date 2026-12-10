@@ -1,8 +1,8 @@
 """The project's three media files (demo.py calls main):
 
   chart.png  the learning ladder (chart.py)
-  hero.gif   the race's first seconds from one fixed camera over the first metres, all five
-             lanes, leader in ACCENT, a clock and each finisher's place (< 5 MB)
+  hero.gif   the race film (race.py layout) at 960x540: until the fourth racer is home (< 5 MB)
+  run_*.gif  one per racer: its best checkpoint's solo run (films.solo, 10 s)
   long.mp4   title card, the full race film (race.py layout), the chart, end card
 
 Every frame is a CPU replay of the racers' best checkpoints (race.RACE_RUNS, picked by
@@ -18,7 +18,7 @@ import argparse
 import json
 
 import common  # noqa: F401  (headless GL; import before mujoco)
-from common import cards, compose, paths, render, theme, video
+from common import cards, compose, paths, render, video
 
 import numpy as np
 from PIL import Image
@@ -31,33 +31,56 @@ NN = paths.project_number(HERE / "demo.py")
 TITLE = "Desk Derby"
 QUESTION = "Five office objects, their own motors, one PPO recipe: which one learns to race?"
 FINISH = 3.0  # m; set from the CPU evals (data/eval/*/best.json): leaders reach it in 10-15 s
-HERO_S = 13.0  # + a 1 s hold: a 14 s loop; the cabinet finishes at 9.5 s, the next two by 13.7 s
+HERO_S = 15.3  # + a 1 s hold: the cabinet finishes at 9.5 s, the laptop (4th) at 15.1 s
+HERO_SIZE = (540, 960)  # h, w
+HERO_FPS = 10
+RUN_S = 10.0  # s, each racer's solo run (as review_clips/3-full)
+RUN_SIZE = (480, 480)
+RUN_FPS = 10
+
+
+def fixed_cam(d, drivers):
+    # back far enough that the winner stays in frame as it runs on past the line
+    return render.free_camera((2.2, 0.0, 0.3), 6.6, 196.0, -20.0)
 
 
 def hero(quick: bool = False) -> None:
+    """The race film (race.py layout: wide shot over five follow-cam tiles) rendered natively
+    at HERO_SIZE, so its labels stay at 1/40 of the GIF's height."""
     names = list(objects.ORDER)
     onnxs = [race.race_onnx(nm) for nm in names]
-
-    def fixed(d, drivers):
-        return render.free_camera((1.4, 0.0, 0.25), 6.0, 196.0, -21.0)
-
     secs = 4.0 if quick else HERO_S
-    wide, _, tracks, orders = race.race(names, onnxs, FINISH, secs, wide_size=(720, 1280),
-                                        wide_cam=fixed, tiles=False, label_px=None)  # fmt: skip
-    out = []
-    for i, f in enumerate(wide):
-        order, fin = orders[i]
-        f = compose.label(f, "DESK DERBY", "tl", caps=True, color=theme.FG)
-        f = compose.label(f, f"t {tracks[0].t[i]:4.1f} s", "tr", mono=True, color=theme.FG)
-        lines = [f"{race.ORD[p]}  {objects.RACERS[names[k]][0].title.lower():15s}"
-                 f"{fin[k]:5.1f} s" for p, k in enumerate(sorted(fin, key=fin.get))]  # fmt: skip
-        if lines:
-            f = compose.label(f, "\n".join(lines), "bl", mono=True, color=theme.FG)
-        out.append(f)
-    out += video.hold(out[-1], 1.0, films.FPS)
+    # a fixed wide camera over the course (the film's follows the pack): halves the GIF
+    wide, tiles, tracks, orders = race.race(names, onnxs, FINISH, secs, film=HERO_SIZE,
+                                            wide_cam=fixed_cam)  # fmt: skip
+    film = race.compose_film(names, wide, tiles, tracks, orders, FINISH, film=HERO_SIZE)
+    film += video.hold(film[-1], 1.0, films.FPS)
     path = MEDIA / "hero.gif"
-    video.write_gif(path, out, fps=films.FPS, gif_fps=15, width=720)
+    video.write_gif(path, film, fps=films.FPS, gif_fps=HERO_FPS, width=HERO_SIZE[1],
+                    colors=64, dither="none")  # fmt: skip
     print(path, f"{path.stat().st_size / 1e6:.1f} MB")
+
+
+def runs(quick: bool = False) -> None:
+    """media/run_<racer>.gif: each racer alone on its lane, driven by the checkpoint it races
+    with (race.race_onnx), a camera that follows it and the replay's live numbers. The 10 s
+    distances go to data/race/runs.json for the README."""
+    names = list(objects.ORDER)
+    secs = 3.0 if quick else RUN_S
+    res = {}
+    for nm in names:
+        onnx = race.race_onnx(nm)
+        frames, tr, info = films.solo(nm, onnx, secs, size=RUN_SIZE)
+        frames += video.hold(frames[-1], 1.0, films.FPS)
+        path = MEDIA / f"run_{nm}.gif"
+        video.write_gif(path, frames, fps=films.FPS, gif_fps=RUN_FPS, width=RUN_SIZE[1],
+                        colors=64, dither="none")  # fmt: skip
+        res[nm] = {"checkpoint": str(onnx.relative_to(HERE)), "seconds": secs,
+                   "iteration": info.get("iteration"), "env_steps": info.get("env_steps"),
+                   "dist_end_m": tr.dist[-1], "up_end": tr.up[-1]}  # fmt: skip
+        print(path, f"{path.stat().st_size / 1e6:.1f} MB  dist {tr.dist[-1]:+.2f} m")
+    (DATA / "race").mkdir(parents=True, exist_ok=True)
+    (DATA / "race" / "runs.json").write_text(json.dumps(res, indent=1) + "\n")
 
 
 def long(quick: bool = False) -> None:
@@ -90,12 +113,14 @@ def long(quick: bool = False) -> None:
     print(path)
 
 
-def main(quick: bool = False, only: str = "chart,hero,long") -> None:
+def main(quick: bool = False, only: str = "chart,hero,runs,long") -> None:
     parts = only.split(",")
     if "chart" in parts:
         chart.main()
     if "hero" in parts:
         hero(quick)
+    if "runs" in parts:
+        runs(quick)
     if "long" in parts:
         long(quick)
 
@@ -103,6 +128,6 @@ def main(quick: bool = False, only: str = "chart,hero,long") -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
-    ap.add_argument("--only", default="chart,hero,long")
+    ap.add_argument("--only", default="chart,hero,runs,long")
     a = ap.parse_args()
     main(a.quick, a.only)

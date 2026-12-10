@@ -1,7 +1,9 @@
 """11 · desk-derby: five office objects, their own motors, one PPO recipe: which one races fastest?
 
 Writes into media/:
-  hero.gif   the race's first 13 s (and a 1 s hold) from one fixed camera, all five lanes (< 5 MB)
+  hero.gif   the race film at 960x540: a fixed wide shot over a follow-cam tile per racer,
+             until the fourth racer is home (and a 1 s hold)
+  run_*.gif  one per racer: its race checkpoint alone on its lane for 10 s
   long.mp4   title, the full race (wide shot + a follow-cam tile per racer), the chart, end card
   chart.png  the learning ladder: each racer's 20 s distance at every checkpoint
 
@@ -22,7 +24,7 @@ from experiments.core import objects
 from experiments.core.paths import DATA
 from experiments.race import media, race
 
-REQUIRED = paths.REQUIRED_MEDIA
+REQUIRED = (*paths.REQUIRED_MEDIA, *(f"run_{nm}.gif" for nm in objects.ORDER))
 
 
 def main() -> None:
