@@ -101,14 +101,20 @@ def checkpoint_info(onnx: Path) -> dict:
 
 def simulate(names, onnxs, seconds: float, *, size=(720, 720), cams=None, colors=None,
              on_frame=None, yaws=None, floor_extra: str = "", before_frame=None,
-             labels: bool = True, label_px: int | None = None):  # fmt: skip
+             labels: bool = True, label_px: int | None = None, look: str | None = None,
+             overlay=None):  # fmt: skip
     """Run racers (in lanes when several) for `seconds`, rendering FPS frames per second from
     each camera in `cams` (a list of callables (data, drivers) -> MjvCamera). `before_frame`
     (model, data, drivers) runs before each frame is rendered (live recolouring);
-    `floor_extra` is worldbody XML (a finish line). Returns (frames per camera, tracks)."""
-    m = world.build(names, yaws=yaws, floor_extra=floor_extra)
+    `floor_extra` is worldbody XML (a finish line). `look` (world.LOOKS) films the racers with
+    their detail parts and materials instead of `colors`; `overlay` (frame, cam, model, data,
+    drivers) -> frame draws on each rendered frame. Returns (frames per camera, tracks)."""
+    m = world.build(names, yaws=yaws, floor_extra=floor_extra, look=look)
     y_edge = world.lane_edges(len(names))[:: len(names)]  # the two outer lane edges
-    world.paint(m, colors if colors is not None else theme.ACCENT)
+    if look is None:
+        world.paint(m, colors if colors is not None else theme.ACCENT)
+    else:
+        world.paint(m, look=look, names=names)
     d = mujoco.MjData(m)
     world.reset(m, d, names)
     n = len(names)
@@ -128,9 +134,13 @@ def simulate(names, onnxs, seconds: float, *, size=(720, 720), cams=None, colors
                 before_frame(m, d, drivers)
             for c, r in zip(cams, rs, strict=True):
                 cam = c(d, drivers)
+                if look is not None:
+                    world.aim_lights(m, d, cam.lookat, max(1.5, 1.2 * cam.distance))
                 f = r.render(d, cam)
                 if labels:
                     f = metre_labels(f, cam, m.vis.global_.fovy, y_edge, label_px)
+                if overlay:
+                    f = overlay(f, cam, m, d, drivers)
                 frames[cams.index(c)].append(f)
             for dr, tr in zip(drivers, tracks, strict=True):
                 tr.t.append(d.time)
@@ -180,10 +190,12 @@ def stats_overlay(frames, tr: Track, title: str, steps: str = "", accent: bool =
     return out
 
 
-def solo(name: str, onnx, seconds: float = 10.0, size=(720, 720), title: str | None = None):
+def solo(name: str, onnx, seconds: float = 10.0, size=(720, 720), title: str | None = None,
+         look: str | None = None):  # fmt: skip
     onnx = Path(onnx) if onnx else None
     info = checkpoint_info(onnx) if onnx else {}
-    frames, tracks = simulate([name], [onnx], seconds, size=size, cams=[follow_cam(name)])
+    frames, tracks = simulate([name], [onnx], seconds, size=size, cams=[follow_cam(name)],
+                              look=look)  # fmt: skip
     label = title or objects.RACERS[name][0].title
     steps = steps_label(info.get("env_steps")) if info else "untrained"
     if info and info.get("iteration") == 0:
@@ -207,10 +219,11 @@ def main() -> None:
     p.add_argument("--onnx", nargs="+", required=True)
     p.add_argument("--seconds", type=float, default=10.0)
     p.add_argument("--out", required=True)
+    p.add_argument("--look", choices=world.LOOKS, help="solo: film with detail parts/materials")
     a = p.parse_args()
     out = HERE / a.out
     if a.mode == "solo":
-        frames, tr, _ = solo(a.racer, HERE / a.onnx[0], a.seconds)
+        frames, tr, _ = solo(a.racer, HERE / a.onnx[0], a.seconds, look=a.look)
         print(f"{a.racer}: dist {tr.dist[-1]:+.3f} m after {tr.t[-1]:.1f} s, up {tr.up[-1]:+.2f}")
     else:
         frames, (ta, tb), _ = before_after(a.racer, HERE / a.onnx[0], HERE / a.onnx[1],

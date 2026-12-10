@@ -2,10 +2,10 @@
 
 uv run python -m common.styleguide   (make styleguide)  ->  common/assets/styleguide.png
 
-Every component the kit draws: tokens, type, a title card, labels over a themed MuJoCo
-scene, a HUD panel column (one panel lit), grid tiles (one tile lit), a line chart with end
-labels, a sequential heatmap. The numbers on it are illustrative placeholders for layout,
-labelled as such; no project's measurement appears here.
+Every component the kit draws: tokens, the object materials (props only), type, a title
+card, labels over a themed MuJoCo scene, a HUD panel column (one panel lit), grid tiles (one
+tile lit), a line chart with end labels, a sequential heatmap. The numbers on it are
+illustrative placeholders for layout, labelled as such; no project's measurement appears here.
 """
 
 from pathlib import Path
@@ -122,7 +122,7 @@ def _heatmap(h: int, w: int) -> np.ndarray:
 
 
 def build() -> np.ndarray:
-    H = 3200
+    H = 3500
     img = Image.fromarray(compose.solid((H, W)))
     d = ImageDraw.Draw(img)
     x, y = PAD, PAD
@@ -172,6 +172,19 @@ def build() -> np.ndarray:
             fill=theme.rgb(theme.MUTED),
         )
     y += 220
+
+    # object materials: props in a 3D scene only
+    y = _section(d, x, y, "Object materials · props in a 3D scene only, never overlays or text")
+    mats = list(theme.OBJECT_MATERIALS.items())
+    mw = (W - 2 * PAD - (len(mats) - 1) * 12) // len(mats)
+    for k, (name, c) in enumerate(mats):
+        cx = x + k * (mw + 12)
+        d.rectangle((cx, y, cx + mw, y + 80), fill=theme.rgb(c), outline=theme.rgb(theme.LINE))
+        for j, word in enumerate(name.split("_")):  # "steel_dark" on two lines
+            d.text((cx, y + 92 + 26 * j), word, font=theme.font(20, mono=True),
+                   fill=theme.rgb(theme.FG))  # fmt: skip
+        d.text((cx, y + 148), c, font=theme.font(20, mono=True), fill=theme.rgb(theme.MUTED))
+    y += 200
 
     # type
     y = _section(d, x, y, "Type")

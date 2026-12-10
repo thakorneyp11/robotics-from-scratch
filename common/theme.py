@@ -9,6 +9,7 @@ Neutral black, hairlines instead of boxes, square corners, one orange accent.
 - MUTED   secondary text, ticks, baselines, file paths (mono)
 - ACCENT  the one thing to look at in a frame
 - BAD     explicit failure only (a fall, a crash)
+OBJECT_MATERIALS (below) colour props in a 3D scene only, never overlays, charts or text.
 Live numbers and small labels are mono (labels uppercase); sentences and titles are sans.
 This file is the only place in the repo that holds a colour literal (tests/test_style.py).
 """
@@ -29,6 +30,25 @@ MUTED = "#7D8085"
 ACCENT = "#FF6B35"
 BAD = "#E5484D"
 FLOOR_LINE = "#1D1F22"  # the scene floor's grid lines (common/scene.py)
+# Object materials: the one exception to the palette, for props and objects in a 3D scene only
+# (11's racers: cardboard, a laptop, a chair, a steel cabinet, a stapler). Muted and darker
+# than ACCENT and BAD, so an object never reads as the highlight or a failure. Overlays, charts,
+# cards and text keep the tokens above. Opt-in: nothing in common/ uses them by default.
+OBJECT_MATERIALS = {
+    "cardboard": "#A58B65",
+    "cardboard_edge": "#7E6A4E",
+    "tape": "#B0A07F",
+    "paper": "#C9C7C0",
+    "aluminium": "#A2A5A9",
+    "aluminium_dark": "#55585D",
+    "screen": "#101215",
+    "plastic": "#3B3E43",
+    "fabric": "#4E5F73",
+    "chrome": "#BEC1C4",
+    "steel": "#8A9198",
+    "steel_dark": "#50555B",
+    "red": "#8A3A33",
+}
 # Retired: one accent per frame. Kept as an alias only until 01-duck-brain's ~55 uses are
 # migrated one by one (design requirements 4.1); new code must not use it.
 ACCENT_2 = FG

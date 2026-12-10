@@ -2,12 +2,12 @@
 
 ![hero](media/hero.gif)
 
-*The race, replayed on the CPU: a fixed wide shot over the 3.0 m course, a camera following each racer below, the leader in orange. It runs until the fourth racer is home (15.1 s).*
+*The race, replayed on the CPU: a fixed wide shot over the 3.0 m course, a camera following each racer below, an orange marker over the leader. It runs until the fourth racer is home (15.1 s).*
 
 **Question:** five office objects, each moved only by its own motors (a laptop lid, a chair's seat and backrest, a stapler arm, a filing cabinet's drawers, a cardboard box's flaps), all trained with the same PPO recipe. Which one learns to race fastest down a lane?
 
 **Build:**
-- **The racers** are MJCF built from primitives by `experiments/core/objects.py` (written to `assets/mjcf/`). Each motor is a model input, not something learned:
+- **The racers** are MJCF built from primitives by `experiments/core/objects.py` (written to `assets/mjcf/`). The films add visual-only detail parts (a keyboard, drawer handles, armrests: no mass, no contact) and muted material colours; the physics is the same model. Each motor is a model input, not something learned:
 
 | racer | mass | motors |
 |---|---|---|
