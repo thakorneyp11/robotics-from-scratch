@@ -67,11 +67,12 @@ def checkpoint_info(onnx: Path) -> dict:
 
 
 def simulate(names, onnxs, seconds: float, *, size=(720, 720), cams=None, colors=None,
-             on_frame=None, yaws=None):  # fmt: skip
+             on_frame=None, yaws=None, floor_extra: str = "", before_frame=None):  # fmt: skip
     """Run racers (in lanes when several) for `seconds`, rendering FPS frames per second from
-    each camera in `cams` (a list of callables (data) -> MjvCamera). Returns (frames per
-    camera, tracks per racer)."""
-    m = world.build(names, yaws=yaws)
+    each camera in `cams` (a list of callables (data, drivers) -> MjvCamera). `before_frame`
+    (model, data, drivers) runs before each frame is rendered (live recolouring);
+    `floor_extra` is worldbody XML (a finish line). Returns (frames per camera, tracks)."""
+    m = world.build(names, yaws=yaws, floor_extra=floor_extra)
     world.paint(m, colors if colors is not None else theme.ACCENT)
     d = mujoco.MjData(m)
     world.reset(m, d, names)
@@ -88,6 +89,8 @@ def simulate(names, onnxs, seconds: float, *, size=(720, 720), cams=None, colors
     step = 0
     try:
         for i in range(round(seconds * FPS)):
+            if before_frame:
+                before_frame(m, d, drivers)
             for c, r in zip(cams, rs, strict=True):
                 frames[cams.index(c)].append(r.render(d, c(d, drivers)))
             for dr, tr in zip(drivers, tracks, strict=True):
