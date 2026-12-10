@@ -134,15 +134,18 @@ STAPLER_XML = _mujoco(
 
 # --- filing cabinet ----------------------------------------------------------------------------
 # An empty steel 3-drawer cabinet: 0.47 W x 0.62 D x 1.0 H m, 30.5 kg (shell 20, drawers 3.5
-# each). Drawers slide out of the front (+x) up to 0.45 m, pushed by +/-60 N each.
+# each). Drawers slide out of the front (+x) up to 0.45 m. DRAWER_N: the drawer motor force,
+# a model input. It was +/-60 N for the pilot and the first full run (race_filing_cabinet_*_s42),
+# which never learned to move on the CPU replay; the owner chose +/-150 N for the retrain.
+DRAWER_N = 150.0
 _DRAWER_Z = (0.17, 0.5, 0.83)
 CABINET = Racer(
     name="filing_cabinet",
     title="Filing cabinet",
-    joints=[Joint(f"drawer{i}", "position", 0.0, 0.45, 60.0, rest=0.0) for i in range(3)],
+    joints=[Joint(f"drawer{i}", "position", 0.0, 0.45, DRAWER_N, rest=0.0) for i in range(3)],
     spawn_z=0.0,
     inputs={"mass": "30.5 kg (shell 20, three drawers 3.5 each)",
-            "size": "0.47 x 0.62 x 1.0 m", "motor": "3 drawer slides 0-0.45 m, +/-60 N each"},
+            "size": "0.47 x 0.62 x 1.0 m", "motor": f"3 drawer slides 0-0.45 m, +/-{DRAWER_N:.0f} N each (was +/-60 N)"},
     nconmax=48,
 )  # fmt: skip
 _drawers = "\n".join(
@@ -164,7 +167,7 @@ CABINET_XML = _mujoco(
     </body>""",
     "\n".join(
         f'    <position name="drawer{i}" joint="drawer{i}" kp="600" kv="60" ctrlrange="0 0.45" '
-        f'forcerange="-60 60"/>'
+        f'forcerange="-{DRAWER_N:.0f} {DRAWER_N:.0f}"/>'
         for i in range(3)
     ),
 )

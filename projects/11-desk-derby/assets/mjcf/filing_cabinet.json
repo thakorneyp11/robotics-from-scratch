@@ -7,7 +7,7 @@
    "control": "position",
    "lo": 0.0,
    "hi": 0.45,
-   "effort": 60.0,
+   "effort": 150.0,
    "rest": 0.0
   },
   {
@@ -15,7 +15,7 @@
    "control": "position",
    "lo": 0.0,
    "hi": 0.45,
-   "effort": 60.0,
+   "effort": 150.0,
    "rest": 0.0
   },
   {
@@ -23,7 +23,7 @@
    "control": "position",
    "lo": 0.0,
    "hi": 0.45,
-   "effort": 60.0,
+   "effort": 150.0,
    "rest": 0.0
   }
  ],
@@ -36,7 +36,7 @@
  "inputs": {
   "mass": "30.5 kg (shell 20, three drawers 3.5 each)",
   "size": "0.47 x 0.62 x 1.0 m",
-  "motor": "3 drawer slides 0-0.45 m, +/-60 N each"
+  "motor": "3 drawer slides 0-0.45 m, +/-150 N each (was +/-60 N)"
  },
  "nconmax": 48
 }

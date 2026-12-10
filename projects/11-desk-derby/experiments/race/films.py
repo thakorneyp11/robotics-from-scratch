@@ -21,6 +21,7 @@ import common  # noqa: F401  (headless GL; import before mujoco)
 from common import compose, render, theme, video
 
 import mujoco
+import numpy as np
 
 from ..core import objects, world
 from ..core.paths import HERE
@@ -34,6 +35,38 @@ VIEW = {  # lookat height, distance, elevation per racer (camera follows x)
     "filing_cabinet": (0.55, 3.8, -14),
     "cardboard_box": (0.2, 2.1, -22),
 }
+
+
+def project(cam, fovy: float, size, pts):
+    """Pixel (x, y) of world points seen from a free camera, None where behind it."""
+    h, w = size
+    az, el = np.deg2rad(cam.azimuth), np.deg2rad(cam.elevation)
+    f = np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)])
+    eye = np.array(cam.lookat) - cam.distance * f
+    r = np.cross(f, [0, 0, 1.0])
+    r /= np.linalg.norm(r)
+    u = np.cross(r, f)
+    k = (h / 2) / np.tan(np.deg2rad(fovy) / 2)
+    out = []
+    for p in pts:
+        v = np.asarray(p, float) - eye
+        z = v @ f
+        out.append(None if z < 0.05 else (w / 2 + k * (v @ r) / z, h / 2 - k * (v @ u) / z))
+    return out
+
+
+def metre_labels(frame, cam, fovy: float, y_edges):
+    """'1 m', '2 m', ... beside the metre lines (world.markers_xml), at the outer lane edges
+    (whichever is in frame)."""
+    h, w = frame.shape[:2]
+    ms = [m for m in range(1, world.MARK_TO + 1) for _ in y_edges]
+    pts = [(m, y, 0.0) for m in range(1, world.MARK_TO + 1) for y in y_edges]
+    for m, xy in zip(ms, project(cam, fovy, (h, w), pts), strict=True):
+        if xy is None or not (20 < xy[0] < w - 60 and h * 0.12 < xy[1] < h - 30):
+            continue
+        frame = compose.label(frame, f"{m} m", (int(xy[0]) + 6, int(xy[1]) - 4), mono=True,
+                              color=theme.FG, size=max(18, h // 32))  # fmt: skip
+    return frame
 
 
 @dataclass
@@ -67,12 +100,14 @@ def checkpoint_info(onnx: Path) -> dict:
 
 
 def simulate(names, onnxs, seconds: float, *, size=(720, 720), cams=None, colors=None,
-             on_frame=None, yaws=None, floor_extra: str = "", before_frame=None):  # fmt: skip
+             on_frame=None, yaws=None, floor_extra: str = "", before_frame=None,
+             labels: bool = True):  # fmt: skip
     """Run racers (in lanes when several) for `seconds`, rendering FPS frames per second from
     each camera in `cams` (a list of callables (data, drivers) -> MjvCamera). `before_frame`
     (model, data, drivers) runs before each frame is rendered (live recolouring);
     `floor_extra` is worldbody XML (a finish line). Returns (frames per camera, tracks)."""
     m = world.build(names, yaws=yaws, floor_extra=floor_extra)
+    y_edge = world.lane_edges(len(names))[:: len(names)]  # the two outer lane edges
     world.paint(m, colors if colors is not None else theme.ACCENT)
     d = mujoco.MjData(m)
     world.reset(m, d, names)
@@ -92,7 +127,11 @@ def simulate(names, onnxs, seconds: float, *, size=(720, 720), cams=None, colors
             if before_frame:
                 before_frame(m, d, drivers)
             for c, r in zip(cams, rs, strict=True):
-                frames[cams.index(c)].append(r.render(d, c(d, drivers)))
+                cam = c(d, drivers)
+                f = r.render(d, cam)
+                if labels:
+                    f = metre_labels(f, cam, m.vis.global_.fovy, y_edge)
+                frames[cams.index(c)].append(f)
             for dr, tr in zip(drivers, tracks, strict=True):
                 tr.t.append(d.time)
                 tr.dist.append(dr.progress(d))

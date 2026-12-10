@@ -31,9 +31,9 @@
     </body>
   </worldbody>
   <actuator>
-    <position name="drawer0" joint="drawer0" kp="600" kv="60" ctrlrange="0 0.45" forcerange="-60 60"/>
-    <position name="drawer1" joint="drawer1" kp="600" kv="60" ctrlrange="0 0.45" forcerange="-60 60"/>
-    <position name="drawer2" joint="drawer2" kp="600" kv="60" ctrlrange="0 0.45" forcerange="-60 60"/>
+    <position name="drawer0" joint="drawer0" kp="600" kv="60" ctrlrange="0 0.45" forcerange="-150 150"/>
+    <position name="drawer1" joint="drawer1" kp="600" kv="60" ctrlrange="0 0.45" forcerange="-150 150"/>
+    <position name="drawer2" joint="drawer2" kp="600" kv="60" ctrlrange="0 0.45" forcerange="-150 150"/>
   </actuator>
 
 </mujoco>

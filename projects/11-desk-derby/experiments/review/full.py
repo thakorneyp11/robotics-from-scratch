@@ -27,10 +27,11 @@ def main() -> None:
     p.add_argument("--racer", required=True, choices=objects.ORDER)
     p.add_argument("--kind", default="full")
     p.add_argument("--seconds", type=float, default=10.0)
+    p.add_argument("--seed", type=int, default=42)
     a = p.parse_args()
     out = REVIEW / "3-full"
     out.mkdir(parents=True, exist_ok=True)
-    run = run_dir(a.racer, a.kind)
+    run = run_dir(a.racer, a.kind, a.seed)
     rows = cpu_eval.evaluate(run)
     best = max(rows, key=lambda r: r["dist_mean"])
     first, top = run / rows[0]["onnx"], run / best["onnx"]

@@ -18,6 +18,39 @@ import numpy as np
 from .paths import MJCF
 
 LANE_W = 1.6  # m between lane centres (the chair is 0.7 m across, the cabinet 0.47 m)
+# The series floor (BG with FLOOR_LINE hairlines) hides motion on a dark sky: here the floor is
+# a lifted LINE grey with MUTED grid lines, and every metre along the track gets an FG line across
+# the lanes (films label them), lane edges an FG line along x.
+FLOOR_FILL, FLOOR_GRID, MARK = theme.LINE, theme.MUTED, theme.FG
+MARK_TO = 12  # metre lines from 1 to MARK_TO m
+
+
+def visible_floor(spec: mujoco.MjSpec) -> None:
+    def rgb(c):
+        return list(theme.rgba01(c)[:3])
+
+    for t in spec.textures:
+        if t.name == "grid":
+            t.rgb1, t.rgb2, t.markrgb = rgb(FLOOR_FILL), rgb(FLOOR_FILL), rgb(FLOOR_GRID)
+            t.width = t.height = 96  # a 1-texel edge is then ~1/48 of a cell: lines survive mipmaps
+
+
+def lane_edges(n: int) -> list[float]:
+    return [(k - n / 2) * LANE_W for k in range(n + 1)]
+
+
+def markers_xml(n: int) -> str:
+    """Metre lines across the lanes and lane-edge lines along them, flat on the floor and
+    without contact."""
+    rgba = " ".join(f"{v:.4f}" for v in theme.rgba01(MARK))
+    half = n * LANE_W / 2
+    g = f'type="box" contype="0" conaffinity="0" rgba="{rgba}"'
+    out = [f'<geom name="mark_{m}m" pos="{m} 0 0.0004" size="0.006 {half} 0.0003" {g}/>'
+           for m in range(1, MARK_TO + 1)]  # fmt: skip
+    mid = (MARK_TO - 1) / 2
+    out += [f'<geom name="edge_{i}" pos="{mid} {y} 0.0004" size="{mid + 1} 0.004 0.0003" {g}/>'
+            for i, y in enumerate(lane_edges(n))]  # fmt: skip
+    return "\n".join(out)
 
 
 def meta(name: str) -> dict:
@@ -33,14 +66,16 @@ def lane_y(k: int, n: int) -> float:
 
 
 def build(names, *, lanes: bool = True, yaws=None, positions=None,
-          floor_extra: str = "") -> mujoco.MjModel:  # fmt: skip
+          floor_extra: str = "", markers: bool = True) -> mujoco.MjModel:  # fmt: skip
     """A themed world with each racer attached under a frame at its spawn pose. Prefix
     `r{k}_` per racer. `positions[k]` = (x, y) overrides the lane layout."""
-    world = mujoco.MjSpec.from_string(scene.themed(floor_extra, model_name="desk_derby"))
+    n = len(names)
+    marks = markers_xml(n if lanes else 1) if markers else ""
+    world = mujoco.MjSpec.from_string(scene.themed(marks + floor_extra, model_name="desk_derby"))
+    visible_floor(world)
     world.option.timestep = 0.002
     world.option.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
     world.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
-    n = len(names)
     for k, name in enumerate(names):
         m = meta(name)
         x, y = positions[k] if positions is not None else (0.0, lane_y(k, n) if lanes else 0.0)
