@@ -39,12 +39,13 @@
   - The chair works its seat and backrest and rolls on its casters.
   - The laptop flaps its lid and scoots.
   - The box beats its flaps and shuffles.
-- **Most of the learning is early.** The laptop, chair and cabinet reach at least 90 % of their best distance by iteration 100 (9.8M env steps); the stapler reaches 84 % and the box 51 %. The laptop and the cabinet peak early (iterations 100 and 200) and then lose 9 % and 12 % by iteration 1499 as the cost terms smooth their motion. See `media/chart.png`.
+- **Most of the learning is early.** The laptop, chair and cabinet reach at least 90 % of their best distance by iteration 100 (9.9M env steps); the stapler reaches 84 % and the box 51 %. The laptop and the cabinet peak early (iterations 100 and 200) and then lose 9 % and 12 % by iteration 1499 as the cost terms smooth their motion. See `media/chart.png`.
 
 ![chart](media/chart.png)
 
 **Surprise:** one motor number decided the race.
-- **At ±60 N per drawer**, the cabinet's full run never learned to move on the CPU: every checkpoint ends between −0.34 and +0.08 m after 20 s, and from iteration 1100 it sits still. Its GPU training reward was small but not zero (about 0.22 by the end), so whatever it found there did not carry over to the CPU replay.
+- **At ±60 N per drawer**, the cabinet's full run never learned to move on the CPU: every checkpoint ends between −0.34 and +0.08 m after 20 s, and from iteration 1100 it sits still. Its GPU training reward was small but not zero (about 0.22 by the end). Why that does not show in the CPU replay was not tested: the GPU sim, or the friction and motor-strength randomisation in training, could each explain it.
+  These ±60 N numbers were measured before commit `a38b6e2` raised the motor force; replaying that run at a later commit loads the ±150 N model and gives different numbers (`data/eval/race_filing_cabinet_full_s42/` holds the original eval).
 - **At ±150 N** (the only change, to the cabinet's model only), it covered 5.88 m in 20 s by iteration 100 and won. Three drawers at full force push hard enough on the 30.5 kg shell to beat the floor's grip.
 - **The box's first full run collapsed to standing still.** Its action noise fell from 0.99 to 0.015 by iteration 150, and its progress reward stayed at 0.000 for all 1500 iterations. A second run with the same config and seed 43 learned to move (1.06 m in 20 s), and the race uses that one. The pilot (seed 42, 200 iterations) had moved 0.53 m in 10 s, so the task was learnable; the full run just fell into the do-nothing optimum.
 

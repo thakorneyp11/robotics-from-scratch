@@ -29,6 +29,7 @@ from . import films
 W, H = 1920, 1080
 TILE = (376, 383)  # h, w: five tiles and four hairlines fill 1919 px
 WIDE = (H - TILE[0] - 1, W)
+TEXT = H // 40 + 1  # px: every label in the 1080 film, at the style floor (1/40 of H) or above
 ORD = ("1ST", "2ND", "3RD", "4TH", "5TH")
 
 
@@ -65,7 +66,8 @@ def lines_xml(finish: float, n: int) -> str:
 
 
 def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True, *,
-         wide_size=WIDE, wide_cam=None, tiles: bool = True):  # fmt: skip
+         wide_size=WIDE, wide_cam=None, tiles: bool = True,
+         label_px: int | None = TEXT):  # fmt: skip
     """The rollout filmed: a wide shot (following the pack, or `wide_cam`) and, with `tiles`,
     a follow-cam tile per racer. Returns (wide frames, tiles or None, tracks, orders)."""
     n = len(names)
@@ -110,7 +112,8 @@ def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True, 
     wide_frames, tracks = films.simulate(names, onnxs, seconds, size=wide_size,
                                          cams=[wide_cam or wide],
                                          colors=theme.FG, floor_extra=lines_xml(finish, n),
-                                         before_frame=before, on_frame=record)  # fmt: skip
+                                         before_frame=before, on_frame=record,
+                                         label_px=label_px)  # fmt: skip
     if not tiles:
         return wide_frames[0], None, tracks, orders
     state.update(x=None, finish={})
@@ -127,9 +130,10 @@ def compose_film(names, wide, tiles, tracks, orders, finish: float):
     for i, f in enumerate(wide):
         order, fin = orders[i]
         t = tracks[0].t[i]
-        f = compose.label(f, "DESK DERBY", "tl", caps=True, color=theme.FG)
-        f = compose.label(f, f"t {t:5.1f} s", "tr", mono=True, color=theme.FG)
-        f = compose.label(f, f"finish {finish:.1f} m", "bl", caps=True, color=theme.MUTED)
+        f = compose.label(f, "DESK DERBY", "tl", caps=True, color=theme.FG, size=TEXT)
+        f = compose.label(f, f"t {t:5.1f} s", "tr", mono=True, color=theme.FG, size=TEXT)
+        f = compose.label(f, f"finish {finish:.1f} m", "bl", caps=True, color=theme.MUTED,
+                          size=TEXT)  # fmt: skip
         cells = []
         for k in range(len(names)):
             c = tiles[k][i]
@@ -138,10 +142,11 @@ def compose_film(names, wide, tiles, tracks, orders, finish: float):
                 txt = f"{ORD[place]}  {fin[k]:.1f} s"
             else:
                 txt = f"{tracks[k].dist[i]:+.2f} m"
-            c = compose.label(c, txt, "bl", mono=True,
+            c = compose.label(c, txt, "bl", mono=True, size=TEXT,
                               color=theme.ACCENT if k == order[0] else theme.FG)  # fmt: skip
             cells.append([c])
-        row = compose.grid(cells, cols=len(names), labels=titles, highlight=order[0])[0]
+        row = compose.grid(cells, cols=len(names), labels=titles, highlight=order[0],
+                           label_size=TEXT)[0]  # fmt: skip
         row = compose.letterbox(row, (TILE[0], W))
         frame = np.vstack([f, compose.solid((1, W), theme.LINE), row])
         out.append(frame)

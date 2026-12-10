@@ -31,7 +31,7 @@ NN = paths.project_number(HERE / "demo.py")
 TITLE = "Desk Derby"
 QUESTION = "Five office objects, their own motors, one PPO recipe: which one learns to race?"
 FINISH = 3.0  # m; set from the CPU evals (data/eval/*/best.json): leaders reach it in 10-15 s
-HERO_S = 16.0
+HERO_S = 13.0  # + a 1 s hold: a 14 s loop; the cabinet finishes at 9.5 s, the next two by 13.7 s
 
 
 def hero(quick: bool = False) -> None:
@@ -43,7 +43,7 @@ def hero(quick: bool = False) -> None:
 
     secs = 4.0 if quick else HERO_S
     wide, _, tracks, orders = race.race(names, onnxs, FINISH, secs, wide_size=(720, 1280),
-                                        wide_cam=fixed, tiles=False)  # fmt: skip
+                                        wide_cam=fixed, tiles=False, label_px=None)  # fmt: skip
     out = []
     for i, f in enumerate(wide):
         order, fin = orders[i]

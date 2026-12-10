@@ -55,7 +55,7 @@ def project(cam, fovy: float, size, pts):
     return out
 
 
-def metre_labels(frame, cam, fovy: float, y_edges):
+def metre_labels(frame, cam, fovy: float, y_edges, size: int | None = None):
     """'1 m', '2 m', ... beside the metre lines (world.markers_xml), at the outer lane edges
     (whichever is in frame)."""
     h, w = frame.shape[:2]
@@ -65,7 +65,7 @@ def metre_labels(frame, cam, fovy: float, y_edges):
         if xy is None or not (20 < xy[0] < w - 60 and h * 0.12 < xy[1] < h - 30):
             continue
         frame = compose.label(frame, f"{m} m", (int(xy[0]) + 6, int(xy[1]) - 4), mono=True,
-                              color=theme.FG, size=max(18, h // 32))  # fmt: skip
+                              color=theme.FG, size=size or max(18, h // 32))  # fmt: skip
     return frame
 
 
@@ -101,7 +101,7 @@ def checkpoint_info(onnx: Path) -> dict:
 
 def simulate(names, onnxs, seconds: float, *, size=(720, 720), cams=None, colors=None,
              on_frame=None, yaws=None, floor_extra: str = "", before_frame=None,
-             labels: bool = True):  # fmt: skip
+             labels: bool = True, label_px: int | None = None):  # fmt: skip
     """Run racers (in lanes when several) for `seconds`, rendering FPS frames per second from
     each camera in `cams` (a list of callables (data, drivers) -> MjvCamera). `before_frame`
     (model, data, drivers) runs before each frame is rendered (live recolouring);
@@ -130,7 +130,7 @@ def simulate(names, onnxs, seconds: float, *, size=(720, 720), cams=None, colors
                 cam = c(d, drivers)
                 f = r.render(d, cam)
                 if labels:
-                    f = metre_labels(f, cam, m.vis.global_.fovy, y_edge)
+                    f = metre_labels(f, cam, m.vis.global_.fovy, y_edge, label_px)
                 frames[cams.index(c)].append(f)
             for dr, tr in zip(drivers, tracks, strict=True):
                 tr.t.append(d.time)

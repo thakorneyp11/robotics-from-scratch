@@ -1,7 +1,7 @@
 """11 · desk-derby: five office objects, their own motors, one PPO recipe: which one races fastest?
 
 Writes into media/:
-  hero.gif   the race's first 16 s from one fixed camera, all five lanes (< 5 MB)
+  hero.gif   the race's first 13 s (and a 1 s hold) from one fixed camera, all five lanes (< 5 MB)
   long.mp4   title, the full race (wide shot + a follow-cam tile per racer), the chart, end card
   chart.png  the learning ladder: each racer's 20 s distance at every checkpoint
 

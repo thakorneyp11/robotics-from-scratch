@@ -27,8 +27,11 @@ CKPTS = (
      "4096 parallel envs, replayed on the CPU for 10 s from the last checkpoint."),
     ("3-full", "3 · Full runs", "1500 iterations per racer. Every 100th checkpoint is "
      "replayed on the CPU at 7 spawn angles; the best one is filmed alone and next to "
-     "iteration 0."),
-    ("4-race", "4 · The race", "All five in their own lanes, each on its best checkpoint."),
+     "iteration 0. The filing cabinet's race run (full150) uses ±150 N drawer motors, a "
+     "model input changed after its ±60 N run (full_s42) never moved; the box races on its "
+     "seed-43 run after the seed-42 run collapsed to standing still."),
+    ("4-race", "4 · The race", "All five in their own lanes, each on its best checkpoint. The filing cabinet "
+     "runs on ±150 N drawer motors (was ±60 N)."),
     ("5-media", "5 · Project media", "What `make demo P=11-desk-derby` writes to media/: the "
      "hero GIF, the long cut and the chart."),
 )  # fmt: skip
