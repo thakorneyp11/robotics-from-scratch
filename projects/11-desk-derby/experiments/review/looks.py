@@ -30,8 +30,13 @@ from ..race import films, race
 
 OUT = REVIEW / "5-looks"
 CELL = 600
-# a pose that shows the moving parts: lid open, arm lifted, the middle drawer out
-POSE = {"laptop": {"lid": 1.9}, "stapler": {"arm": 0.35}, "filing_cabinet": {"drawer1": 0.25}}
+# a pose that shows the moving parts: lid open, arm lifted, the middle drawer out, flaps flared
+POSE = {
+    "laptop": {"lid": 1.9},
+    "stapler": {"arm": 0.35},
+    "filing_cabinet": {"drawer1": 0.25},
+    "cardboard_box": {f"flap_{s}": 2.1 for s in ("front", "back", "left", "right")},
+}
 ROWS = ((None, "current"), ("detail", "level 1"), ("material", "level 1+2"))
 
 

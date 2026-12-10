@@ -1,7 +1,7 @@
 """The project's three media files (demo.py calls main):
 
   chart.png  the learning ladder (chart.py)
-  hero.gif   the race film (race.py layout) at 960x540: until the fourth racer is home (< 5 MB)
+  hero.gif   the race film (race.py layout) at 960x540: until the fourth racer is home (~6 MB)
   run_*.gif  one per racer: its best checkpoint's solo run (films.solo, 10 s)
   long.mp4   title card, the full race film (race.py layout), the chart, end card
 
