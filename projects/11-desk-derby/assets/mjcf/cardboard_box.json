@@ -1,0 +1,50 @@
+{
+ "name": "cardboard_box",
+ "title": "Cardboard box",
+ "joints": [
+  {
+   "name": "flap_front",
+   "control": "position",
+   "lo": 0.0,
+   "hi": 4.537856055185257,
+   "effort": 0.3,
+   "rest": 1.5707963267948966
+  },
+  {
+   "name": "flap_back",
+   "control": "position",
+   "lo": 0.0,
+   "hi": 4.537856055185257,
+   "effort": 0.3,
+   "rest": 1.5707963267948966
+  },
+  {
+   "name": "flap_left",
+   "control": "position",
+   "lo": 0.0,
+   "hi": 4.537856055185257,
+   "effort": 0.3,
+   "rest": 1.5707963267948966
+  },
+  {
+   "name": "flap_right",
+   "control": "position",
+   "lo": 0.0,
+   "hi": 4.537856055185257,
+   "effort": 0.3,
+   "rest": 1.5707963267948966
+  }
+ ],
+ "spawn_z": 0.0,
+ "spawn_euler": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "inputs": {
+  "mass": "0.61 kg (body 0.45, four flaps 0.04 each)",
+  "size": "0.40 x 0.30 x 0.30 m",
+  "motor": "4 flap hinges 0-260 deg from closed, +/-0.3 N m each"
+ },
+ "nconmax": 48
+}

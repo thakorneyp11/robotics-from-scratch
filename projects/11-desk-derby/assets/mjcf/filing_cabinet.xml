@@ -1,0 +1,39 @@
+<mujoco model="filing_cabinet">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic"/>
+  <default>
+    <geom rgba="0.6 0.6 0.6 1" condim="3" priority="1"/>
+    <joint armature="0.0005" damping="0.01"/>
+  </default>
+  <worldbody>
+    <body name="base" pos="0 0 0">
+      <freejoint name="root"/>
+      <geom name="shell" type="box" size="0.31 0.235 0.5" pos="0 0 0.5" mass="20"
+            friction="0.5 0.005 0.0001"/>
+      <body name="drawer0" pos="0 0 0.17">
+        <joint name="drawer0" type="slide" axis="1 0 0" range="0 0.45"/>
+        <geom name="drawer0_box" type="box" size="0.28 0.21 0.13" pos="0 0 0" mass="3.0"/>
+        <geom name="drawer0_accent" type="box" size="0.012 0.225 0.145" pos="0.322 0 0"
+              mass="0.5"/>
+      </body>
+      <body name="drawer1" pos="0 0 0.5">
+        <joint name="drawer1" type="slide" axis="1 0 0" range="0 0.45"/>
+        <geom name="drawer1_box" type="box" size="0.28 0.21 0.13" pos="0 0 0" mass="3.0"/>
+        <geom name="drawer1_accent" type="box" size="0.012 0.225 0.145" pos="0.322 0 0"
+              mass="0.5"/>
+      </body>
+      <body name="drawer2" pos="0 0 0.83">
+        <joint name="drawer2" type="slide" axis="1 0 0" range="0 0.45"/>
+        <geom name="drawer2_box" type="box" size="0.28 0.21 0.13" pos="0 0 0" mass="3.0"/>
+        <geom name="drawer2_accent" type="box" size="0.012 0.225 0.145" pos="0.322 0 0"
+              mass="0.5"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="drawer0" joint="drawer0" kp="600" kv="60" ctrlrange="0 0.45" forcerange="-150 150"/>
+    <position name="drawer1" joint="drawer1" kp="600" kv="60" ctrlrange="0 0.45" forcerange="-150 150"/>
+    <position name="drawer2" joint="drawer2" kp="600" kv="60" ctrlrange="0 0.45" forcerange="-150 150"/>
+  </actuator>
+
+</mujoco>

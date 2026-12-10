@@ -1,0 +1,34 @@
+{
+ "name": "office_chair",
+ "title": "Office chair",
+ "joints": [
+  {
+   "name": "seat_spin",
+   "control": "velocity",
+   "lo": -8.0,
+   "hi": 8.0,
+   "effort": 4.0,
+   "rest": 0.0
+  },
+  {
+   "name": "back_tilt",
+   "control": "position",
+   "lo": -0.08726646259971647,
+   "hi": 0.4363323129985824,
+   "effort": 40.0,
+   "rest": 0.0
+  }
+ ],
+ "spawn_z": 0.0,
+ "spawn_euler": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "inputs": {
+  "mass": "12.25 kg (base 5, casters 0.15 each, seat 4, back 2.5)",
+  "size": "5-star base 0.7 m across, seat 0.5 m high",
+  "motor": "seat spin (unlimited) +/-4 N m, back tilt -5 to 25 deg +/-40 N m; gas lift locked; casters passive"
+ },
+ "nconmax": 48
+}

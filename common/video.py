@@ -71,11 +71,15 @@ def write_gif(
     fps: float = 30,
     gif_fps: float = 20,
     width: int = 720,
+    colors: int = 256,
+    dither: str = "bayer:bayer_scale=5",
 ) -> Path:
     """Palette-optimised looping GIF.
 
     ``fps`` is the clip's frame rate; ``gif_fps`` and ``width`` are the output's.
     Uses ffmpeg's two-pass palettegen/paletteuse so dark gradients don't band.
+    ``colors`` and ``dither`` trade that for size: a busy film (many moving cameras over the
+    grid floor) fits a smaller budget with ``colors=64, dither="none"``.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,8 +91,8 @@ def write_gif(
         n, h, w, _ = arr.shape
     vf = (
         f"fps={gif_fps},scale={width}:-1:flags=lanczos,split[a][b];"
-        "[a]palettegen=max_colors=256:stats_mode=diff[p];"
-        "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+        f"[a]palettegen=max_colors={colors}:stats_mode=diff[p];"
+        f"[b][p]paletteuse=dither={dither}:diff_mode=rectangle"
     )
     cmd = [
         FFMPEG, "-y", "-loglevel", "error",
