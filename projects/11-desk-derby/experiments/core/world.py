@@ -24,6 +24,7 @@ LANE_W = 1.6  # m between lane centres (the chair is 0.7 m across, the cabinet 0
 # the lanes (films label them), lane edges an FG line along x.
 FLOOR_FILL, FLOOR_GRID, MARK = theme.LINE, theme.MUTED, theme.FG
 MARK_TO = 12  # metre lines from 1 to MARK_TO m
+LOOK_MARK = theme.MUTED  # metre, lane and finish lines in a film with a look (brighter lights)
 
 
 # Looks (films only; world.build(..., look=None) keeps the flat original for evals and tests):
@@ -46,12 +47,15 @@ SHINE = {"chrome": (0.8, 0.85), "aluminium": (0.5, 0.6), "aluminium_dark": (0.35
 MATTE = (0.03, 0.1)
 # (name, direction, diffuse, specular, casts the shadow): key from above the camera's left,
 # fill from the other side, rim from behind the racers (the wide shot looks back down the lanes)
-KEY_FILL_RIM = (("key", (-0.5, 0.55, -0.9), 0.75, 0.35, True),
+# Only the key has a specular part: a rim light from behind the racers would glare off the floor
+# straight into the wide shot.
+KEY_FILL_RIM = (("key", (-0.5, 0.55, -0.9), 0.75, 0.3, True),
                 ("fill", (-0.5, -0.9, -0.55), 0.3, 0.0, False),
-                ("rim", (0.9, 0.25, -0.45), 0.5, 0.5, False))  # fmt: skip
+                ("rim", (0.9, 0.25, -0.45), 0.5, 0.0, False))  # fmt: skip
 HEADLIGHT = (0.18, 0.2)  # ambient, diffuse
 LIGHT_DIST = 12.0  # m from the lights' aim point (aim_lights) back along their direction
-SPOT_EXPONENT = 6.0  # the pool of light fades out before the horizon, so the far floor stays dark
+CONE = 2.0  # each spot's cone reaches CONE x the aim radius ...
+EDGE = 0.015  # ... where its falloff (cos^exponent) is down to EDGE: no visible cone edge
 LOOKS = ("detail", "material")
 
 
@@ -75,7 +79,7 @@ def _light_looks(world: mujoco.MjSpec, look: str) -> None:
     before the horizon; a dim headlight; one material per object material."""
     spot = mujoco.mjtLightType.mjLIGHT_SPOT
     for name, d, diffuse, spec, shadow in KEY_FILL_RIM:
-        world.worldbody.add_light(name=name, type=spot, dir=list(d), exponent=SPOT_EXPONENT,
+        world.worldbody.add_light(name=name, type=spot, dir=list(d), exponent=6.0,
                                   pos=(-LIGHT_DIST * np.array(d) / np.linalg.norm(d)).tolist(),
                                   cutoff=45.0,
                                   diffuse=[diffuse] * 3, specular=[spec] * 3,
@@ -84,6 +88,17 @@ def _light_looks(world: mujoco.MjSpec, look: str) -> None:
     world.visual.headlight.diffuse = [HEADLIGHT[1]] * 3
     world.visual.headlight.specular = [0.0] * 3
     world.visual.quality.offsamples = 16
+    # the floor and the course lines stay matte (MuJoCo's default specular is 0.5)
+    for m in world.materials:
+        if m.name == "floor":
+            m.specular, m.shininess = 0.05, 0.1
+    world.add_material(name="matte_line", specular=0.0, shininess=0.0, reflectance=0.0)
+    for g in world.geoms:
+        if g.name.startswith(("mark_", "edge_", "start_line", "finish_line")):
+            g.material = "matte_line"
+        # under the film lights an FG line would burn white: metre, lane and finish lines in MUTED
+        if g.name.startswith(("mark_", "edge_", "finish_line")):
+            g.rgba = list(theme.rgba01(LOOK_MARK))
     for mat in GREYS:
         spec, shin = SHINE.get(mat, MATTE)
         world.add_material(name=f"obj_{mat}", rgba=list(theme.rgba01(look_colour(look, mat))),
@@ -91,15 +106,18 @@ def _light_looks(world: mujoco.MjSpec, look: str) -> None:
 
 
 def aim_lights(model: mujoco.MjModel, data: mujoco.MjData, lookat, radius: float) -> None:
-    """Aim the look's spot lights at what a camera looks at, their cone `radius` m across each
-    way: the light and its shadow map follow the camera (one map over the whole 12 m course is
-    too coarse for a 4 mm drawer label, and an evenly lit floor ends in a hard horizon).
-    Render-only fields (light_pos, light_cutoff, data.light_xpos); the next mj_step rewrites
-    light_xpos from light_pos the same way."""
+    """Aim the look's spot lights at what a camera looks at, lighting about `radius` m each way
+    and fading smoothly to nothing at the cone's edge (CONE, EDGE): the light and its shadow
+    map follow the camera (one map over the whole 12 m course is too coarse for a 4 mm drawer
+    label, and an evenly lit floor ends in a hard horizon). Render-only fields (light_pos,
+    light_cutoff, light_exponent, data.light_xpos); the next mj_step rewrites light_xpos from
+    light_pos the same way."""
     for i in range(model.nlight):
         model.light_pos[i] = np.asarray(lookat, float) - LIGHT_DIST * model.light_dir[i]
         data.light_xpos[i] = model.light_pos[i]
-        model.light_cutoff[i] = np.degrees(np.arctan(radius / LIGHT_DIST))
+        cut = np.arctan(CONE * radius / LIGHT_DIST)
+        model.light_cutoff[i] = np.degrees(cut)
+        model.light_exponent[i] = np.log(EDGE) / np.log(np.cos(cut))
 
 
 def visible_floor(spec: mujoco.MjSpec) -> None:
