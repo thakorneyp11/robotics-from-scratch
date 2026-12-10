@@ -1,15 +1,15 @@
 """Checkpoint 5 review: the racers' looks side by side, and the review clips in the new look.
 
   cd projects/11-desk-derby
-  uv run --no-sync python -m experiments.review.looks compare  # 5-looks/compare.png
-  uv run --no-sync python -m experiments.review.looks solos    # 5-looks/<racer>_best.mp4
+  uv run --no-sync python -m experiments.review.looks compare  # 6-looks/compare.png
+  uv run --no-sync python -m experiments.review.looks solos    # 6-looks/<racer>_best.mp4
 
 compare: one still per racer and look, same pose and camera: the original flat look (look=None,
 the leader's accent painted on the racer), "detail" (detail parts, key/fill/rim light, theme
 greys) and "material" (the same in theme.OBJECT_MATERIALS). Zipped to
 data/zips/rfs-11-desk-derby-looks-compare.zip. solos: each racer's race checkpoint alone for
 10 s in the material look (as review_clips/3-full/<racer>_best.mp4). The race film in the new
-look is race.py: --look material --out review_clips/5-looks/race_looks.mp4.
+look is race.py: --look material --out review_clips/6-looks/race_looks.mp4.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from ..core import objects, world
 from ..core.paths import DATA, REVIEW
 from ..race import films, race
 
-OUT = REVIEW / "5-looks"
+OUT = REVIEW / "6-looks"
 CELL = 600
 # a pose that shows the moving parts: lid open, arm lifted, the middle drawer out, flaps flared
 POSE = {

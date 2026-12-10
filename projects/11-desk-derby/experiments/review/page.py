@@ -34,6 +34,10 @@ CKPTS = (
      "runs on ±150 N drawer motors (was ±60 N)."),
     ("5-media", "5 · Project media", "What `make demo P=11-desk-derby` writes to media/: the "
      "hero GIF, the long cut and the chart."),
+    ("6-looks", "6 · New look", "Visual-only detail parts, key/fill/rim lights and muted "
+     "object materials (theme.OBJECT_MATERIALS); the leader is marked by an orange wedge in "
+     "the wide shot and its tile's accent bar. Physics unchanged: the race and the 10 s runs "
+     "replay to identical times and distances. compare.png: current, level 1, level 1+2."),
 )  # fmt: skip
 ZIPS = DATA / "zips"
 PAGE = DATA / "review_page"
