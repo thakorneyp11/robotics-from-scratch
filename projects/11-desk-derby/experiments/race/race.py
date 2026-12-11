@@ -6,7 +6,10 @@ racer is across or `--seconds` runs out (the rest are DNF).
   uv run --no-sync python -m experiments.race.race --finish 3.0 --out review_clips/4-race/race.mp4
 
 Layout (1920x1080): a wide shot that follows the leader over the top, one follow-cam tile per
-racer underneath with its live distance; the leader's racer and tile carry the accent. Every
+racer underneath with its live distance; the leader's tile carries the accent. With a `--look`
+(world.LOOKS: detail parts, materials) the racers keep their own colours and a small accent
+marker over the leader in the wide shot points it out; without one the leader's racer is
+painted in the accent (the original film). Every
 number on screen is the simulation's own (dist along the lane, finish time). The result,
 finish times and the checkpoints used go to data/race/result.json.
 """
@@ -21,6 +24,7 @@ import common  # noqa: F401  (headless GL; import before mujoco)
 from common import compose, render, theme, video
 
 import numpy as np
+from PIL import Image, ImageDraw
 
 from ..core import objects, world
 from ..core.paths import DATA, HERE
@@ -72,9 +76,11 @@ def lines_xml(finish: float, n: int) -> str:
 
 def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True, *,
          film=(H, W), wide_size=None, wide_cam=None, tiles: bool = True,
-         label_px: int | None = None):  # fmt: skip
+         label_px: int | None = None, look: str | None = None):  # fmt: skip
     """The rollout filmed: a wide shot (following the pack, or `wide_cam`) and, with `tiles`,
-    a follow-cam tile per racer. Returns (wide frames, tiles or None, tracks, orders)."""
+    a follow-cam tile per racer. With a `look` the racers are filmed with their detail parts
+    and materials and the wide shot marks the leader (leader_marker) instead of painting it.
+    Returns (wide frames, tiles or None, tracks, orders)."""
     tile, wide_default, text = layout(*film)
     wide_size = wide_size or wide_default
     label_px = text if label_px is None else label_px or None
@@ -96,7 +102,7 @@ def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True, 
         rest = sorted((k for k in range(n) if k not in state["finish"]), key=lambda k: -prog[k])
         state["order"] = done + rest
         state["leader"] = state["order"][0]
-        if colors_live:
+        if colors_live and look is None:
             for k, gs in accent_geoms.items():
                 c = theme.ACCENT if k == state["leader"] else theme.FG
                 for g in gs:
@@ -121,18 +127,56 @@ def race(names, onnxs, finish: float, seconds: float, colors_live: bool = True, 
                                          cams=[wide_cam or wide],
                                          colors=theme.FG, floor_extra=lines_xml(finish, n),
                                          before_frame=before, on_frame=record,
-                                         label_px=label_px)  # fmt: skip
+                                         label_px=label_px, look=look,
+                                         overlay=leader_marker(state, text)
+                                         if look is not None else None)  # fmt: skip
     if not tiles:
         return wide_frames[0], None, tracks, orders
     state.update(x=None, finish={})
     # metre labels live on the wide shot; in a small tile they pile up
     tile_frames, _ = films.simulate(names, onnxs, seconds, size=tile, cams=tile_cams,
                               colors=theme.FG, floor_extra=lines_xml(finish, n),
-                              before_frame=before, labels=False)  # fmt: skip
+                              before_frame=before, labels=False, look=look)  # fmt: skip
     return wide_frames[0], tile_frames, tracks, orders
 
 
-def compose_film(names, wide, tiles, tracks, orders, finish: float, film=(H, W)):
+def racer_top(m, d, k: int) -> np.ndarray:
+    """(x, y, z): racer k's centre of mass over the floor, at the height of its highest point
+    (each geom's bounding box in the world)."""
+    gs = [g for g in range(m.ngeom) if m.geom(g).name.startswith(f"r{k}_")]
+    tops = []
+    for g in gs:
+        R = d.geom_xmat[g].reshape(3, 3)
+        c, h = m.geom_aabb[g, :3], m.geom_aabb[g, 3:]
+        tops.append(d.geom_xpos[g, 2] + R[2] @ c + np.abs(R[2]) @ h)
+    com = d.subtree_com[m.body(f"r{k}_base").id]
+    return np.array([com[0], com[1], max(tops)])
+
+
+def leader_marker(state: dict, px: int):
+    """An overlay for films.simulate: a small ACCENT wedge pointing down at the leader (a 2D
+    mark on the frame, nothing in the model), `px` wide, its tip just above the racer."""
+
+    def draw(f, cam, m, d, drivers):
+        k = state.get("leader", 0)
+        p = films.project(cam, m.vis.global_.fovy, f.shape[:2],
+                          [racer_top(m, d, k) + (0, 0, 0.12)])[0]  # fmt: skip
+        if p is None:
+            return f
+        x, y = p
+        img = Image.fromarray(f)
+        w = max(8, px)
+        ImageDraw.Draw(img).polygon([(x - w / 2, y - w * 0.8), (x + w / 2, y - w * 0.8), (x, y)],
+                                    fill=theme.rgb(theme.ACCENT))  # fmt: skip
+        return np.asarray(img)
+
+    return draw
+
+
+def compose_film(names, wide, tiles, tracks, orders, finish: float, film=(H, W),
+                 free: bool = False):  # fmt: skip
+    """The film's frames. `free` drops each wide and tile frame from its list once used, so a
+    1080p film never holds the raw passes and the composed frames at once."""
     tile, _, text = layout(*film)
     w = film[1]
     titles = [objects.RACERS[nm][0].title for nm in names]
@@ -160,6 +204,10 @@ def compose_film(names, wide, tiles, tracks, orders, finish: float, film=(H, W))
         row = compose.letterbox(row, (tile[0], w))
         frame = np.vstack([f, compose.solid((1, w), theme.LINE), row])
         out.append(frame)
+        if free:
+            wide[i] = None
+            for k in range(len(names)):
+                tiles[k][i] = None
     return out
 
 
@@ -170,6 +218,8 @@ def main() -> None:
     p.add_argument("--kind", default="full")
     p.add_argument("--onnx", nargs="*", help="override: one ONNX per racer in ORDER")
     p.add_argument("--out", default="review_clips/4-race/race.mp4")
+    p.add_argument("--look", choices=world.LOOKS, help="film the racers with detail parts and "
+                   "materials (default: the original flat look)")  # fmt: skip
     a = p.parse_args()
     names = list(objects.ORDER)
     onnxs = (
@@ -177,11 +227,12 @@ def main() -> None:
         if a.onnx
         else [race_onnx(nm) if a.kind == "full" else best_onnx(nm, a.kind) for nm in names]
     )
-    wide, tiles, tracks, orders = race(names, onnxs, a.finish, a.seconds)
-    film = compose_film(names, wide, tiles, tracks, orders, a.finish)
+    wide, tiles, tracks, orders = race(names, onnxs, a.finish, a.seconds, look=a.look)
+    film = compose_film(names, wide, tiles, tracks, orders, a.finish, free=True)
+    del wide, tiles
     out = HERE / a.out
     out.parent.mkdir(parents=True, exist_ok=True)
-    video.write_mp4(out, film, fps=films.FPS, crf=23)
+    video.write_mp4(out, iter(film), fps=films.FPS, crf=23)  # streamed: no 1080p stack
     order, fin = orders[-1]
     result = {
         "finish_m": a.finish, "seconds": a.seconds,

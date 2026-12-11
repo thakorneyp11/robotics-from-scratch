@@ -306,6 +306,119 @@ BOX_XML = _mujoco(
     + "\n  </contact>",
 )
 
+# --- looks (films only) --------------------------------------------------------------------------
+# What each part is made of, and the detail parts a film adds on top of the physics: a keyboard,
+# a gas lift, drawer handles. Never written into assets/mjcf/ (the GPU task and the CPU eval
+# read those); world.build(..., look=...) adds the parts to the bodies named here with no
+# contact and no mass, so a film's physics is the race's physics (tests/test_looks.py).
+# A part is (body, name, type, size, pos, material) with pos in the body's frame, or for a
+# capsule (body, name, "capsule", radius, fromto, material). Materials map to colours in
+# world.LOOKS (theme greys, or theme.OBJECT_MATERIALS).
+MATERIALS = {
+    "laptop": {"base_body": "aluminium", "lid_accent": "aluminium"},
+    "stapler": {"base_body": "plastic", "base_post": "plastic", "arm_accent": "red"},
+    "filing_cabinet": {"shell": "steel", **{f"drawer{i}_box": "steel_dark" for i in range(3)},
+                       **{f"drawer{i}_accent": "steel" for i in range(3)}},
+    "office_chair": {"hub": "plastic", "column": "chrome",
+                     **{f"spoke{k}": "plastic" for k in range(_N_CASTER)},
+                     **{f"fork{k}": "chrome" for k in range(_N_CASTER)},
+                     **{f"wheel{k}": "plastic" for k in range(_N_CASTER)},
+                     "seat_accent": "plastic", "back_post": "plastic", "back_accent": "plastic"},
+    "cardboard_box": {g: "cardboard" for g in ("bottom", "wall_front", "wall_back", "wall_left",
+                                               "wall_right", "flap_front_accent",
+                                               "flap_back_accent", "flap_left_accent",
+                                               "flap_right_accent")},
+}  # fmt: skip
+
+
+def _box(body, name, size, pos, mat):
+    return (body, name, "box", size, pos, mat)
+
+
+def _cap(body, name, r, fromto, mat):
+    return (body, name, "capsule", (r,), fromto, mat)
+
+
+# laptop: keyboard well with five key rows, trackpad, hinge barrel; screen and bezel inside the
+# lid (its -z face, which faces up once the lid opens), a mark on the lid's back
+_LAPTOP_PARTS = [
+    _box("base", "deck", (0.05, 0.135, 0.0003), (-0.048, 0, 0.0101), "aluminium_dark"),
+    *[_box("base", f"keys{i}", (0.0065, 0.128, 0.0004), (-0.086 + 0.019 * i, 0, 0.0104), "plastic")
+      for i in range(5)],
+    _box("base", "trackpad", (0.03, 0.05, 0.0003), (0.058, 0, 0.0101), "aluminium_dark"),
+    _cap("base", "hinge", 0.0045, (-0.106, -0.13, 0.0095, -0.106, 0.13, 0.0095), "aluminium_dark"),
+    _box("lid", "bezel", (0.105, 0.15, 0.0003), (0.11, 0, -0.0003), "plastic"),
+    _box("lid", "screen", (0.088, 0.135, 0.0003), (0.118, 0, -0.0006), "screen"),
+    _box("lid", "mark", (0.018, 0.018, 0.0003), (0.11, 0, 0.0062), "chrome"),
+]  # fmt: skip
+# stapler: chrome strip along the top of the arm, nose cap, hinge pin, anvil plate, rubber foot
+_STAPLER_PARTS = [
+    _box("arm", "strip", (0.064, 0.0085, 0.0008), (0.09, 0, 0.0104), "chrome"),
+    _box("arm", "nose", (0.007, 0.0188, 0.0105), (0.158, 0, 0), "plastic"),
+    _cap("arm", "pin", 0.0055, (0, -0.0185, 0, 0, 0.0185, 0), "chrome"),
+    _box("base", "anvil", (0.014, 0.0095, 0.0006), (0.068, 0, 0.0122), "chrome"),
+    _box("base", "foot", (0.086, 0.0205, 0.0015), (0, 0, 0.0015), "screen"),
+]  # fmt: skip
+# filing cabinet: per drawer a bar handle on two posts and a label holder with its card; a
+# plinth under the bottom drawer and a top plate
+_CABINET_PARTS = [
+    _box("base", "plinth", (0.004, 0.225, 0.012), (0.312, 0, 0.013), "steel_dark"),
+    _box("base", "top", (0.312, 0.237, 0.004), (0, 0, 1.0035), "steel_dark"),
+]
+for _i in range(3):
+    _CABINET_PARTS += [
+        _cap(f"drawer{_i}", f"handle{_i}", 0.008, (0.352, -0.075, 0.075, 0.352, 0.075, 0.075),
+             "chrome"),
+        _box(f"drawer{_i}", f"post{_i}a", (0.009, 0.006, 0.006), (0.341, -0.068, 0.075), "chrome"),
+        _box(f"drawer{_i}", f"post{_i}b", (0.009, 0.006, 0.006), (0.341, 0.068, 0.075), "chrome"),
+        _box(f"drawer{_i}", f"holder{_i}", (0.0012, 0.055, 0.026), (0.3346, 0, 0.0), "chrome"),
+        _box(f"drawer{_i}", f"label{_i}", (0.0014, 0.047, 0.019), (0.3348, 0, 0.0), "paper"),
+    ]  # fmt: skip
+# office chair: fabric cushions on the seat and the back, a mechanism plate, two armrests, a
+# plastic shroud over the gas lift, a cap on the hub
+_CHAIR_PARTS = [
+    _box("seat", "cushion", (0.232, 0.232, 0.02), (0, 0, 0.066), "fabric"),
+    _box("seat", "mech", (0.085, 0.09, 0.016), (0, 0, -0.008), "plastic"),
+    _box("back", "pad", (0.008, 0.205, 0.185), (0.004, 0, 0.32), "fabric"),
+    _cap("base", "shroud", 0.031, (0, 0, 0.13, 0, 0, 0.27), "plastic"),
+    _box("base", "cap", (0.062, 0.062, 0.012), (0, 0, 0.115), "plastic"),
+]
+for _s, _y in (("l", 0.215), ("r", -0.215)):
+    _CHAIR_PARTS += [
+        _box("seat", f"arm_post_{_s}", (0.014, 0.012, 0.078), (-0.01, _y, 0.158), "plastic"),
+        _box("seat", f"arm_pad_{_s}", (0.11, 0.026, 0.012), (0.01, _y, 0.248), "plastic"),
+    ]  # fmt: skip
+# cardboard box: darker folded edges up the corners, a strip of tape down the front and back
+# walls from the open top, a shipping label on one side
+_BOX_PARTS = [
+    *[_cap("base", f"edge{i}", 0.0035, (sx * _L, sy * _W, 0.004, sx * _L, sy * _W, _H),
+           "cardboard_edge") for i, (sx, sy) in enumerate([(1, 1), (1, -1), (-1, 1), (-1, -1)])],
+    _box("base", "tape_front", (0.0006, 0.03, 0.06), (_L + 0.0006, 0, _H - 0.06), "tape"),
+    _box("base", "tape_back", (0.0006, 0.03, 0.06), (-_L - 0.0006, 0, _H - 0.06), "tape"),
+    # the inside a shade darker, so the open top reads as open under even light
+    _box("base", "in_bottom", (_L - 2 * _T, _W - 2 * _T, 0.0004), (0, 0, 2 * _T + 0.0004),
+         "cardboard_edge"),
+    *[_box("base", f"in_{side}", (0.0004, _W - 2 * _T, _H / 2 - _T),
+           (sx * (_L - 2 * _T - 0.0004), 0, _H / 2 + _T), "cardboard_edge")
+      for side, sx in (("front", 1), ("back", -1))],
+    *[_box("base", f"in_{side}", (_L - 2 * _T, 0.0004, _H / 2 - _T),
+           (0, sy * (_W - 2 * _T - 0.0004), _H / 2 + _T), "cardboard_edge")
+      for side, sy in (("left", 1), ("right", -1))],
+    # each flap's inner face (its -z side: up and inward once the flap stands open)
+    _box("flap_front", "in_flap_front", (_FD / 2, _W, 0.0004), (-_FD / 2, 0, -0.0004),
+         "cardboard_edge"),
+    _box("flap_back", "in_flap_back", (_FD / 2, _W, 0.0004), (_FD / 2, 0, -0.0004),
+         "cardboard_edge"),
+    _box("flap_left", "in_flap_left", (_L, _FD / 2, 0.0004), (0, -_FD / 2, -0.0004),
+         "cardboard_edge"),
+    _box("flap_right", "in_flap_right", (_L, _FD / 2, 0.0004), (0, _FD / 2, -0.0004),
+         "cardboard_edge"),
+    _box("base", "label", (0.055, 0.0006, 0.04), (0.06, -_W - 0.0006, 0.16), "paper"),
+    _box("base", "label_bar", (0.04, 0.0008, 0.004), (0.06, -_W - 0.0008, 0.175), "screen"),
+]  # fmt: skip
+DETAILS = {"laptop": _LAPTOP_PARTS, "stapler": _STAPLER_PARTS, "filing_cabinet": _CABINET_PARTS,
+           "office_chair": _CHAIR_PARTS, "cardboard_box": _BOX_PARTS}  # fmt: skip
+
 RACERS = {r.name: (r, x) for r, x in [(LAPTOP, LAPTOP_XML), (CHAIR, CHAIR_XML),
                                       (STAPLER, STAPLER_XML), (CABINET, CABINET_XML),
                                       (BOX, BOX_XML)]}  # fmt: skip
