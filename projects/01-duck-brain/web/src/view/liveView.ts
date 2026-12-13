@@ -1,7 +1,8 @@
 // The 3D view of a running sim (Puppet and Walk): the duck posed from MjData every frame, an
 // optional translucent ACCENT ghost at the target pose (forward kinematics on a second MjData),
 // a camera that can follow the base, click-to-pick a part, and MuJoCo-viewer-style perturbation:
-// drag on the duck to pull the grabbed point with a spring (the sim applies it via xfrc_applied).
+// drag on the duck to pull the grabbed point with a spring (the sim applies it via xfrc_applied);
+// the held part is drawn in ACCENT while it is pulled.
 import type { MjData, MjModel } from '@mujoco/mujoco'
 import * as THREE from 'three'
 
@@ -124,6 +125,7 @@ export class LiveView {
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, h.point)
     const perturb: Perturb = { body, local: [local.x, local.y, local.z], target: [h.point.x, h.point.y, h.point.z] }
     this.drag = { perturb, plane }
+    this.tree.setState(body, 'selected', this.colours) // the held part lights up while it is pulled
     e.stopImmediatePropagation() // no orbit while pulling
     this.stage.controls.enabled = false
     this.stage.renderer.domElement.setPointerCapture(e.pointerId)
@@ -155,7 +157,9 @@ export class LiveView {
 
   private endDrag(): void {
     if (!this.drag) return
+    const body = this.drag.perturb.body
     this.drag = null
+    if (body !== this.selected) this.tree.setState(body, 'idle', this.colours)
     this.stage.controls.enabled = true
     this.stage.renderer.domElement.style.cursor = ''
     this.opts.onPerturb?.(null)
