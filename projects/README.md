@@ -18,6 +18,7 @@ One folder per project, named `NN-slug`. The first digit of the number says whic
 | 01 | [duck-brain](01-duck-brain) | What happens between a walking robot's IMU and its motors, traced through two ducks (Open Duck Mini v2 and Pollen Robotics' Microduck), plus the [Duck Lab](https://duck-lab.thakorns.com) site to poke at them in the browser. |
 | 02 | [duck-jump](02-duck-jump) | How high and how far the Microduck can jump: straight up, onto one foot, and across a gap it has to see first. |
 | 03 | [duck-sprint-jump](03-duck-sprint-jump) | The Microduck sprints, jumps a gap, rolls out of the landing, stands up and walks on, built in four parts. |
+| 21 | [humanoid-g1-dance](21-humanoid-g1-dance) | A Unitree G1 learns two dances for the MIT Media Lab robot hackathon 2026, and what it took to keep it upright on rough floors, under shoves and with late sensors. |
 | 91 | [desk-derby](91-desk-derby) | Five office objects (a laptop, an office chair, a stapler, a filing cabinet, a cardboard box) learn to race using only their own motors. |
 
 Each project's own README is its full report: the question, how it was built, the measured result, what surprised us, and how to reproduce it.
@@ -28,7 +29,7 @@ These are plans, not results. Names and numbers may change when the work starts.
 
 - **More duck tracks (04+).** Further skills for the Microduck, continuing from 03.
 - **XGO robot dog (1X).** Bring up the XGO in simulation, then train its gaits and skills with RL from scratch.
-- **Unitree G1 dance (20).** What we did for the MIT robot hackathon 2026: teaching a G1 humanoid to dance, from the first street-dance round to a lift-and-cross routine that has to survive pushes and sensor delay. Only our own work, in phases.
+- **More Unitree G1 (20, 22 to 25).** 20 takes the G1's anatomy apart. After the dance: balance, getting up after a fall, walking and parkour, then copying human motion.
 - **Autonomous explorers (3X).** A dog, a duck or a humanoid that explores and maps a room by itself, with an interface so robot-use agents can send it tasks.
 - **More side quests (9X).** Desk Derby Part 2 (sumo) and Part 3 (a brawl), and whatever else turns up.
 

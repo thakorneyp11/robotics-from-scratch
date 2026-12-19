@@ -1,0 +1,366 @@
+{
+ "seeds": [
+  261000,
+  40
+ ],
+ "temple-lagb-r2900": {
+  "technical": 95.82,
+  "finished": [
+   790,
+   804
+  ],
+  "hard_finished": [
+   118,
+   160
+  ],
+  "by_setting": {
+   "Baseline": {
+    "finished": [
+     4,
+     4
+    ],
+    "technical": 97.16,
+    "danced": [
+     0,
+     1
+    ]
+   },
+   "Practice A": {
+    "finished": [
+     159,
+     160
+    ],
+    "technical": 96.38,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Practice B": {
+    "finished": [
+     147,
+     160
+    ],
+    "technical": 90.23,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Entry stance": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 97.15,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Sensor delay": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 97.0,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Support transfer": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 97.0,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Hard": {
+    "finished": [
+     118,
+     160
+    ],
+    "technical": 79.92,
+    "danced": [
+     0,
+     40
+    ]
+   }
+  }
+ },
+ "wide-r1000": {
+  "technical": 96.05,
+  "finished": [
+   797,
+   804
+  ],
+  "hard_finished": [
+   147,
+   160
+  ],
+  "by_setting": {
+   "Baseline": {
+    "finished": [
+     4,
+     4
+    ],
+    "technical": 96.66,
+    "danced": [
+     0,
+     1
+    ]
+   },
+   "Practice A": {
+    "finished": [
+     159,
+     160
+    ],
+    "technical": 96.08,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Practice B": {
+    "finished": [
+     154,
+     160
+    ],
+    "technical": 93.85,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Entry stance": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 96.66,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Sensor delay": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 96.6,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Support transfer": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 96.44,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Hard": {
+    "finished": [
+     147,
+     160
+    ],
+    "technical": 89.84,
+    "danced": [
+     0,
+     40
+    ]
+   }
+  }
+ },
+ "pair5": {
+  "technical": 96.34,
+  "finished": [
+   792,
+   804
+  ],
+  "hard_finished": [
+   152,
+   160
+  ],
+  "by_setting": {
+   "Baseline": {
+    "finished": [
+     4,
+     4
+    ],
+    "technical": 97.92,
+    "danced": [
+     1,
+     1
+    ]
+   },
+   "Practice A": {
+    "finished": [
+     157,
+     160
+    ],
+    "technical": 95.08,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Practice B": {
+    "finished": [
+     152,
+     160
+    ],
+    "technical": 92.72,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Entry stance": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 97.88,
+    "danced": [
+     40,
+     40
+    ]
+   },
+   "Sensor delay": {
+    "finished": [
+     159,
+     160
+    ],
+    "technical": 96.76,
+    "danced": [
+     33,
+     40
+    ]
+   },
+   "Support transfer": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 97.67,
+    "danced": [
+     40,
+     40
+    ]
+   },
+   "Hard": {
+    "finished": [
+     152,
+     160
+    ],
+    "technical": 91.22,
+    "danced": [
+     0,
+     40
+    ]
+   }
+  }
+ },
+ "pair7": {
+  "technical": 96.99,
+  "finished": [
+   797,
+   804
+  ],
+  "hard_finished": [
+   150,
+   160
+  ],
+  "by_setting": {
+   "Baseline": {
+    "finished": [
+     4,
+     4
+    ],
+    "technical": 97.82,
+    "danced": [
+     1,
+     1
+    ]
+   },
+   "Practice A": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 97.27,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Practice B": {
+    "finished": [
+     154,
+     160
+    ],
+    "technical": 94.34,
+    "danced": [
+     0,
+     40
+    ]
+   },
+   "Entry stance": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 97.77,
+    "danced": [
+     40,
+     40
+    ]
+   },
+   "Sensor delay": {
+    "finished": [
+     159,
+     160
+    ],
+    "technical": 97.08,
+    "danced": [
+     33,
+     40
+    ]
+   },
+   "Support transfer": {
+    "finished": [
+     160,
+     160
+    ],
+    "technical": 97.67,
+    "danced": [
+     40,
+     40
+    ]
+   },
+   "Hard": {
+    "finished": [
+     150,
+     160
+    ],
+    "technical": 90.79,
+    "danced": [
+     0,
+     40
+    ]
+   }
+  }
+ }
+}
