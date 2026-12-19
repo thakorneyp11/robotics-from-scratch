@@ -1,0 +1,106 @@
+{
+ "temple-lagb-r2900": {
+  "Baseline": [
+   0,
+   1
+  ],
+  "Practice A": [
+   0,
+   48
+  ],
+  "Practice B": [
+   0,
+   48
+  ],
+  "Entry stance": [
+   0,
+   48
+  ],
+  "Sensor delay": [
+   0,
+   48
+  ],
+  "Support transfer": [
+   0,
+   48
+  ]
+ },
+ "wide-r1000": {
+  "Baseline": [
+   0,
+   1
+  ],
+  "Practice A": [
+   0,
+   48
+  ],
+  "Practice B": [
+   0,
+   48
+  ],
+  "Entry stance": [
+   0,
+   48
+  ],
+  "Sensor delay": [
+   0,
+   48
+  ],
+  "Support transfer": [
+   0,
+   48
+  ]
+ },
+ "hold-4-r200": {
+  "Baseline": [
+   1,
+   1
+  ],
+  "Practice A": [
+   9,
+   48
+  ],
+  "Practice B": [
+   1,
+   48
+  ],
+  "Entry stance": [
+   48,
+   48
+  ],
+  "Sensor delay": [
+   3,
+   48
+  ],
+  "Support transfer": [
+   48,
+   48
+  ]
+ },
+ "pair7": {
+  "Baseline": [
+   1,
+   1
+  ],
+  "Practice A": [
+   0,
+   48
+  ],
+  "Practice B": [
+   0,
+   48
+  ],
+  "Entry stance": [
+   48,
+   48
+  ],
+  "Sensor delay": [
+   38,
+   48
+  ],
+  "Support transfer": [
+   46,
+   48
+  ]
+ }
+}

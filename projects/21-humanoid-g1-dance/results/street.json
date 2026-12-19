@@ -1,0 +1,137 @@
+{
+ "compare": {
+  "seeds": [
+   50000,
+   24
+  ],
+  "policies": {
+   "street-01-r1600": {
+    "Practice A": {
+     "falls": 0,
+     "runs": 96,
+     "technical": 97.78
+    },
+    "Practice B": {
+     "falls": 5,
+     "runs": 96,
+     "technical": 95.81
+    },
+    "Harder than B": {
+     "falls": 59,
+     "runs": 96,
+     "technical": 62.88
+    }
+   },
+   "street-02-r300": {
+    "Practice A": {
+     "falls": 0,
+     "runs": 96,
+     "technical": 98.01
+    },
+    "Practice B": {
+     "falls": 6,
+     "runs": 96,
+     "technical": 95.4
+    },
+    "Harder than B": {
+     "falls": 28,
+     "runs": 96,
+     "technical": 80.26
+    }
+   },
+   "street-03-r300": {
+    "Practice A": {
+     "falls": 0,
+     "runs": 96,
+     "technical": 97.96
+    },
+    "Practice B": {
+     "falls": 3,
+     "runs": 96,
+     "technical": 96.62
+    },
+    "Harder than B": {
+     "falls": 30,
+     "runs": 96,
+     "technical": 81.15
+    }
+   },
+   "street-04-r300": {
+    "Practice A": {
+     "falls": 0,
+     "runs": 96,
+     "technical": 98.29
+    },
+    "Practice B": {
+     "falls": 2,
+     "runs": 96,
+     "technical": 97.39
+    },
+    "Harder than B": {
+     "falls": 18,
+     "runs": 96,
+     "technical": 88.15
+    }
+   },
+   "street-04-r1000": {
+    "Practice A": {
+     "falls": 0,
+     "runs": 96,
+     "technical": 98.84
+    },
+    "Practice B": {
+     "falls": 0,
+     "runs": 96,
+     "technical": 98.83
+    },
+    "Harder than B": {
+     "falls": 3,
+     "runs": 96,
+     "technical": 96.65
+    }
+   }
+  }
+ },
+ "confirm": {
+  "seeds": [
+   90000,
+   50
+  ],
+  "policies": {
+   "street-01-r1000": {
+    "Practice A": {
+     "falls": 0,
+     "runs": 200,
+     "technical": 97.69
+    },
+    "Practice B": {
+     "falls": 22,
+     "runs": 200,
+     "technical": 92.13
+    },
+    "Harder than B": {
+     "falls": 103,
+     "runs": 200,
+     "technical": 65.51
+    }
+   },
+   "street-04-r1000": {
+    "Practice A": {
+     "falls": 0,
+     "runs": 200,
+     "technical": 98.84
+    },
+    "Practice B": {
+     "falls": 1,
+     "runs": 200,
+     "technical": 98.77
+    },
+    "Harder than B": {
+     "falls": 14,
+     "runs": 200,
+     "technical": 95.86
+    }
+   }
+  }
+ }
+}

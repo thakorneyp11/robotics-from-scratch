@@ -1,0 +1,14 @@
+[project]
+name = "rfs-21-humanoid-g1-dance"
+version = "0.1.0"
+description = "21 · humanoid-g1-dance: a Unitree G1 learns two dances, from the MIT Media Lab robot hackathon"
+requires-python = ">=3.12,<3.13"
+# scipy: rebuilding the pelvis path the kit leaves out. torch and warp (training) stay out of the
+# workspace: trainer/requirements.txt, its own environment.
+dependencies = ["rfs-common", "onnx>=1.21", "onnxruntime>=1.26", "scipy>=1.17"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+rfs-common = { workspace = true }

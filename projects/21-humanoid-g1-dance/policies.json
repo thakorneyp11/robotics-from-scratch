@@ -1,0 +1,137 @@
+{
+ "street-01-r1000": {
+  "routine": "street",
+  "what": "Street, experiment 1, round 1,000",
+  "sha256": "d14280d27811d2e2fc0cc68fcff3b656a774b6a7080ce85fc0e4fb1262e7c482"
+ },
+ "street-01-r1600": {
+  "routine": "street",
+  "what": "Street, experiment 1, round 1,600: settings drawn separately",
+  "sha256": "a77619938070907822e7722d7851b929a72f663a237c24099f42f65d99ada605"
+ },
+ "street-02-r300": {
+  "routine": "street",
+  "what": "Street, experiment 2a, round 300: settings harder together, starts placed like the test",
+  "sha256": "ba945e42ba9ad2e0bc951015eba3e2295c616126030e9d74e69f2dda827c8f79"
+ },
+ "street-03-r300": {
+  "routine": "street",
+  "what": "Street, experiment 2b, round 300: wider turn reward, off-balance starts",
+  "sha256": "8182c652616c87e97f5fc339e085296abc2c607c1450bb2048c20bbf4cac9f7c"
+ },
+ "street-04-r300": {
+  "routine": "street",
+  "what": "Street, experiment 2c, round 300: a computed stepping pattern for the turn",
+  "sha256": "7aae2b2e733545e29b678bcffdcf72eb3105033d193fedd5567efd7b32433a01"
+ },
+ "street-04-r1000": {
+  "routine": "street",
+  "what": "the same run, round 1,000",
+  "sha256": "b6d4f61ab2f6d42b89879de0a95f3750601bb4a8b48ac1bba7f203f13360a792"
+ },
+ "street-04-r3000": {
+  "routine": "street",
+  "what": "the same run, round 3,000: the base of the robustness fine-tunes",
+  "sha256": "15e4fa02edfe03d20de5b8f8ca4ae37cc4826171fe6bf3124d9bd8f8bb67c7f7"
+ },
+ "control-r0": {
+  "routine": "street",
+  "what": "fine-tune control, its best round (the starting weights)",
+  "sha256": "3b90c54202fb6e009a36b3e9c756ddac373ccf669c02112d4b0c85d4f5e80191"
+ },
+ "bias-r1900": {
+  "routine": "street",
+  "what": "fine-tune with a constant sensor bias",
+  "sha256": "70e935833c3d5ba60fddf60c3dbf4ae3b00c0247d250e659907ae7ebeb31d693"
+ },
+ "bias-delay-r2400": {
+  "routine": "street",
+  "what": "fine-tune with sensor bias and late actions",
+  "sha256": "8df13579d9d330bba78db3d53d3d2d6c1c5aa0fad0c43aa026899ad998a9fe8f"
+ },
+ "bias-delay-seed2-r1500": {
+  "routine": "street",
+  "what": "the same fine-tune with another training seed",
+  "sha256": "24495fb31204c0698b494ee1494e02d11517dcbf45ba4c8275e35f071381963f"
+ },
+ "bias-delay-starts-r1700": {
+  "routine": "street",
+  "what": "fine-tune with sensor bias, late actions and disturbed starts",
+  "sha256": "6dd2ae1fb38eb046729e2711d0e4e6be84dc276e61d67fed06cbb7082e5ca9ea"
+ },
+ "temple-noturn-r2700": {
+  "routine": "temple",
+  "what": "first Temple policy, no turning reference",
+  "sha256": "41168ca9194548ebb05e136c1481fd74f4b7da47c8e84a1aa555b18f6ac0ca3a"
+ },
+ "temple-lagb-r2900": {
+  "routine": "temple",
+  "what": "Temple with late sensors in training; never lifts the right foot",
+  "sha256": "6a3f6b4f37958449d18a8f8460709dded74ed4516cbdb62d28850520336e8b66"
+ },
+ "wide-r1000": {
+  "routine": "temple",
+  "what": "Temple trained on wider settings",
+  "sha256": "efc836fad5b470d8c2ef06d7e8e4502311263c8e62161a72363307d076fb35bd"
+ },
+ "pair5": {
+  "routine": "temple",
+  "what": "joined file, the earlier version",
+  "sha256": "a814e7f3c469754c5cb6aeee87cc8913f0bdaac89ece413cc36411436cfae2c3"
+ },
+ "pair7": {
+  "routine": "temple",
+  "what": "joined file: lift, cross, wide and the 8.3 s start",
+  "sha256": "e36752fa46aeb92bbfd1724b70b68b49b882b64faf19b5bf5297d2e89dc2f8e2"
+ },
+ "hold-1-r1000": {
+  "routine": "temple",
+  "what": "hold drill: stand on one leg from the exact pose",
+  "sha256": "4f07b2b72ff73585b3b06f02881cc6828b054b7f4da05142142d786c6906b52c"
+ },
+ "hold-2-r1000": {
+  "routine": "temple",
+  "what": "hold drill: the same from disturbed poses",
+  "sha256": "4a62c02707f751721b88867b00b133d4b91f65f53f0cae59438df43f966012c6"
+ },
+ "hold-3-r600": {
+  "routine": "temple",
+  "what": "hold drill: shift the weight and lift, from 3.75 s",
+  "sha256": "b2ce69dbaf596f9e162a956a93a10d626e2bae4bcc0168edccbeb99b724d6217"
+ },
+ "hold-4-r200": {
+  "routine": "temple",
+  "what": "hold drill: from the standing start",
+  "sha256": "afe5b5cc98a23a5f06a263afdf911f2e0d3b596fd9e27398cc02c6526f352b09"
+ },
+ "street-00-untrained": {
+  "routine": "street",
+  "what": "Street before training: the dance's poses, no corrections (trainer/tools/untrained.py)",
+  "sha256": "f99893599119d428bfe263b631983b7f558f5e0c9b58df4c64e525954400f55a"
+ },
+ "street-01-r100": {
+  "routine": "street",
+  "what": "Street, experiment 1, round 100",
+  "sha256": "5637a036959a7fe075844dcb98e08cce2d0316ed23e776b8e761edafa62b8032"
+ },
+ "street-01-r300": {
+  "routine": "street",
+  "what": "Street, experiment 1, round 300",
+  "sha256": "db8740cf3cccc8651eb87c6f1becc72fc5d7890e8232104c574be3f69cbc0943"
+ },
+ "temple-lagb-r0": {
+  "routine": "temple",
+  "what": "Temple, round 0: Street's round 3,000 network on the new dance",
+  "sha256": "a8d404d4da53ef386a6e86ef894b7f7a1e6278c07a9a781073a1def7a23d1ad9"
+ },
+ "temple-lagb-r100": {
+  "routine": "temple",
+  "what": "Temple, round 100",
+  "sha256": "41af224387b461f1ba95ad26bea460e1b64eda8346b1077e8a7494999d8a05e1"
+ },
+ "temple-lagb-r1000": {
+  "routine": "temple",
+  "what": "Temple, round 1,000",
+  "sha256": "ffd4ba073020f78e60c252c6bfb3fd0ee92f113f626b4e2f079e61df422c6dd9"
+ }
+}
