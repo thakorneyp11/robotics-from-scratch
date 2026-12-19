@@ -1,0 +1,409 @@
+{
+ "kg": {
+  "pelvis": 3.81,
+  "legs": 14.37,
+  "torso and head": 8.12,
+  "arms": 7.04
+ },
+ "metres": {
+  "height": 1.322,
+  "hip_to_knee": 0.341,
+  "knee_to_ankle": 0.3,
+  "sole_length": 0.17,
+  "centre_of_mass": 0.703
+ },
+ "sensors": {
+  "imu_in_pelvis": {
+   "on": "pelvis",
+   "at": [
+    0.0452,
+    0.0,
+    -0.0834
+   ]
+  },
+  "imu_in_torso": {
+   "on": "torso_link",
+   "at": [
+    -0.0396,
+    -0.0022,
+    0.1479
+   ]
+  },
+  "d435": {
+   "on": "torso_link",
+   "at": [
+    0.0576,
+    0.0175,
+    0.4299
+   ]
+  },
+  "mid360": {
+   "on": "torso_link",
+   "at": [
+    0.0003,
+    0.0,
+    0.4284
+   ]
+  }
+ },
+ "versions": {
+  "g1_23dof": {
+   "machine_type": 1,
+   "what": "23 joints, first version (retired; the one project 21 dances with)",
+   "kg": 34.13,
+   "joints": 23,
+   "torque": {
+    "hip_pitch": 88.0,
+    "hip_roll": 88.0,
+    "hip_yaw": 88.0,
+    "knee": 139.0,
+    "ankle_pitch": 35.0,
+    "ankle_roll": 35.0,
+    "waist_yaw": 88.0,
+    "shoulder_pitch": 25.0,
+    "shoulder_roll": 25.0,
+    "shoulder_yaw": 25.0,
+    "elbow": 25.0,
+    "wrist_roll": 25.0
+   },
+   "speed": {
+    "hip_pitch": 32.0,
+    "hip_roll": 32.0,
+    "hip_yaw": 32.0,
+    "knee": 20.0,
+    "ankle_pitch": 30.0,
+    "ankle_roll": 30.0,
+    "waist_yaw": 32.0,
+    "shoulder_pitch": 37.0,
+    "shoulder_roll": 37.0,
+    "shoulder_yaw": 37.0,
+    "elbow": 37.0,
+    "wrist_roll": 37.0
+   }
+  },
+  "g1_23dof_rev_1_0": {
+   "machine_type": 4,
+   "what": "23 joints, rev 1.0",
+   "kg": 32.11,
+   "joints": 23,
+   "torque": {
+    "hip_pitch": 88.0,
+    "hip_roll": 139.0,
+    "hip_yaw": 88.0,
+    "knee": 139.0,
+    "ankle_pitch": 35.0,
+    "ankle_roll": 35.0,
+    "waist_yaw": 88.0,
+    "shoulder_pitch": 25.0,
+    "shoulder_roll": 25.0,
+    "shoulder_yaw": 25.0,
+    "elbow": 25.0,
+    "wrist_roll": 25.0
+   },
+   "speed": {
+    "hip_pitch": 32.0,
+    "hip_roll": 20.0,
+    "hip_yaw": 32.0,
+    "knee": 20.0,
+    "ankle_pitch": 30.0,
+    "ankle_roll": 30.0,
+    "waist_yaw": 32.0,
+    "shoulder_pitch": 37.0,
+    "shoulder_roll": 37.0,
+    "shoulder_yaw": 37.0,
+    "elbow": 37.0,
+    "wrist_roll": 37.0
+   }
+  },
+  "g1_29dof_rev_1_0": {
+   "machine_type": 5,
+   "what": "29 joints, rev 1.0 (the one used here)",
+   "kg": 33.34,
+   "joints": 29,
+   "torque": {
+    "hip_pitch": 88.0,
+    "hip_roll": 139.0,
+    "hip_yaw": 88.0,
+    "knee": 139.0,
+    "ankle_pitch": 35.0,
+    "ankle_roll": 35.0,
+    "waist_yaw": 88.0,
+    "waist_roll": 35.0,
+    "waist_pitch": 35.0,
+    "shoulder_pitch": 25.0,
+    "shoulder_roll": 25.0,
+    "shoulder_yaw": 25.0,
+    "elbow": 25.0,
+    "wrist_roll": 25.0,
+    "wrist_pitch": 5.0,
+    "wrist_yaw": 5.0
+   },
+   "speed": {
+    "hip_pitch": 32.0,
+    "hip_roll": 20.0,
+    "hip_yaw": 32.0,
+    "knee": 20.0,
+    "ankle_pitch": 30.0,
+    "ankle_roll": 30.0,
+    "waist_yaw": 32.0,
+    "waist_roll": 30.0,
+    "waist_pitch": 30.0,
+    "shoulder_pitch": 37.0,
+    "shoulder_roll": 37.0,
+    "shoulder_yaw": 37.0,
+    "elbow": 37.0,
+    "wrist_roll": 37.0,
+    "wrist_pitch": 22.0,
+    "wrist_yaw": 22.0
+   }
+  },
+  "g1_23dof_mode_10": {
+   "machine_type": 10,
+   "what": "23 joints, newer",
+   "kg": 32.11,
+   "joints": 23,
+   "torque": {
+    "hip_pitch": 139.0,
+    "hip_roll": 139.0,
+    "hip_yaw": 88.0,
+    "knee": 139.0,
+    "ankle_pitch": 35.0,
+    "ankle_roll": 35.0,
+    "waist_yaw": 88.0,
+    "shoulder_pitch": 25.0,
+    "shoulder_roll": 25.0,
+    "shoulder_yaw": 25.0,
+    "elbow": 25.0,
+    "wrist_roll": 25.0
+   },
+   "speed": {
+    "hip_pitch": 20.0,
+    "hip_roll": 20.0,
+    "hip_yaw": 32.0,
+    "knee": 20.0,
+    "ankle_pitch": 30.0,
+    "ankle_roll": 30.0,
+    "waist_yaw": 32.0,
+    "shoulder_pitch": 37.0,
+    "shoulder_roll": 37.0,
+    "shoulder_yaw": 37.0,
+    "elbow": 37.0,
+    "wrist_roll": 37.0
+   }
+  },
+  "g1_29dof_mode_11": {
+   "machine_type": 11,
+   "what": "29 joints, newer hips",
+   "kg": 36.73,
+   "joints": 29,
+   "torque": {
+    "hip_pitch": 139.0,
+    "hip_roll": 139.0,
+    "hip_yaw": 88.0,
+    "knee": 139.0,
+    "ankle_pitch": 35.0,
+    "ankle_roll": 35.0,
+    "waist_yaw": 88.0,
+    "waist_roll": 35.0,
+    "waist_pitch": 35.0,
+    "shoulder_pitch": 25.0,
+    "shoulder_roll": 25.0,
+    "shoulder_yaw": 25.0,
+    "elbow": 25.0,
+    "wrist_roll": 25.0,
+    "wrist_pitch": 5.0,
+    "wrist_yaw": 5.0
+   },
+   "speed": {
+    "hip_pitch": 20.0,
+    "hip_roll": 20.0,
+    "hip_yaw": 32.0,
+    "knee": 20.0,
+    "ankle_pitch": 30.0,
+    "ankle_roll": 30.0,
+    "waist_yaw": 32.0,
+    "waist_roll": 30.0,
+    "waist_pitch": 30.0,
+    "shoulder_pitch": 37.0,
+    "shoulder_roll": 37.0,
+    "shoulder_yaw": 37.0,
+    "elbow": 37.0,
+    "wrist_roll": 37.0,
+    "wrist_pitch": 22.0,
+    "wrist_yaw": 22.0
+   }
+  },
+  "g1_29dof_mode_13": {
+   "machine_type": 13,
+   "what": "29 joints, newer wrists",
+   "kg": 36.73,
+   "joints": 29,
+   "torque": {
+    "hip_pitch": 88.0,
+    "hip_roll": 139.0,
+    "hip_yaw": 88.0,
+    "knee": 139.0,
+    "ankle_pitch": 35.0,
+    "ankle_roll": 35.0,
+    "waist_yaw": 88.0,
+    "waist_roll": 35.0,
+    "waist_pitch": 35.0,
+    "shoulder_pitch": 25.0,
+    "shoulder_roll": 25.0,
+    "shoulder_yaw": 25.0,
+    "elbow": 25.0,
+    "wrist_roll": 25.0,
+    "wrist_pitch": 13.4,
+    "wrist_yaw": 13.4
+   },
+   "speed": {
+    "hip_pitch": 32.0,
+    "hip_roll": 20.0,
+    "hip_yaw": 32.0,
+    "knee": 20.0,
+    "ankle_pitch": 30.0,
+    "ankle_roll": 30.0,
+    "waist_yaw": 32.0,
+    "waist_roll": 30.0,
+    "waist_pitch": 30.0,
+    "shoulder_pitch": 37.0,
+    "shoulder_roll": 37.0,
+    "shoulder_yaw": 37.0,
+    "elbow": 37.0,
+    "wrist_roll": 37.0,
+    "wrist_pitch": 27.0,
+    "wrist_yaw": 27.0
+   }
+  },
+  "g1_29dof_mode_15": {
+   "machine_type": 15,
+   "what": "29 joints, newer hips and wrists",
+   "kg": 36.73,
+   "joints": 29,
+   "torque": {
+    "hip_pitch": 139.0,
+    "hip_roll": 139.0,
+    "hip_yaw": 88.0,
+    "knee": 139.0,
+    "ankle_pitch": 35.0,
+    "ankle_roll": 35.0,
+    "waist_yaw": 88.0,
+    "waist_roll": 35.0,
+    "waist_pitch": 35.0,
+    "shoulder_pitch": 25.0,
+    "shoulder_roll": 25.0,
+    "shoulder_yaw": 25.0,
+    "elbow": 25.0,
+    "wrist_roll": 25.0,
+    "wrist_pitch": 13.4,
+    "wrist_yaw": 13.4
+   },
+   "speed": {
+    "hip_pitch": 20.0,
+    "hip_roll": 20.0,
+    "hip_yaw": 32.0,
+    "knee": 20.0,
+    "ankle_pitch": 30.0,
+    "ankle_roll": 30.0,
+    "waist_yaw": 32.0,
+    "waist_roll": 30.0,
+    "waist_pitch": 30.0,
+    "shoulder_pitch": 37.0,
+    "shoulder_roll": 37.0,
+    "shoulder_yaw": 37.0,
+    "elbow": 37.0,
+    "wrist_roll": 37.0,
+    "wrist_pitch": 27.0,
+    "wrist_yaw": 27.0
+   }
+  },
+  "g1_29dof_mode_18": {
+   "machine_type": 18,
+   "what": "29 joints, 2026",
+   "kg": 36.73,
+   "joints": 29,
+   "torque": {
+    "hip_pitch": 139.0,
+    "hip_roll": 139.0,
+    "hip_yaw": 88.0,
+    "knee": 139.0,
+    "ankle_pitch": 35.0,
+    "ankle_roll": 35.0,
+    "waist_yaw": 88.0,
+    "waist_roll": 100.0,
+    "waist_pitch": 100.0,
+    "shoulder_pitch": 25.0,
+    "shoulder_roll": 25.0,
+    "shoulder_yaw": 25.0,
+    "elbow": 25.0,
+    "wrist_roll": 25.0,
+    "wrist_pitch": 13.4,
+    "wrist_yaw": 13.4
+   },
+   "speed": {
+    "hip_pitch": 20.0,
+    "hip_roll": 20.0,
+    "hip_yaw": 32.0,
+    "knee": 20.0,
+    "ankle_pitch": 30.0,
+    "ankle_roll": 30.0,
+    "waist_yaw": 32.0,
+    "waist_roll": 26.9,
+    "waist_pitch": 26.9,
+    "shoulder_pitch": 37.0,
+    "shoulder_roll": 37.0,
+    "shoulder_yaw": 37.0,
+    "elbow": 37.0,
+    "wrist_roll": 37.0,
+    "wrist_pitch": 27.0,
+    "wrist_yaw": 27.0
+   }
+  },
+  "g1_pl": {
+   "machine_type": 23,
+   "what": "G1+, 31 joints: a neck too",
+   "kg": 35.31,
+   "joints": 31,
+   "torque": {
+    "hip_pitch": 121.0,
+    "hip_roll": 121.0,
+    "hip_yaw": 77.0,
+    "knee": 121.0,
+    "ankle_pitch": 61.5,
+    "ankle_roll": 61.5,
+    "waist_yaw": 77.0,
+    "waist_roll": 90.0,
+    "waist_pitch": 90.0,
+    "neck_pitch": 41.0,
+    "neck_yaw": 13.4,
+    "shoulder_pitch": 60.0,
+    "shoulder_roll": 41.0,
+    "shoulder_yaw": 41.0,
+    "elbow": 41.0,
+    "wrist_roll": 41.0,
+    "wrist_pitch": 13.4,
+    "wrist_yaw": 13.4
+   },
+   "speed": {
+    "hip_pitch": 22.1,
+    "hip_roll": 22.1,
+    "hip_yaw": 34.9,
+    "knee": 22.1,
+    "ankle_pitch": 34.1,
+    "ankle_roll": 34.1,
+    "waist_yaw": 34.9,
+    "waist_roll": 30.6,
+    "waist_pitch": 30.6,
+    "neck_pitch": 34.1,
+    "neck_yaw": 41.5,
+    "shoulder_pitch": 30.6,
+    "shoulder_roll": 34.1,
+    "shoulder_yaw": 34.1,
+    "elbow": 34.1,
+    "wrist_roll": 34.1,
+    "wrist_pitch": 41.5,
+    "wrist_yaw": 41.5
+   }
+  }
+ }
+}
