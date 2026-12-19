@@ -1,0 +1,20 @@
+{
+ "numbers": {
+  "height": 0.0789,
+  "width": 0.026,
+  "length": 0.0256,
+  "forward": -0.0096,
+  "level": 1.0026,
+  "shift": 0.5299,
+  "ahead": 0.0607,
+  "brace": 0.0013,
+  "smooth": 0.1871
+ },
+ "score": 1.0855,
+ "search": {
+  "pop": 64,
+  "gens": 25,
+  "seeds": 2,
+  "worlds": 36
+ }
+}

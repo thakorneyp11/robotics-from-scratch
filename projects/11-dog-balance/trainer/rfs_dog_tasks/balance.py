@@ -1,6 +1,6 @@
 """The training task: keep your footing on a board that leans, while being shoved.
 
-The policy answers 50 times a second with 12 leg targets around the standing pose. It sees the
+The policy answers 50 times a second with 12 leg targets around a wide stance. It sees the
 last five readings and its last three answers, nothing else. Everything uncertain about the real
 dog (servo strength, drag, stiction and delay, friction, weight) differs from world to world.
 """
@@ -9,7 +9,13 @@ import mujoco
 from mjlab.actuator import XmlActuatorCfg
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.envs import ManagerBasedRlEnvCfg
-from mjlab.envs.mdp import dr, reset_joints_by_offset, reset_scene_to_default, time_out
+from mjlab.envs.mdp import (
+    dr,
+    nan_detection,
+    reset_joints_by_offset,
+    reset_scene_to_default,
+    time_out,
+)
 from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from mjlab.managers.event_manager import EventTermCfg
@@ -26,6 +32,7 @@ from .plant import plant
 from .trouble import TroubleCfg
 
 TIMESTEP, DECIMATION = 0.004, 5  # 50 answers a second
+POSE, POSE_HEIGHT = plant.BRACED, plant.BRACED_HEIGHT  # what an answer of zero means
 ACTION_SCALE = 0.3  # rad of leg target per unit of network output
 READINGS, ANSWERS = 5, 3  # how many of each the policy sees
 LEG, WHEEL = r"(fl|fr|br|bl)_(hip|thigh|calf)_joint", r".*_wheel_joint"
@@ -48,7 +55,7 @@ def board() -> mujoco.MjSpec:
 
 
 def scene_cfg(num_envs: int = 4096) -> ManagerBasedRlEnvCfg:
-    pose = dict(zip(plant.JOINTS, map(float, plant.STAND), strict=True))
+    pose = dict(zip(plant.JOINTS, map(float, POSE), strict=True))
     servo = XmlActuatorCfg(
         target_names_expr=plant.JOINTS,
         delay_min_lag=1, delay_max_lag=8, delay_hold_prob=0.995,  # 4 to 32 ms, changing rarely
@@ -56,7 +63,7 @@ def scene_cfg(num_envs: int = 4096) -> ManagerBasedRlEnvCfg:
     robot = EntityCfg(
         spec_fn=dog,
         init_state=EntityCfg.InitialStateCfg(
-            pos=(0, 0, plant.STAND_HEIGHT), joint_pos=pose | {WHEEL: 0.0, "hand.*": 0.0}
+            pos=(0, 0, POSE_HEIGHT), joint_pos=pose | {WHEEL: 0.0, "hand.*": 0.0}
         ),
         articulation=EntityArticulationInfoCfg(actuators=(servo,)),
     )
@@ -134,14 +141,16 @@ def scene_cfg(num_envs: int = 4096) -> ManagerBasedRlEnvCfg:
             "posture": RewardTermCfg(func=mdp.posture, weight=-0.1),
             "joint_speed": RewardTermCfg(func=mdp.joint_speed, weight=-0.001),
             "torque": RewardTermCfg(func=mdp.torque, weight=-0.3),
-            "action_rate": RewardTermCfg(func=mdp.action_rate, weight=-0.03),
-            "feet_in_air": RewardTermCfg(func=mdp.feet_in_air, weight=-0.15),
-            "low_knees": RewardTermCfg(func=mdp.low_knees, weight=-1.0, params={"margin": 0.012}),
+            "action_rate": RewardTermCfg(func=mdp.action_rate, weight=-0.015),
+            "feet_in_air": RewardTermCfg(func=mdp.feet_in_air, weight=-0.05),
+            "low_knees": RewardTermCfg(func=mdp.low_knees, weight=-0.5, params={"margin": 0.012}),
             "alive": RewardTermCfg(func=lambda env: ~env.termination_manager.terminated * 1.0,
                                    weight=1.0),
         },
         terminations={
             "time_out": TerminationTermCfg(func=time_out, time_out=True),
+            # about one world in 60 million steps blows up: restart it, do not end the run
+            "blew_up": TerminationTermCfg(func=nan_detection),
             "tipped": TerminationTermCfg(func=mdp.tipped),
             "body_touched": TerminationTermCfg(func=mdp.body_touched),
             "left_board": TerminationTermCfg(func=mdp.left_board),
@@ -156,11 +165,11 @@ def ppo_cfg() -> RslRlOnPolicyRunnerCfg:
     def net(sizes, **more):
         return RslRlModelCfg(hidden_dims=sizes, activation="elu", obs_normalization=True, **more)
 
-    noise = {"class_name": "GaussianDistribution", "init_std": 0.7, "std_type": "scalar"}
+    noise = {"class_name": "GaussianDistribution", "init_std": 0.3, "std_type": "scalar"}
     return RslRlOnPolicyRunnerCfg(
         actor=net((256, 128, 64), distribution_cfg=noise),
         critic=net((512, 256, 128)),
-        algorithm=RslRlPpoAlgorithmCfg(entropy_coef=0.001, gamma=0.99, lam=0.95),
+        algorithm=RslRlPpoAlgorithmCfg(entropy_coef=0.0, gamma=0.99, lam=0.95),
         experiment_name="rfs_dog_balance",
         num_steps_per_env=24,
         max_iterations=2000,

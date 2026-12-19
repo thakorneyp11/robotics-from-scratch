@@ -10,7 +10,7 @@ import torch
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.tasks.registry import load_env_cfg
 from rfs_dog_tasks import balance, mdp
-from rfs_dog_tasks.plant import FILE, plant
+from rfs_dog_tasks.plant import FILE
 
 N, R, A = 32, 18 * balance.READINGS, 12 * balance.ANSWERS
 
@@ -27,9 +27,8 @@ def env():
 
 def test_the_cpu_side_uses_the_same_numbers():
     text = (FILE.parents[1] / "control/policy.py").read_text()
-    got = re.search(r"ACTION_SCALE, READINGS, ANSWERS = ([\d.]+), (\d+), (\d+)", text).groups()
-    assert (float(got[0]), int(got[1]), int(got[2])) == (
-        balance.ACTION_SCALE, balance.READINGS, balance.ANSWERS)  # fmt: skip
+    got = re.search(r"READINGS, ANSWERS = (\d+), (\d+)", text).groups()
+    assert (int(got[0]), int(got[1])) == (balance.READINGS, balance.ANSWERS)
 
 
 def test_layout(env):
@@ -58,6 +57,6 @@ def test_targets_are_the_pose_plus_scaled_answers(env):
     env.reset()
     robot, action = env.scene["robot"], 0.2 * torch.ones(N, 12, device=env.device)
     env.step(action)
-    want = torch.tensor(plant.STAND[:12], device=env.device) + balance.ACTION_SCALE * 0.2
+    want = torch.tensor(balance.POSE[:12], device=env.device) + balance.ACTION_SCALE * 0.2
     got = robot.data.joint_pos_target[:, mdp.legs(env)] + robot.data.encoder_bias[:, mdp.legs(env)]
     assert (got - want).abs().max() < 1e-5

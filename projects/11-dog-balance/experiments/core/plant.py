@@ -28,7 +28,16 @@ JOINTS = LEG_JOINTS + ARM_JOINTS
 WHEELS = tuple(f"{leg}_wheel_collision" for leg in LEGS)
 # the pose Luwu trains from: standing, arm folded (10's dog.STAND)
 STAND = np.array([0.0, 1.0, 0.0] * 4 + [0.0, -1.57, 1.35])
-STAND_HEIGHT = 0.136  # m, trunk origin above the surface when standing in STAND (settled, in sim)
+# trunk heights to start from, m: wheels just clear of the surface with the servos exactly on target
+# (under its own weight the dog then sags by 3 mm in STAND and 13 mm in BRACED)
+STAND_HEIGHT = 0.139
+# the wide, low stance the search for the hand-written leveller ended on (control/tune.py): wheels
+# 19 x 21 cm apart instead of 13 x 15, hips 3 cm lower. The final policy is trained around it.
+BRACED = np.array([
+    -0.301, 0.758, -0.052, -0.301, 0.758, -0.052, -0.301, 1.227, 0.057, -0.301, 1.227, 0.057,
+    *STAND[12:],
+])  # fmt: skip
+BRACED_HEIGHT = 0.122
 TRUNK = "base_model"  # the body with the trunk's mass: "base", its parent, is a frame without any
 
 WHEEL_HELD, WHEEL_COASTING = 0.1, 0.005  # N·m of dry friction in a wheel's axle

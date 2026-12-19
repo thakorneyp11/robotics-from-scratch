@@ -22,7 +22,8 @@ OUT = PROJECT / "data/training"
 TASK = "Rfs-Balance-Mini2SW"
 
 
-def train(name: str, envs: int, iterations: int, every: int, seed: int) -> Path:
+def train(name, envs: int, iterations: int, every: int, seed: int, start, entropy) -> Path:
+    """``start``: a checkpoint to go on from, at the difficulty a trained policy can take."""
     import torch
     from mjlab.envs import ManagerBasedRlEnv
     from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
@@ -31,10 +32,16 @@ def train(name: str, envs: int, iterations: int, every: int, seed: int) -> Path:
 
     import rfs_dog_tasks  # noqa: F401  (registers the task)
 
+    from .balance import POSE
+
     configure_torch_backends()
     env_cfg, rl = load_env_cfg(TASK), load_rl_cfg(TASK)
     env_cfg.scene.num_envs, env_cfg.seed = envs, seed
     rl.seed, rl.max_iterations, rl.save_interval, rl.run_name = seed, iterations, every, name
+    if entropy is not None:
+        rl.algorithm.entropy_coef = entropy
+    if start:
+        env_cfg.actions["trouble"].start_level = 0.7
     run = OUT / name / "run"
     if run.exists():
         raise SystemExit(f"{run} exists: pick another name")
@@ -42,6 +49,14 @@ def train(name: str, envs: int, iterations: int, every: int, seed: int) -> Path:
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     env = RslRlVecEnvWrapper(ManagerBasedRlEnv(cfg=env_cfg, device=device))
     runner = MjlabOnPolicyRunner(env, _as_dict(rl), str(run), device)
+    if start:
+        runner.load(str(start), map_location=device)
+    (run.parent / "run.json").write_text(json.dumps({
+        "envs": envs, "iterations": iterations, "every": every, "seed": seed,
+        "start": str(start) if start else None, "entropy": rl.algorithm.entropy_coef,
+        "noise": rl.actor.distribution_cfg["init_std"], "pose": [float(x) for x in POSE],
+        "rewards": {k: v.weight for k, v in env_cfg.rewards.items()},
+    }, indent=1) + "\n")  # fmt: skip
     runner.learn(num_learning_iterations=iterations, init_at_random_ep_len=False)
     env.close()
     return run
@@ -81,7 +96,11 @@ def sha(path: Path) -> str:
 
 
 def to_onnx(actor: Actor, path: Path) -> None:
+    """The network, with what an answer of zero means (pose) and how far one unit goes (scale)."""
+    import onnx
     import torch
+
+    from .balance import ACTION_SCALE, POSE
 
     class Net(torch.nn.Module):
         def forward(self, readings):
@@ -91,6 +110,10 @@ def to_onnx(actor: Actor, path: Path) -> None:
         Net(), torch.zeros(1, actor.layers[0][0].shape[1]), str(path), opset_version=18,
         input_names=["obs"], output_names=["actions"], dynamo=False,
     )  # fmt: skip
+    model = onnx.load(path)
+    about = {"pose": json.dumps([float(x) for x in POSE]), "action_scale": str(ACTION_SCALE)}
+    onnx.helper.set_model_props(model, about)
+    onnx.save(model, path)
 
 
 def export(run: Path) -> None:
@@ -164,15 +187,20 @@ def main() -> None:
     p.add_argument("--iterations", type=int, default=2000)
     p.add_argument("--every", type=int, default=200)
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument(
+        "--start", type=lambda x: str(Path(x).resolve()), help="checkpoint to go on from"
+    )
+    p.add_argument("--entropy", type=float, help="how much trying things out is worth")
     a = p.parse_args()
     if a.export:
         export(a.export.resolve())
     elif a.here:
-        export(train(a.here, a.envs, a.iterations, a.every, a.seed))
+        export(train(a.here, a.envs, a.iterations, a.every, a.seed, a.start, a.entropy))
     else:
         log = OUT / f"{a.launch}.log"
         log.parent.mkdir(parents=True, exist_ok=True)
-        same = [f"--{k}={getattr(a, k)}" for k in ("envs", "iterations", "every", "seed")]
+        keep = ("envs", "iterations", "every", "seed", "start", "entropy")
+        same = [f"--{k}={getattr(a, k)}" for k in keep if getattr(a, k) is not None]
         cmd = ["systemd-run", "--user", "-q", f"--unit=rfs11-{a.launch}", "-p", "MemoryMax=14G",
                f"--working-directory={PROJECT / 'trainer'}", "-p", f"StandardOutput=append:{log}",
                "-p", f"StandardError=append:{log}", "--setenv=PYTHONUNBUFFERED=1",

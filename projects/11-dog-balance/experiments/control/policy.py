@@ -4,6 +4,7 @@ It must feed the network exactly what training did (trainer/rfs_dog_tasks/balanc
 five readings of 18 numbers, oldest first, then its last three answers, oldest first.
 """
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -13,12 +14,11 @@ from ..core import plant
 from ..core.paths import POLICIES
 
 BEST = POLICIES / "balance.onnx"
-ACTION_SCALE, READINGS, ANSWERS = 0.3, 5, 3
+READINGS, ANSWERS = 5, 3
 
 
 class Policy:
     period, onboard = 0.02, False
-    pose = plant.STAND
 
     def __init__(self, path: str | Path | None = None):
         options = ort.SessionOptions()
@@ -26,6 +26,9 @@ class Policy:
         self.net = ort.InferenceSession(
             str(path or BEST), options, providers=["CPUExecutionProvider"]
         )
+        about = self.net.get_modelmeta().custom_metadata_map  # written by trainer's run.py
+        self.pose = np.array(json.loads(about["pose"])) if "pose" in about else plant.STAND
+        self.scale = float(about.get("action_scale", 0.3))
 
     def reset(self) -> None:
         self.readings: np.ndarray | None = None
@@ -43,4 +46,4 @@ class Policy:
     def act(self, reading) -> np.ndarray:
         answer = self.net.run(None, {"obs": self.see(reading)[None]})[0][0]
         self.answers = np.r_[self.answers[1:], answer[None]]
-        return np.r_[plant.STAND[:12] + ACTION_SCALE * answer, plant.STAND[12:]]
+        return np.r_[self.pose[:12] + self.scale * answer, self.pose[12:]]
