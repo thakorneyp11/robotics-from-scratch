@@ -62,6 +62,17 @@ class Outcome:
 
 POSE_S = 0.02  # poses are kept this often
 
+# Details of the simulator we cannot vouch for, each changed on its own
+PUBLISHED = "as published"
+VARIANTS = {
+    PUBLISHED: {},
+    "1 ms physics step": {"dt": 0.001},
+    "wheels locked": {"wheels": "held"},
+    "servo drag x2": {"damping": 2.0},
+    "servo stiffness x0.5": {"kp": 0.5},
+    "servo stiffness x2": {"kp": 2.0},
+}
+
 
 class Arena:
     """A compiled model that can be re-run with different torque, friction and mass."""

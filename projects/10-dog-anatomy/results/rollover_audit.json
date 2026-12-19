@@ -1,0 +1,194 @@
+[
+ {
+  "start": "side",
+  "torque": 0.45,
+  "seed": 1,
+  "variant": "as published",
+  "stood": 200,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.45,
+  "seed": 1,
+  "variant": "1 ms physics step",
+  "stood": 200,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.45,
+  "seed": 1,
+  "variant": "wheels locked",
+  "stood": 200,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.45,
+  "seed": 1,
+  "variant": "servo drag x2",
+  "stood": 0,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.45,
+  "seed": 1,
+  "variant": "servo stiffness x0.5",
+  "stood": 0,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.45,
+  "seed": 1,
+  "variant": "servo stiffness x2",
+  "stood": 200,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.15,
+  "seed": 0,
+  "variant": "as published",
+  "stood": 176,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.15,
+  "seed": 0,
+  "variant": "1 ms physics step",
+  "stood": 177,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.15,
+  "seed": 0,
+  "variant": "wheels locked",
+  "stood": 8,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.15,
+  "seed": 0,
+  "variant": "servo drag x2",
+  "stood": 0,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.15,
+  "seed": 0,
+  "variant": "servo stiffness x0.5",
+  "stood": 126,
+  "tests": 200
+ },
+ {
+  "start": "side",
+  "torque": 0.15,
+  "seed": 0,
+  "variant": "servo stiffness x2",
+  "stood": 190,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.45,
+  "seed": 0,
+  "variant": "as published",
+  "stood": 197,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.45,
+  "seed": 0,
+  "variant": "1 ms physics step",
+  "stood": 196,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.45,
+  "seed": 0,
+  "variant": "wheels locked",
+  "stood": 197,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.45,
+  "seed": 0,
+  "variant": "servo drag x2",
+  "stood": 195,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.45,
+  "seed": 0,
+  "variant": "servo stiffness x0.5",
+  "stood": 195,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.45,
+  "seed": 0,
+  "variant": "servo stiffness x2",
+  "stood": 197,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.25,
+  "seed": 0,
+  "variant": "as published",
+  "stood": 133,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.25,
+  "seed": 0,
+  "variant": "1 ms physics step",
+  "stood": 135,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.25,
+  "seed": 0,
+  "variant": "wheels locked",
+  "stood": 132,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.25,
+  "seed": 0,
+  "variant": "servo drag x2",
+  "stood": 0,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.25,
+  "seed": 0,
+  "variant": "servo stiffness x0.5",
+  "stood": 32,
+  "tests": 200
+ },
+ {
+  "start": "back",
+  "torque": 0.25,
+  "seed": 0,
+  "variant": "servo stiffness x2",
+  "stood": 178,
+  "tests": 200
+ }
+]

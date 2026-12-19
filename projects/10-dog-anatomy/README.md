@@ -12,8 +12,8 @@ Everything here is simulation and reading source code. **No number below has bee
 - **The body** (`experiments/anatomy/`): Luwu's own MuJoCo model, checked against the geometry inside the firmware. The same joint angles go into both, and the feet and gripper should land in the same place.
 - **Getting up** (`experiments/rollover/`): a get-up is four poses of 15 servo angles with a time for each, then back to standing. A random search (the cross-entropy method) looks for one that ends standing, at 0.45 N·m and then at lower and lower torque limits.
   - A motion counts only if the dog is upright with nothing but its wheels on the floor for the last second.
-  - Luwu's model lets legs pass through the body. So we test the real surfaces for crossings at 50 poses a second, and throw out any motion where two parts cross.
-  - The score comes from 200 worlds the search never saw: floor friction 0.5 to 1.2, weight ±10 %, lying up to 15° differently, joints up to 0.1 rad off.
+  - Luwu's model lets legs pass through the body. So we test the real surfaces for crossings at 50 poses a second, and a try where two parts cross counts as a failure.
+  - The score is the number of clean get-ups in 200 worlds the search never saw: floor friction 0.5 to 1.2, weight ±10 %, lying up to 15° differently, joints up to 0.1 rad off.
 - **The wire** (`experiments/link/`): our own serial client, written from Luwu's protocol document. One class can only read. The other may move joints, behind fixed rules (wheels stopped first, start from the measured pose, small steps inside both ranges, let go when it tips or goes silent). It has only ever talked to a fake dog (`fake_dog.py`).
 - **The stock brain**: what the phone app, the tricks and the voice AI already do, traced from microphone to servo in [STOCK_BRAIN.md](STOCK_BRAIN.md).
 
@@ -67,6 +67,6 @@ TABLE_TODO
 make demo P=10-dog-anatomy
 ```
 
-The demo fetches Luwu's model into `vendor/` on its first run and replays the stored motions. To search again: `uv run --no-sync python -m experiments.rollover.search`, then `experiments.rollover.audit`.
+The demo fetches Luwu's model into `vendor/` on its first run and replays the stored motions. To search again: `uv run --no-sync python -m experiments.rollover.search`, then `experiments.rollover.audit` to replay the motions in a changed simulator.
 
 Luwu's robot model is fetched, not redistributed: [luwu_description](https://github.com/LuwuDynamics/luwu_description) carries no licence file. The pictures here are renders of it.

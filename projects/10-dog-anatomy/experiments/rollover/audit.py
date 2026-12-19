@@ -14,29 +14,17 @@ import numpy as np
 
 from ..core.paths import RESULTS
 from . import motion
-from .search import TESTS, WORKERS, found
-
-VARIANTS = {
-    "as published": {},
-    "1 ms physics step": {"dt": 0.001},
-    "wheels locked": {"wheels": "held"},
-    "servo drag x2": {"damping": 2.0},
-    "servo stiffness x0.5": {"kp": 0.5},
-    "servo stiffness x2": {"kp": 2.0},
-}
-_arena: dict[str, motion.Arena] = {}
+from .search import TESTS, WORKERS, _get, found, path
 
 
 def _run(job) -> bool:
-    name, start, x, world = job
-    if name not in _arena:
-        _arena[name] = motion.Arena(**VARIANTS[name])
-    return _arena[name].run(start, x, world).success
+    variant, start, x, world = job
+    return _get(variant).run(start, x, world).success
 
 
 def best(rows: list[dict], start: str, torque: float) -> dict | None:
     good = [r for r in rows if r["start"] == start and r["torque"] == torque and found(r)]
-    return max(good, key=lambda r: r["stood"], default=None)
+    return max(good, key=lambda r: r["clean"], default=None)
 
 
 def lowest_found(rows: list[dict], start: str) -> dict:
@@ -45,7 +33,7 @@ def lowest_found(rows: list[dict], start: str) -> dict:
 
 
 def main() -> None:
-    rows = json.loads((RESULTS / "rollover_free.json").read_text())["rows"]
+    rows = json.loads(path(motion.PUBLISHED).read_text())["rows"]
     out = []
     with mp.get_context("spawn").Pool(WORKERS) as pool:
         for start in motion.STARTS:
@@ -55,7 +43,7 @@ def main() -> None:
                 rng = np.random.default_rng(777)
                 nominal = motion.World(torque=r["torque"])
                 worlds = [motion.perturbed(rng, nominal) for _ in range(TESTS)]
-                for name in VARIANTS:
+                for name in motion.VARIANTS:
                     ok = pool.map(_run, [(name, start, r["x"], w) for w in worlds], chunksize=4)
                     out.append({"start": start, "torque": r["torque"], "seed": r["seed"],
                                 "variant": name, "stood": int(sum(ok)),

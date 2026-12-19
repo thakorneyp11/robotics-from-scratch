@@ -18,9 +18,8 @@ from common import cards, compose, paths, theme, video
 
 import matplotlib.pyplot as plt
 from experiments.core import dog
-from experiments.core.paths import RESULTS
 from experiments.review import film
-from experiments.rollover import audit
+from experiments.rollover import audit, motion, search
 
 FPS = film.FPS
 NN = paths.project_number(__file__)
@@ -36,7 +35,7 @@ def rates(rows: list[dict], start: str) -> tuple[list[float], list[float]]:
     """Torque limit -> share of perturbed worlds the best motion stood up in (0: none found)."""
     levels = sorted({r["torque"] for r in rows if r["start"] == start})
     best = [audit.best(rows, start, t) for t in levels]
-    return levels, [100 * b["stood"] / b["tests"] if b else 0.0 for b in best]
+    return levels, [100 * b["clean"] / b["tests"] if b else 0.0 for b in best]
 
 
 def draw_chart(ax, rows: list[dict], text: float) -> None:
@@ -66,7 +65,7 @@ def chart(rows: list[dict], text=10.0):
 
 
 def main() -> None:
-    rows = json.loads((RESULTS / "rollover_free.json").read_text())["rows"]
+    rows = json.loads(search.path(motion.PUBLISHED).read_text())["rows"]
     picks = {s: audit.best(rows, s, dog.RATED_TORQUE) for s in ("side", "back")}
 
     tiles = [

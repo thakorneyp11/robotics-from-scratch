@@ -5,8 +5,7 @@ import json
 import numpy as np
 import pytest
 from rfs10.core import dog, vendor
-from rfs10.core.paths import RESULTS
-from rfs10.rollover import audit, motion
+from rfs10.rollover import audit, motion, search
 
 pytestmark = pytest.mark.skipif(not vendor.MJCF.exists(), reason="vendor/ not fetched")
 
@@ -18,7 +17,7 @@ def arena():
 
 @pytest.fixture(scope="module")
 def rows():
-    return json.loads((RESULTS / "rollover_free.json").read_text())["rows"]
+    return json.loads(search.path(motion.PUBLISHED).read_text())["rows"]
 
 
 @pytest.mark.parametrize("start", motion.STARTS)
