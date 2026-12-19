@@ -13,7 +13,7 @@ members = [
     "rfs-01-duck-brain",
     "rfs-02-duck-jump",
     "rfs-03-duck-sprint-jump",
-    "rfs-11-desk-derby",
+    "rfs-91-desk-derby",
     "rfs-common",
 ]
 
@@ -717,9 +717,9 @@ requires-dist = [
 ]
 
 [[package]]
-name = "rfs-11-desk-derby"
+name = "rfs-91-desk-derby"
 version = "0.1.0"
-source = { virtual = "projects/11-desk-derby" }
+source = { virtual = "projects/91-desk-derby" }
 dependencies = [
     { name = "onnxruntime" },
     { name = "rfs-common" },

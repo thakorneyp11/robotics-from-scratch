@@ -31,7 +31,7 @@ ACCENT = "#FF6B35"
 BAD = "#E5484D"
 FLOOR_LINE = "#1D1F22"  # the scene floor's grid lines (common/scene.py)
 # Object materials: the one exception to the palette, for props and objects in a 3D scene only
-# (11's racers: cardboard, a laptop, a chair, a steel cabinet, a stapler). Muted and darker
+# (91's racers: cardboard, a laptop, a chair, a steel cabinet, a stapler). Muted and darker
 # than ACCENT and BAD, so an object never reads as the highlight or a failure. Overlays, charts,
 # cards and text keep the tokens above. Opt-in: nothing in common/ uses them by default.
 OBJECT_MATERIALS = {

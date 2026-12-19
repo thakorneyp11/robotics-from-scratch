@@ -13,7 +13,7 @@ All in simulation (MuJoCo), on Pollen Robotics' [Microduck](https://github.com/p
 
 ## Projects
 
-Each project's README is its full report: the question, how it was built, the measured result, what surprised us, and the commands to reproduce it. The GIF shows the result; open the report for the detail.
+The full list, including side quests and what's coming next, is in [projects/README.md](projects/README.md). Each project's README is its full report: the question, how it was built, the measured result, what surprised us, and the commands to reproduce it. The GIF shows the result; open the report for the detail.
 
 | # | Project | Result | Question |
 |---|---|---|---|

@@ -26,7 +26,7 @@ tests/                tests for common/ (a project's own tests: projects/NN-slug
     - `FG` primary text and series; `MUTED` secondary text, ticks, baselines and file paths.
     - `ACCENT` the one thing to look at in a frame; `BAD` explicit failure only.
     - `ACCENT_2` is retired.
-    - `OBJECT_MATERIALS` (cardboard, aluminium, steel, chair plastic and fabric, stapler red...) is the one exception: muted real-material colours for props and objects in a 3D scene only (11's racers, `world.build(..., look="material")`). Overlays, charts, cards and text keep `BG`/`FG`/`MUTED`/`ACCENT`; opt-in, no default uses them.
+    - `OBJECT_MATERIALS` (cardboard, aluminium, steel, chair plastic and fabric, stapler red...) is the one exception: muted real-material colours for props and objects in a 3D scene only (91's racers, `world.build(..., look="material")`). Overlays, charts, cards and text keep `BG`/`FG`/`MUTED`/`ACCENT`; opt-in, no default uses them.
   - **Type:** IBM Plex Sans for titles and sentences, IBM Plex Mono for live numbers (`mono=True`) and small labels (`label(..., caps=True)`: uppercase, letter-spaced). Nothing smaller than 1/40 of the frame height.
   - **Shape:** square corners, no pills or rounded boxes; separation is a 1 px `LINE` hairline. The lit panel or tile gets a left `ACCENT` bar (`compose.accent_bar`, `grid(..., highlight=k)`); its text stays `FG`. Labels over footage have no background (`backing=True` only if unreadable).
   - **Charts:** horizontal grid only, mono ticks (`theme.style_axes`), lines labelled at their end (`theme.end_label`) instead of a legend, `ACCENT` on the result, a title that states the finding, one finding per image. Heatmaps use `rfs_seq` (`PANEL → ACCENT`).
