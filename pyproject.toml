@@ -32,6 +32,8 @@ exclude = ["projects/_template"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "projects/*/tests"]
+# never collect (and so run) third-party test files from a project's vendor/
+norecursedirs = [".*", "*.egg", "build", "dist", "node_modules", "venv", "vendor"]
 # 02's scripts (replay.py, gap_geometry.py, ...) are top-level modules in its folder, not a
 # package; its tests import them by name
 pythonpath = ["projects/02-duck-jump"]
