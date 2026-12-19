@@ -1,0 +1,11 @@
+{
+ "drops": 200,
+ "ends": {
+  "on its back": 59,
+  "on its left side": 47,
+  "on its right side": 45,
+  "on its wheels": 26,
+  "other": 23
+ },
+ "fastest_body_speed_at_the_end": 0.013
+}
