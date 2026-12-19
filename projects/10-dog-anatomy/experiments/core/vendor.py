@@ -37,7 +37,7 @@ class Files:
     licence: str
 
     def url(self, name: str) -> str:
-        return self.base
+        return self.base.split("/resolve/")[0]
 
 
 LUWU = "LuwuDynamics"
