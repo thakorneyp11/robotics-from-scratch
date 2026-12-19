@@ -22,6 +22,8 @@ G1_KIT=../vendor/kit-R1 .venv/bin/python -m pytest -q tests        # Street; ../
 
 `tools/hold_eval.py` counts how many one-leg stands a checkpoint holds. The saved drills were trained before the heading fix, so score them with `--first-path`.
 
+Run `python -m tools.untrained out.onnx` to export the network as it is before any training: Street's first run saved no round 0, so the film uses this one.
+
 The four Street runs, each from the weights of the one before. The code changed between them, so running these again will not repeat them exactly:
 
 ```bash

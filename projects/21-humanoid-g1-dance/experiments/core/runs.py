@@ -83,9 +83,13 @@ def rollout(path: Path, scenario: dict, start: int = 0, ticks: int | None = None
     rng = np.random.default_rng(1000 * scenario["domain_seed"] + start)
     bias[0, :3] = scenario.pop("gyro_bias", 0.0) * rng.choice([-1, 1], 3)
     states: list[np.ndarray] = []
+
+    def act(obs):
+        return infer(obs + bias)
+
     with watch(runner, states):
         item, _, _, log = runner.rollout(
-            kit.asset(), contract, start_ref(start, ticks), scenario, lambda obs: infer(obs + bias)
+            kit.asset(), contract, start_ref(start, ticks), scenario, act
         )
     return {
         "setting": scenario["label"],
@@ -98,6 +102,20 @@ def rollout(path: Path, scenario: dict, start: int = 0, ticks: int | None = None
         "log": log,
         "states": np.array(states),
     }
+
+
+def kicks(scenario: dict, start: int, ticks: int) -> list[tuple[int, float, float]]:
+    """(tick, dvx, dvy) of every sideways kick the evaluator gives in one run: the shoves, which it
+    draws from this seed every 2.5 s, and Temple's fixed nudge as the weight shifts."""
+    rng = np.random.default_rng(scenario["domain_seed"] + start + 7165)
+    out = []
+    if scenario["push"] > 0:
+        for k in range(10, ticks, 100):
+            angle = rng.uniform(0, 2 * np.pi)
+            out.append((k, *(scenario["push"] * np.array([np.cos(angle), np.sin(angle)]))))
+    if scenario.get("transition_dv", 0) and ticks > (nudge := 12 if start else 152):
+        out.append((nudge, 0.0, scenario["transition_dv"]))
+    return out
 
 
 def foot_up_ticks(run: dict) -> int:

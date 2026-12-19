@@ -103,5 +103,35 @@
   "routine": "temple",
   "what": "hold drill: from the standing start",
   "sha256": "afe5b5cc98a23a5f06a263afdf911f2e0d3b596fd9e27398cc02c6526f352b09"
+ },
+ "street-00-untrained": {
+  "routine": "street",
+  "what": "Street before training: the dance's poses, no corrections (trainer/tools/untrained.py)",
+  "sha256": "f99893599119d428bfe263b631983b7f558f5e0c9b58df4c64e525954400f55a"
+ },
+ "street-01-r100": {
+  "routine": "street",
+  "what": "Street, experiment 1, round 100",
+  "sha256": "5637a036959a7fe075844dcb98e08cce2d0316ed23e776b8e761edafa62b8032"
+ },
+ "street-01-r300": {
+  "routine": "street",
+  "what": "Street, experiment 1, round 300",
+  "sha256": "db8740cf3cccc8651eb87c6f1becc72fc5d7890e8232104c574be3f69cbc0943"
+ },
+ "temple-lagb-r0": {
+  "routine": "temple",
+  "what": "Temple, round 0: Street's round 3,000 network on the new dance",
+  "sha256": "a8d404d4da53ef386a6e86ef894b7f7a1e6278c07a9a781073a1def7a23d1ad9"
+ },
+ "temple-lagb-r100": {
+  "routine": "temple",
+  "what": "Temple, round 100",
+  "sha256": "41af224387b461f1ba95ad26bea460e1b64eda8346b1077e8a7494999d8a05e1"
+ },
+ "temple-lagb-r1000": {
+  "routine": "temple",
+  "what": "Temple, round 1,000",
+  "sha256": "ffd4ba073020f78e60c252c6bfb3fd0ee92f113f626b4e2f079e61df422c6dd9"
  }
 }

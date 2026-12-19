@@ -1,8 +1,8 @@
 # 21 · humanoid-g1-dance
 
-![Two Unitree G1 robots side by side in simulation. The left one keeps both feet on the floor; the right one stands on its left leg, then sets its right foot down in front](media/hero.gif)
+![A grid of simulated Unitree G1 robots. On the left, the dance to copy; on the right, our policy in six test settings, with orange arrows where it is shoved](media/hero.gif)
 
-*The same 12 seconds of the Temple dance, from the same standing start. The left policy scores well without ever lifting its foot. The right one does the step.*
+*The first 15 seconds of Temple: the dance on the left, our final policy in the six test settings on the right. Orange marks what the test does to it. It stands on one leg in four settings and keeps both feet down in the two with shoves.*
 
 **Question:** can one small network get a Unitree G1 humanoid through a whole dance, on a rough floor, with shoves and with sensors that arrive late?
 
@@ -13,6 +13,20 @@ This is our own work from the MIT Media Lab robot hackathon 2026, cleaned up and
 - **The score:** the organizers' evaluator gives up to 100 points for joint angles (45), getting to the end (20), body tilt (15), the right feet on the floor (10) and not sliding (10).
 - **Our trainer** ([`trainer/`](trainer/README.md)): PPO on 4,096 simulated robots at a time, on one GPU. The network starts from the dance's own poses and learns the corrections. Every 100 rounds it is exported and scored by the evaluator we would be judged with.
 - **Our tests** (`experiments/measure/`): hundreds of unseen worlds per policy, because the 12 to 24 practice runs can't tell a policy that falls 2 % of the time from one that falls 10 %.
+
+### What the tests do to the robot
+
+| Setting | What happens | When |
+|---|---|---|
+| Baseline | Nothing | |
+| Practice A and B | Shoves: the body suddenly moves sideways at 0.13 (A) or 0.22 m/s (B), in a random direction | every 2.5 s |
+| | Less grip (0.82 and 0.65 instead of 0.90), small raised tiles up to 10 and 16 mm under the start, weaker motors, a heavier body, noisier sensors | all the time |
+| Harder than B (ours, Street) | The same with shoves of 0.27 m/s, grip 0.58 and tiles up to 19 mm | as above |
+| Entry stance (Temple) | Starts with the shoulders, elbows and knees out of place | at 0 s |
+| Sensor delay (Temple) | Gyro, gravity and joint readings arrive 25 ms late; grip 0.80 | all the time |
+| Support transfer (Temple) | An upward pull of 5 % of its weight that fades out, then a 0.055 m/s nudge as it shifts onto one leg; grip 0.72 | 0 to 0.5 s, then 3.8 s |
+
+The floor itself never moves; it is slippery and uneven. In the films an arrow is a shove, a nudge or the pull, and its length follows the strength; a shove from behind is drawn in front of the robot, where you can see it. A shinier floor has less grip. A white streak is a loaded foot sliding faster than 3 cm/s, where the score starts to drop. Those slides come mostly from the dance's own steps: in these runs the final policies slide about as much in Baseline as on the slippery floors.
 
 ## Phase 1: Street, or train on the world you are tested in
 
@@ -26,12 +40,20 @@ This is our own work from the MIT Media Lab robot hackathon 2026, cleaned up and
 
 Falls in 96 runs (24 worlds, 4 starting points), same worlds for every policy. Practice B is the organizers' hardest practice setting; "Harder than B" is ours.
 
+![Street at six stages of training, all in the same harder world: the first four fall, the last two keep dancing](media/street-training.gif)
+
+*One world, six stages of training. Rounds are counted from the very start: 1,900 is setup 2a at its round 300, and 3,200 is 2c at its round 1,000. The first two are down within 1.2 s. Under each title: how many of 96 runs it finished in this setting. The world is the first where every stage does what it did in most of its runs.*
+
 ![Falls in the harder setting for the five Street policies](media/street.png)
 
 - **The first policy danced, but broke under shoves.** Its training worlds drew friction, weight, motor strength and roughness separately, so few of them were hard on everything at once, as the test was. Making them get harder together cut the falls from 59 to 28.
 - **The robot starts facing the wrong way** for the dance and has to turn in the opening stand. Rewarding the turn did not work, twice. Computing a simple stepping pattern for it to copy did (2c).
 - **On fresh worlds** (200 runs per setting, used once), round 1,000 of experiment 1 against round 1,000 of 2c: 22 falls against 1 in Practice B, and 103 against 14 in the harder setting.
 - The changes came close together and each setup was trained once, so these numbers don't say how much each change did on its own.
+
+![The final Street policy in the four test settings, with the shoves drawn as orange arrows](media/street-tests.gif)
+
+*The final Street policy in all four settings. It takes every shove and keeps dancing.*
 
 ## Phase 2: biased sensors and late motors
 
@@ -56,6 +78,10 @@ Rewards for lifting the foot didn't fix that. Some runs looked as if they did, u
 ![Share of one-leg stands held over training, from the exact pose and from disturbed ones](media/hold.png)
 
 The first drill held 0 % of its stands at round 300, 64 % at round 500 and 97 % at round 1,000, but from doubly disturbed poses only 13 %. After the fourth drill the policy held 100 % of its stands from the dance's own start (256 stands each, on the version of the dance's path these drills were trained on).
+
+![Temple at six stages of training: it falls, then finishes with both feet down, then learns the one-leg stand but falls after it, then does both](media/temple-training.gif)
+
+*Temple in Baseline, where nothing is random. Under each title, out of 201 standing starts in the six settings: how many it finished, and in how many it held the one-leg stand (right foot off the floor for at least 230 of its 233 ticks). Round 0 is Street's policy. By round 1,000 it finishes every run and never lifts its foot. Rounds are counted from the start, so 5,700 is the end of the four drills: it holds the stand, then falls. The drills ended at 10.8 s, with the stand, so it never practised what follows. The joined policy of Phase 4 does both.*
 
 ## Phase 4: one file that knows who should lead
 
@@ -118,9 +144,10 @@ So `make demo` needs the kits and the policies; without them you can read the co
 
 ```bash
 uv run --no-sync python -m experiments.review.charts             # the charts, from results/*.json
-uv run --no-sync python -m experiments.measure.temple            # re-score: also street, robust, stand, heading
+uv run --no-sync python -m experiments.measure.temple            # re-score: also street, robust, stand, heading, "progress temple"
 uv run --no-sync python -m experiments.join.pair7                # rebuild the joined file, compare it with the saved one
 uv run --no-sync python -m experiments.review.record street      # record the filmed runs; then: temple
+uv run --no-sync python -m experiments.review.grids street-tests # one film; also temple-tests, street-training, temple-training
 make demo P=21-humanoid-g1-dance                                 # from the repo root
 ```
 

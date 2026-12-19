@@ -32,15 +32,21 @@ def up_vector(quat: np.ndarray) -> np.ndarray:
     return np.stack([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)], 1)
 
 
-def right_from_left(qpos: np.ndarray) -> np.ndarray:
-    """[n, 2]: the right sole's centre from the left one's, m: ahead and left in pelvis heading."""
+def sole_centres(qpos: np.ndarray) -> np.ndarray:
+    """[n, 2, 2]: where the middle of each sole (left, right) is on the floor, m."""
     model, data, soles = _robot()
-    gap = np.zeros((len(qpos), 2))
+    out = np.zeros((len(qpos), 2, 2))
     for i, q in enumerate(qpos):
         data.qpos[:] = q[: model.nq]
         mujoco.mj_kinematics(model, data)
-        left, right = (data.geom_xpos[s].mean(0)[:2] for s in soles)
-        gap[i] = right - left
+        out[i] = [data.geom_xpos[s].mean(0)[:2] for s in soles]
+    return out
+
+
+def right_from_left(qpos: np.ndarray) -> np.ndarray:
+    """[n, 2]: the right sole's centre from the left one's, m: ahead and left in pelvis heading."""
+    soles = sole_centres(qpos)
+    gap = soles[:, 1] - soles[:, 0]
     h = np.radians(yaw(qpos[:, 3:7]))
     c, s = np.cos(h), np.sin(h)
     return np.stack([gap[:, 0] * c + gap[:, 1] * s, gap[:, 1] * c - gap[:, 0] * s], 1)
