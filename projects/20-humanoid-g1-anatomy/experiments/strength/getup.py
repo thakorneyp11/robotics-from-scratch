@@ -121,7 +121,7 @@ class Arena:
                 self.spread(row[1:]),
                 max(round(np.clip(row[0], 0.15, 2.0) / stock.STEP_S), 1),
             )
-            for k in range(n):  # noqa: B007  (how long it lasted is scored below)
+            for k in range(n):
                 part = (1 - np.cos(np.pi * (k + 1) / n)) / 2
                 step(before + part * (after - before))
             before = after
