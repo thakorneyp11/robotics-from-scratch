@@ -55,7 +55,7 @@ class Joint:
     name: str  # as in the URDF and the MJCF, without "_joint"
     motor: str  # key of MOTORS
     motors: int  # 2: driven together with its partner joint by two motors
-    limit: float  # N·m in Menagerie's model (and in Unitree's own MJCF)
+    limit: float  # N·m in Menagerie's model
     urdf_limit: float  # N·m in Unitree's URDF
     urdf_speed: float  # rad/s in Unitree's URDF
     kp: float  # N·m/rad, the gains Unitree's walking policy is deployed with

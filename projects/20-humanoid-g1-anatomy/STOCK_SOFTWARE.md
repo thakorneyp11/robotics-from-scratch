@@ -35,11 +35,11 @@ The `sport` service takes a state number, a walking speed and a few settings.
 | 702, 706 | lie to stand, and squat to stand or back (Python client) |
 | 500 | start: balance and walk |
 
-- **Velocity:** forward, sideways and turning, each command with a duration (1 s unless given). "Continuous" sends one lasting 864,000 s, or ten days, so a program that dies in that mode leaves the robot walking.
+- **Velocity:** forward, sideways and turning, each command with a duration (1 s unless given). "Continuous" sends one lasting 864,000 s, or ten days. We take that to mean the robot keeps walking if the program dies, so always send durations.
 - **Settings:** stand height, swing height, balance mode, speed mode.
 - **Tasks:** wave (with or without a turn) and shake hands.
 
-The `arm` service plays 16 ready gestures by number, plus custom ones taught on the robot:
+The `arm` service plays 15 ready gestures by number (and one number to let go), plus custom ones taught on the robot:
 
 | | | | |
 |---|---|---|---|
@@ -105,9 +105,11 @@ The same manual says the built-in walking does not climb stairs. The phone app, 
 
 ## Computers and network [third party]
 
+From the same reseller's [driver page](https://docs.quadruped.de/projects/g1/html/g1_ros2_driver.html).
+
 | | address |
 |---|---|
-| control computer, closed to us | 192.168.123.161 |
+| the robot's own controller (the reseller calls it the MCU) | 192.168.123.161 |
 | development computer (Orin NX, EDU), where our code runs | 192.168.123.164 |
 | lidar | 192.168.123.120 |
 

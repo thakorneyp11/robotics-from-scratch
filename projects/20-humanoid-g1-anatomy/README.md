@@ -11,7 +11,7 @@
 **Build:**
 - **The body** (`experiments/body/`): weights, sizes, motors and limits read from Unitree's own description files, for nine published versions of the robot.
 - **The joint map** (`experiments/core/g1.py`): number, motor, limits and gains of all 29 joints in one file, with tests that compare it with Unitree's files. Projects 22 to 25 can import it as `rfs20.core.g1`.
-- **The strength test** (`experiments/strength/`): the torque every joint needs to stand, squat, stand on one leg, walk and dance. Poses and the squat come from inverse dynamics. Walking, *Dance 102* and *Gangnam Style* are Unitree's own published controllers, and the last two dances are ours from [project 21](../21-humanoid-g1-dance).
+- **The strength test** (`experiments/strength/`): the torque every joint needs to stand, squat, stand on one leg, walk and dance. Poses and the squat come from inverse dynamics. Walking, *Dance 102* and *Gangnam Style* are Unitree's own published controllers. *Street* and *Temple* are our dances from [project 21](../21-humanoid-g1-dance), run on the 23-joint robot they were made for.
 - **Weakening** (`measure.py weaken`): the same walks and dances with one kind of joint made weaker step by step, ten tries at each step, until the robot falls.
 - **The stock software:** what the app, remote, built-in walking, arm gestures and voice already do, and what we may replace, in [STOCK_SOFTWARE.md](STOCK_SOFTWARE.md).
 - **The library:** papers, code and models sorted by the project that will need them, in [REFERENCES.md](REFERENCES.md).
@@ -49,9 +49,9 @@
 | 21, 28 | wrist yaw | 4010-25 | −93 to 93° | 5 | 22 |
 
 - Roll ranges are mirrored on the right side. A 23-joint G1 has no 13, 14, 20, 21, 27 or 28; the numbers stay reserved.
-- "Model" is the simulation model (MuJoCo Menagerie's, and Unitree's own MuJoCo file). "URDF" is Unitree's description file. They agree except where bold.
+- "Model" is the simulation model we use, from MuJoCo Menagerie. "URDF" is Unitree's description file. They agree except where bold.
 
-**Result:** the ankle. In all 13 walks and dances it works closest to its limit on the 29-joint robot, whichever published limits we use. Asked to do *Gangnam Style*, it needs slightly more than its two motors can give.
+**Result:** the ankle. In all 13 runs of a walk or dance it comes closest to the 29-joint robot's limits, whichever published set of limits we use. Asked to do *Gangnam Style*, it needs slightly more than its two motors can give.
 
 ![chart](media/chart.png)
 
@@ -76,7 +76,7 @@ The busiest joint and its share of the limit, for three published sets of limits
 | Gangnam Style | **ankle 107 %** | **ankle 152 %** | **ankle 111 %** |
 | rising from the floor | not measured | | |
 
-These runs let a motor give whatever the controller asks, so a share above 100 % is possible. It means the real motor could not follow.
+These runs let a motor give whatever the controller asks, so a share above 100 % is possible. It means the real motor could not follow. In *Gangnam Style* the ankle's lead is clear by the first two sets of limits. By the motor curves the waist lean is right behind it, at 107 %, and both of those numbers rest on an assumption about paired motors (see the end).
 
 **Asking for more than the limit is not the same as falling.** With the limits switched on, we weakened one kind of joint at a time, on both sides. This is the weakest level at which all ten tries still finished, as a share of the model's limit. The lowest level we tried was 10 %.
 
@@ -91,12 +91,12 @@ These runs let a motor give whatever the controller asks, so a share above 100 %
 *8 of 10 finished at 20 %, and all 10 at 10 %: with ten tries, one step either way is noise.*
 
 - **In the dances, the ankle is also the joint that brings the robot down first.** Both still finish with the ankles at half strength, and neither survives once at 30 %.
-- **In walking it isn't.** The walk keeps going on very weak ankles, and needs its hip pitch and knees more.
+- **In walking it isn't.** At 1 m/s the robot still walks with its ankles held to a tenth of the model's limit, and covers over 90 % of the distance. It needs its hip pitch and knees more.
 
 ## Surprise
 
-- **Our own dances lean on a different joint.** Project 21 dances on the first G1, whose hip roll is rated 88 N·m instead of 139. By the motor curves, hip roll is the busiest joint in 5 of our 9 runs there, at up to 59 %, and the ankle leads in the other 4. Unitree's later versions have the stronger hip roll; with it, the ankle leads in all 9.
-- **Unitree's files disagree about the ankle by a factor of two.** Its limit is 35 N·m in the URDF, 50 in the MuJoCo model and in the dance training setup, and 25 in the walking setup. For a policy that uses its ankles, that choice decides whether a motion is possible.
+- **On the robot they were made for, our own dances may lean on the hip instead.** Project 21 dances on the first G1, whose hip roll is rated 88 N·m in Unitree's URDF instead of 139. By the motor curves, hip roll is then the busiest joint in 5 of our 9 runs, at up to 59 %, and the ankle in the other 4. By the URDF limits the ankle still leads in all 9. (Unitree doesn't say which motor that hip roll has. We took the one behind every other joint rated 88.)
+- **Unitree's files disagree about the ankle by a factor of two.** Its limit is 35 N·m in the URDF, 50 in their MuJoCo file and the dance training setup, and 25 in the walking training setup. For a policy that uses its ankles, that choice decides whether a motion is possible.
 - **The big motors give less than their rating.** Unitree's training code has torque curves that its comments call test values. They put the hip and knee motors at 71 and 111 N·m when pushing, about 80 % of the 88 and 139 in the model. Braking, they give 83 and 131.
 - **Standing on the toes of one foot is nearly all ankle:** 39 N·m, which is the whole weight times the distance from ankle to toe.
 - **Newer robots keep the weak ankle.** Motor limits for the hips, waist and wrists went up in newer 29-joint versions, but the URDF ankle stays at 35 N·m. Only the 31-joint G1+ raises it, to 61.5. The same Gangnam Style would then need 87 % of it instead of 152 %.
@@ -121,9 +121,9 @@ Torque limits in N·m, from Unitree's URDF files. The robot reports its machine 
 - **Rising from the floor.** Nobody publishes a ready get-up controller for this robot that we could find. A search for a simple one is written (`experiments/strength/getup.py`) but has not been run.
 - **Friction.** The table uses the model's small joint friction. With the friction in Unitree's motor table instead, the ankle needs 40 %, 54 %, 72 % and 116 % of its motor curve in the two walks and two dances.
 - **Heat, battery sag and wear.** The shares are about one moment, not an hour of dancing.
-- **Our dances on this robot.** They were run on the 23-joint one. "With the stronger hip roll" compares the same torques with other limits; it isn't a new run.
+- **Our dances on this robot.** They were run on the 23-joint one. Comparing them with the 29-joint robot's limits uses the same torques; it isn't a new run.
 
-**Expert check:** the ranking is by the 99th percentile of torque demand, with each controller's own gains, because single-step peaks at foot strike depend on the contact model. Demand belongs to a controller as much as to a robot: the walking policy keeps walking with its ankles held to a fraction of what it asks for.
+**Expert check:** the ranking is by the 99th percentile of torque demand, with each controller's own gains, because single-step peaks at foot strike depend on the contact model. Demand belongs to a controller as much as to a robot: the walking policy keeps going with its ankles held far below what it asks for.
 
 ```bash
 make demo P=20-humanoid-g1-anatomy

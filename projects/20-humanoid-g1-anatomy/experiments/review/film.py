@@ -52,11 +52,11 @@ def drawn(model, joint: str) -> list[int]:
             if model.geom_bodyid[g] == body and model.geom_group[g] == 2]  # fmt: skip
 
 
-def tour(size, seconds_each: float, fps: int = FPS, distance: float = 2.55) -> list[np.ndarray]:
+def tour(size, seconds_each: float, fps: int = FPS, distance: float = 2.7) -> list[np.ndarray]:
     """Every kind of joint swept over its range in the model, the part it moves lit."""
     model = g1.load(themed=True)
     data = mujoco.MjData(model)
-    camera = render.free_camera((0.0, 0.0, 0.80), distance, 150, -8)
+    camera = render.free_camera((0.0, 0.0, 0.88), distance, 150, -8)
     base, frames, n = model.geom_rgba.copy(), [], round(seconds_each * fps)
     rest = g1.angles(g1.STAND)
     with render.Renderer(model, size, camera, plain_view()) as view:
