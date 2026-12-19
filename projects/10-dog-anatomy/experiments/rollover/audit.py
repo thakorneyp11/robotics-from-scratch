@@ -16,9 +16,14 @@ from ..core.paths import RESULTS
 from . import motion
 from .search import TESTS, WORKERS, _get, found, path
 
+ARM_STILL = "arm kept folded"  # not a simulator setting: the motion without its arm
+
 
 def _run(job) -> bool:
     variant, start, x, world = job
+    if variant == ARM_STILL:
+        arena = _get(motion.PUBLISHED)
+        return arena.run(start, arena.arm_still(np.array(x)), world).success
     return _get(variant).run(start, x, world).success
 
 
@@ -43,7 +48,7 @@ def main() -> None:
                 rng = np.random.default_rng(777)
                 nominal = motion.World(torque=r["torque"])
                 worlds = [motion.perturbed(rng, nominal) for _ in range(TESTS)]
-                for name in motion.VARIANTS:
+                for name in (*motion.VARIANTS, ARM_STILL):
                     ok = pool.map(_run, [(name, start, r["x"], w) for w in worlds], chunksize=4)
                     out.append({"start": start, "torque": r["torque"], "seed": r["seed"],
                                 "variant": name, "stood": int(sum(ok)),

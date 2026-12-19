@@ -107,6 +107,13 @@ class Arena:
             LONGEST - SHORTEST
         )
 
+    def arm_still(self, x: np.ndarray) -> np.ndarray:
+        """The same motion with the arm folded as in the standing pose throughout."""
+        still = 2 * (self.stand - self.lo) / (self.hi - self.lo) - 1
+        arm = np.array([j.startswith("arm") for j in JOINTS])
+        keys = np.where(arm, still, np.reshape(x[:-KEYS], (KEYS, -1)))
+        return np.r_[keys.ravel(), x[-KEYS:]]
+
     def commands(self, targets: np.ndarray, durations: np.ndarray) -> np.ndarray:
         """The servo targets at every physics step: (steps, 15)."""
         out, prev = [], self.stand

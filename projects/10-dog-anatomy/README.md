@@ -41,11 +41,30 @@ Leg servos are numbered by leg (front left 1x, front right 2x, back right 3x, ba
 | arm elbow | 52 | −55 to 96° | −54 to 90° |
 | gripper | 51 | −80 to 80° | not modelled |
 
-**Result:** RESULT_TODO
+**Result:** yes, in simulation, and with room to spare. It still gets up with every servo cut to 0.15 N·m, a third of the model's 0.45 limit. At 0.10 N·m the search found nothing.
 
 ![chart](media/chart.png)
 
-TABLE_TODO
+Clean get-ups out of 200, best motion found at each torque limit:
+
+| servo torque limit | 0.45 | 0.35 | 0.25 | 0.20 | 0.15 | 0.10 N·m |
+|---|---|---|---|---|---|---|
+| from its side | 199 | 200 | 200 | 200 | 162 | 0 |
+| from its back | 193 | 193 | 193 | 187 | 163 | 0 |
+
+- Every motion at 0.20 N·m and below was found by starting from the one that worked a level higher. Searches from scratch failed there.
+- **The same motions in a changed simulator** (stood up, out of 200; torque at the rated limit, then at the lowest one that worked):
+
+| changed | side, 0.45 | back, 0.45 | side, 0.15 | back, 0.15 |
+|---|---|---|---|---|
+| nothing | 200 | 195 | 162 | 170 |
+| physics step 1 ms instead of 2 | 200 | 196 | 162 | 169 |
+| wheels locked | 200 | 195 | 147 | 174 |
+| servo stiffness doubled | 200 | 197 | 156 | 182 |
+| servo stiffness halved | 141 | 177 | 153 | 115 |
+| servo drag doubled | 200 | 175 | **0** | **0** |
+
+- **Torque looks fine; the servo's own drag is the number to worry about.** At full torque the motions survive twice the drag. At a third of the torque they fail every time. Searching again with twice the drag, at full torque, finds motions that work 200 (side) and 191 (back) times out of 200.
 
 - **Falling over is the normal case.** Dropped 200 times at random orientations, holding its standing pose, the dog lands on its wheels 26 times. It ends on a side 92 times, on its back 59 times, and somewhere in between 23 times.
 - **Standing is cheap.** The busiest servo holds 0.11 N·m in the default pose, a quarter of its limit.
@@ -53,15 +72,16 @@ TABLE_TODO
 
 **Surprise:**
 - **The two disagree on the length of the lower leg:** 68.5 mm in the firmware, 75.3 mm in the model. The agreement above needs the model's length. A ruler on the real dog settles it.
-- **60 % of the weight is in the legs and wheels,** so swinging the legs moves the whole dog. SURPRISE_TODO
+- **60 % of the weight is in the legs and wheels,** so swinging the legs moves the whole dog.
+- **The get-ups need the arm.** It plants itself on the floor and pushes. Replay any of the four motions above with the arm kept folded and the dog stands up 0 times out of 200. (Another motion might manage without it; we did not search for one.)
 - **The stock voice AI should turn the dog too little.** Asked for 90°, it commands 64° to the left and 66° to the right, from the formulas in Luwu's code.
 - **Luwu's Python library and firmware scale thigh angles differently.** Ask for 60° and the servo is told 80.5°; the worst case is 27° off. Our client uses the newer command, which takes degrees.
 - **The model's IMU sits back to front:** its x and y axes point the opposite way from the body's. A policy that mixes its gyro with body-frame gravity gets two signs wrong.
 - **The 50 Hz stream does not fit the default serial speed.** One 254-byte message takes 22 ms at 115200 baud, and 50 Hz leaves 20 ms. The client has to raise the speed first.
 
-**Not known until we touch the dog:** the firmware version it runs; real servo torque, speed and delay (the model predicts a 0.3 rad step rises in about 70 ms and overshoots by 31 to 34 %); weight; lower-leg length; whether the wheels keep turning after a crash of our program; the arm turn's sign.
+**Not known until we touch the dog:** the firmware version it runs; real servo torque, drag, speed and delay (the model limits torque but not speed, and the rated-torque get-ups reach 11 rad/s; it also predicts a 0.3 rad step rises in about 70 ms and overshoots by 31 to 34 %); weight; lower-leg length; whether the wheels keep turning after a crash of our program; the arm turn's sign.
 
-**Expert check:** an open-loop get-up found by search is an existence proof for this model at that torque, not a controller, and "none found" at a lower torque is only a statement about this search budget. EXPERT_TODO
+**Expert check:** an open-loop get-up found by search is an existence proof for this model at that torque, not a controller, and "none found" at a lower torque is only a statement about this search budget. What the servos' drag really is decides how much of this margin is real, so it gets measured before any recovery policy is trained.
 
 ```bash
 make demo P=10-dog-anatomy

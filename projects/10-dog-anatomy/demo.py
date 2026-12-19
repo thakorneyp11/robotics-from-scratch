@@ -60,7 +60,7 @@ def chart(rows: list[dict], text=10.0):
         draw_chart(ax, rows, text)
     side, back = (audit.lowest_found(rows, s)["torque"] for s in ("side", "back"))
     share = round(100 * max(side, back) / dog.RATED_TORQUE)
-    ax.set_title(f"It can still get up with {share}% of its servos' torque", loc="left")
+    ax.set_title(f"In simulation, it still gets up on {share}% of its servos' torque", loc="left")
     return fig
 
 
