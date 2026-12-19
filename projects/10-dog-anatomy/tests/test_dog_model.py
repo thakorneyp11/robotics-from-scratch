@@ -1,5 +1,6 @@
-"""The robot's definition against Luwu's model file. Needs vendor/ (experiments.core.vendor), and
-skips without it."""
+"""The robot's definition against Luwu's model files, and those files against their source."""
+
+import hashlib
 
 import common  # noqa: F401  (before mujoco)
 
@@ -7,16 +8,41 @@ import mujoco
 import numpy as np
 import pytest
 from rfs10.anatomy import kinematics
-from rfs10.core import dog, vendor
+from rfs10.core import dog
 from rfs10.link import client
 from rfs10.rollover.clearance import Clearance, edges_cross_triangles
-
-pytestmark = pytest.mark.skipif(not vendor.MJCF.exists(), reason="vendor/ not fetched")
 
 
 @pytest.fixture(scope="module")
 def model():
     return dog.load(floor=False)
+
+
+def test_the_committed_model_files_are_unchanged():
+    folder = dog.MODEL.parent
+    listed = {}
+    for line in (folder / "SHA256SUMS").read_text().splitlines():
+        want, name = line.split()
+        listed[name] = want
+    there = {
+        p.relative_to(folder).as_posix()
+        for part in ("xmls", "meshes", "config")
+        for p in (folder / part).rglob("*")
+        if p.is_file()
+    }
+    assert there == set(listed)
+    for name, want in listed.items():
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == want, name
+
+
+@pytest.mark.parametrize("lidar", ["", "_with_lidar"])
+def test_every_model_file_loads(lidar):
+    mjcf = mujoco.MjModel.from_xml_path(str(dog.MODEL / f"mini2sw{lidar}.xml"))
+    scene = mujoco.MjModel.from_xml_path(str(dog.MODEL / f"scene_mini2sw{lidar}.xml"))
+    urdf = mujoco.MjModel.from_xml_path(str(dog.MODEL / f"mini2sw{lidar}.urdf"))
+    assert mjcf.nu == scene.nu == 19 and scene.ngeom == mjcf.ngeom + 1
+    joints = set(dog.POSITION_JOINTS + dog.WHEEL_JOINTS)
+    assert joints <= {urdf.joint(i).name for i in range(urdf.njnt)}
 
 
 def test_joint_table_is_the_models_actuator_order(model):

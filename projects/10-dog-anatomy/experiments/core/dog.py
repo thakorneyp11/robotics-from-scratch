@@ -15,7 +15,10 @@ from common import scene, theme
 import mujoco
 import numpy as np
 
-from . import vendor
+from .paths import ASSETS
+
+MODEL = ASSETS / "xgo_mini2sw" / "xmls"
+MJCF = MODEL / "mini2sw.xml"
 
 LEGS = ("fl", "fr", "br", "bl")  # Luwu's leg groups 1, 2, 3, 4
 PARTS = ("hip", "thigh", "calf")
@@ -69,8 +72,7 @@ def load(*, torque: float | None = None, floor: bool = True, themed: bool = Fals
     ``wheels``: "free" (their torque motors at zero) or "held" (each wheel locked to its calf).
     ``themed``: colours only.
     """
-    vendor.fetch()
-    spec = mujoco.MjSpec.from_file(str(vendor.MJCF))
+    spec = mujoco.MjSpec.from_file(str(MJCF))
     if timestep is not None:
         spec.option.timestep = timestep
     if torque is not None:

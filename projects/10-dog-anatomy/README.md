@@ -16,8 +16,13 @@ Everything here is simulation and reading source code. **No number below has bee
   - The score is the number of clean get-ups in 200 worlds the search never saw: floor friction 0.5 to 1.2, weight ±10 %, lying up to 15° differently, joints up to 0.1 rad off.
 - **The wire** (`experiments/link/`): our own serial client, written from Luwu's protocol document. One class can only read. The other may move joints, behind fixed rules (wheels stopped first, start from the measured pose, small steps inside both ranges, let go when it tips or goes silent). It has only ever talked to a fake dog (`fake_dog.py`).
 - **The stock brain**: what the phone app, the tricks and the voice AI already do, traced from microphone to servo in [STOCK_BRAIN.md](STOCK_BRAIN.md).
+- **The library**: the robot's model files, its protocol and every useful document, repo, real-robot report and paper we found, sorted by project, in [REFERENCES.md](REFERENCES.md).
 
 ## The dog on one page
+
+![Every joint of the dog moving through its range, one at a time, with its servo number, name and angle](media/joints.gif)
+
+*Every kind of joint, one at a time, over the range it has in the model. The moving part is lit, with the number of its servo. The gripper (servo 51) is missing because the model has it fixed.*
 
 | | |
 |---|---|
@@ -90,6 +95,6 @@ Clean get-ups out of 200, best motion found at each torque limit:
 make demo P=10-dog-anatomy
 ```
 
-The demo fetches Luwu's model into `vendor/` on its first run and replays the stored motions. To search again: `uv run --no-sync python -m experiments.rollover.search`, then `experiments.rollover.audit` to replay the motions in a changed simulator.
+The demo replays the stored motions. To search again: `uv run --no-sync python -m experiments.rollover.search`, then `experiments.rollover.audit` to replay the motions in a changed simulator.
 
-Luwu's robot model is fetched, not redistributed: [luwu_description](https://github.com/LuwuDynamics/luwu_description) carries no licence file. The pictures here are renders of it.
+The robot model in [assets/xgo_mini2sw](assets/xgo_mini2sw) and the protocol in [docs/xgodog_firmware](docs/xgodog_firmware) are Luwu Dynamics' work, unchanged, under Apache-2.0. The pictures here are renders of that model.

@@ -1,13 +1,11 @@
-"""The committed get-up motions, replayed. Needs vendor/, and skips without it."""
+"""The committed get-up motions, replayed."""
 
 import json
 
 import numpy as np
 import pytest
-from rfs10.core import dog, vendor
+from rfs10.core import dog
 from rfs10.rollover import audit, motion, search
-
-pytestmark = pytest.mark.skipif(not vendor.MJCF.exists(), reason="vendor/ not fetched")
 
 
 @pytest.fixture(scope="module")

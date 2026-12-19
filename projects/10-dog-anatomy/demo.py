@@ -2,11 +2,12 @@
 
 Writes into media/:
   hero.gif   the dog getting up from its side and from its back, at its servos' rated torque
+  joints.gif every kind of joint, one at a time, over the range it has in the model
   long.mp4   every kind of joint, then the get-ups, then the torque chart
   chart.png  how little torque the get-up still works with
 
-No robot needed. Luwu's model is fetched into vendor/ on the first run. The get-up motions are
-replayed from results/ (found by experiments/rollover/search.py, which takes about an hour).
+No robot needed. The get-up motions are replayed from results/ (found by
+experiments/rollover/search.py, which takes about an hour).
 
 Run:  make demo P=10-dog-anatomy
 """
@@ -76,7 +77,10 @@ def main() -> None:
     hero += video.hold(hero[-1], 1.3, FPS)
     video.write_gif(MEDIA / "hero.gif", hero, fps=FPS, width=720)
 
-    shots = [film.tour(WIDE)]
+    tour = film.tour(WIDE)
+    video.write_gif(MEDIA / "joints.gif", tour[::2], fps=FPS // 2, width=720)
+
+    shots = [tour]
     for s, r in picks.items():
         shots.append(film.get_up(s, r["x"], r["torque"], WIDE, title=f"from its {s}"))
     fig = chart(rows)
