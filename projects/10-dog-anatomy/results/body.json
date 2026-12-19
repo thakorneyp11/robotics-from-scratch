@@ -267,6 +267,10 @@
  },
  "total_g": 1163.0,
  "servo_torque_nm": 0.45,
+ "servo_top_speed_rad_s": {
+  "0.45": 11.25,
+  "0.15": 3.75
+ },
  "hold_default_pose": {
   "worst_nm": 0.1124,
   "joint": "fl_calf_joint",

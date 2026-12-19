@@ -23,7 +23,7 @@ Everything here is simulation and reading source code. **No number below has bee
 |---|---|
 | weight | 1163 g in the model: body 354, legs 457, wheels 240, arm 112 |
 | joints | 12 in the legs, 4 wheels, 3 in the arm, 1 gripper |
-| servo torque | 0.45 N·m limit in the model |
+| servo | 0.45 N·m limit in the model; its drag then caps the speed at 11 rad/s |
 | computers | Raspberry Pi CM5 for apps and AI, ESP32 for servos and balance, one serial wire between them |
 | we can read | every joint angle, the IMU (tilt, gyro, acceleration), battery, as a 50 Hz stream |
 | we can command | body motion, tricks, one foot, or every joint angle |
@@ -64,7 +64,10 @@ Clean get-ups out of 200, best motion found at each torque limit:
 | servo stiffness halved | 141 | 177 | 153 | 115 |
 | servo drag doubled | 200 | 175 | **0** | **0** |
 
-- **Torque looks fine; the servo's own drag is the number to worry about.** At full torque the motions survive twice the drag. At a third of the torque they fail every time. Searching again with twice the drag, at full torque, finds motions that work 200 (side) and 191 (back) times out of 200.
+  This table uses a second set of 200 worlds and counts every try that stands, so its first row differs a little from the table above, which also rejects crossings.
+
+- **Servo speed is the number to measure, as much as torque.** In the model a servo's drag grows with its speed, so its top speed is its torque divided by its drag: 11 rad/s at 0.45 N·m, 3.8 at 0.15. Cutting the torque therefore also made the dog slower, and doubling the drag halves the top speed again. These motions run on a fixed clock: at full torque they survive servos half as fast, at a third of the torque they fail every time.
+- **A slower dog can still get up at full torque.** Searching again with twice the drag finds motions that work 200 (side) and 191 (back) times out of 200. We did not search for one at low torque and low speed together.
 
 - **Falling over is the normal case.** Dropped 200 times at random orientations, holding its standing pose, the dog lands on its wheels 26 times. It ends on a side 92 times, on its back 59 times, and somewhere in between 23 times.
 - **Standing is cheap.** The busiest servo holds 0.11 N·m in the default pose, a quarter of its limit.
@@ -79,9 +82,9 @@ Clean get-ups out of 200, best motion found at each torque limit:
 - **The model's IMU sits back to front:** its x and y axes point the opposite way from the body's. A policy that mixes its gyro with body-frame gravity gets two signs wrong.
 - **The 50 Hz stream does not fit the default serial speed.** One 254-byte message takes 22 ms at 115200 baud, and 50 Hz leaves 20 ms. The client has to raise the speed first.
 
-**Not known until we touch the dog:** the firmware version it runs; real servo torque, drag, speed and delay (the model limits torque but not speed, and the rated-torque get-ups reach 11 rad/s; it also predicts a 0.3 rad step rises in about 70 ms and overshoots by 31 to 34 %); weight; lower-leg length; whether the wheels keep turning after a crash of our program; the arm turn's sign.
+**Not known until we touch the dog:** the firmware version it runs; the servos' real stall torque, no-load speed and delay (the rated-torque get-ups use the model's full 11 rad/s; the model predicts a 0.3 rad step rises in about 70 ms and overshoots by 31 to 34 %); weight; lower-leg length; whether the wheels keep turning after a crash of our program; the arm turn's sign.
 
-**Expert check:** an open-loop get-up found by search is an existence proof for this model at that torque, not a controller, and "none found" at a lower torque is only a statement about this search budget. What the servos' drag really is decides how much of this margin is real, so it gets measured before any recovery policy is trained.
+**Expert check:** an open-loop get-up found by search is an existence proof for this model at that torque, not a controller, and "none found" at a lower torque is only a statement about this search budget. How much of the margin is real depends on the servos' stall torque and no-load speed together, so both get measured before any recovery policy is trained.
 
 ```bash
 make demo P=10-dog-anatomy

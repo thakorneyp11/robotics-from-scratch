@@ -119,6 +119,11 @@ def main() -> dict:
         "mass_g": masses(model),
         "total_g": round(1000 * float(model.body_subtreemass[1]), 1),
         "servo_torque_nm": dog.RATED_TORQUE,
+        # the model has no speed limit of its own: drag eats all the torque at this speed
+        "servo_top_speed_rad_s": {
+            str(t): round(t / float(model.joint("fl_calf_joint").damping[0]), 2)
+            for t in (dog.RATED_TORQUE, 0.15)
+        },
         "hold_default_pose": hold_torque(model, dog.STAND),
         "hold_by_height_mm": heights,
         "step": {j: step_response(air, j) for j in dog.POSITION_JOINTS[:3]},
