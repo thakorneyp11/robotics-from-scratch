@@ -1,0 +1,345 @@
+{
+ "servos": [
+  {
+   "id": 13,
+   "joint": "fl_hip_joint",
+   "firmware_deg": [
+    -35.0,
+    35.0
+   ],
+   "sim_deg": [
+    -34.4,
+    34.4
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 12,
+   "joint": "fl_thigh_joint",
+   "firmware_deg": [
+    -70.0,
+    120.0
+   ],
+   "sim_deg": [
+    -69.9,
+    109.4
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 11,
+   "joint": "fl_calf_joint",
+   "firmware_deg": [
+    -70.0,
+    60.0
+   ],
+   "sim_deg": [
+    -65.0,
+    60.0
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 23,
+   "joint": "fr_hip_joint",
+   "firmware_deg": [
+    -35.0,
+    35.0
+   ],
+   "sim_deg": [
+    -34.4,
+    34.4
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 22,
+   "joint": "fr_thigh_joint",
+   "firmware_deg": [
+    -70.0,
+    120.0
+   ],
+   "sim_deg": [
+    -69.9,
+    109.4
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 21,
+   "joint": "fr_calf_joint",
+   "firmware_deg": [
+    -70.0,
+    60.0
+   ],
+   "sim_deg": [
+    -65.0,
+    60.0
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 33,
+   "joint": "br_hip_joint",
+   "firmware_deg": [
+    -35.0,
+    35.0
+   ],
+   "sim_deg": [
+    -34.4,
+    34.4
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 32,
+   "joint": "br_thigh_joint",
+   "firmware_deg": [
+    -70.0,
+    120.0
+   ],
+   "sim_deg": [
+    -69.9,
+    109.4
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 31,
+   "joint": "br_calf_joint",
+   "firmware_deg": [
+    -70.0,
+    60.0
+   ],
+   "sim_deg": [
+    -65.0,
+    60.0
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 43,
+   "joint": "bl_hip_joint",
+   "firmware_deg": [
+    -35.0,
+    35.0
+   ],
+   "sim_deg": [
+    -34.4,
+    34.4
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 42,
+   "joint": "bl_thigh_joint",
+   "firmware_deg": [
+    -70.0,
+    120.0
+   ],
+   "sim_deg": [
+    -69.9,
+    109.4
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 41,
+   "joint": "bl_calf_joint",
+   "firmware_deg": [
+    -70.0,
+    60.0
+   ],
+   "sim_deg": [
+    -65.0,
+    60.0
+   ],
+   "sim_command_deg": [
+    -90.0,
+    90.0
+   ]
+  },
+  {
+   "id": 54,
+   "joint": "arm_yaw_joint",
+   "firmware_deg": [
+    -180.0,
+    180.0
+   ],
+   "sim_deg": [
+    -179.9,
+    179.9
+   ],
+   "sim_command_deg": [
+    -179.9,
+    179.9
+   ]
+  },
+  {
+   "id": 53,
+   "joint": "arm_thigh_joint",
+   "firmware_deg": [
+    -93.0,
+    86.0
+   ],
+   "sim_deg": [
+    -93.5,
+    74.5
+   ],
+   "sim_command_deg": [
+    -93.5,
+    74.5
+   ]
+  },
+  {
+   "id": 52,
+   "joint": "arm_calf_joint",
+   "firmware_deg": [
+    -55.0,
+    96.0
+   ],
+   "sim_deg": [
+    -54.4,
+    90.0
+   ],
+   "sim_command_deg": [
+    -54.4,
+    90.0
+   ]
+  },
+  {
+   "id": 51,
+   "joint": null,
+   "firmware_deg": [
+    -80.0,
+    80.0
+   ]
+  }
+ ],
+ "wheels": {
+  "ids": [
+   10,
+   20,
+   30,
+   40
+  ],
+  "radius_mm": 22.0,
+  "sim_torque_nm": 0.105
+ },
+ "mass_g": {
+  "body": 353.8,
+  "legs": 457.0,
+  "wheels": 240.0,
+  "arm": 112.2
+ },
+ "total_g": 1163.0,
+ "servo_torque_nm": 0.45,
+ "servo_top_speed_rad_s": {
+  "0.45": 11.25,
+  "0.15": 3.75
+ },
+ "hold_default_pose": {
+  "worst_nm": 0.1124,
+  "joint": "fl_calf_joint",
+  "up": 0.9999,
+  "height_mm": 135.2,
+  "still": true
+ },
+ "hold_by_height_mm": {
+  "70": {
+   "worst_nm": 0.1377,
+   "joint": "bl_calf_joint",
+   "up": 1.0,
+   "height_mm": 108.5,
+   "still": true
+  },
+  "80": {
+   "worst_nm": 0.1321,
+   "joint": "bl_calf_joint",
+   "up": 1.0,
+   "height_mm": 118.8,
+   "still": true
+  },
+  "90": {
+   "worst_nm": 0.124,
+   "joint": "bl_calf_joint",
+   "up": 1.0,
+   "height_mm": 129.3,
+   "still": true
+  },
+  "100": {
+   "worst_nm": 0.113,
+   "joint": "bl_calf_joint",
+   "up": 1.0,
+   "height_mm": 139.9,
+   "still": true
+  },
+  "110": {
+   "worst_nm": 0.1002,
+   "joint": "fl_calf_joint",
+   "up": 1.0,
+   "height_mm": 150.8,
+   "still": true
+  },
+  "114": {
+   "worst_nm": 0.0948,
+   "joint": "fl_calf_joint",
+   "up": 1.0,
+   "height_mm": 155.2,
+   "still": true
+  }
+ },
+ "step": {
+  "fl_hip_joint": {
+   "asked_rad": 0.3,
+   "moved_rad": 0.2998,
+   "rise_10_90_ms": 70.0,
+   "overshoot_pct": 33.9
+  },
+  "fl_thigh_joint": {
+   "asked_rad": 0.3,
+   "moved_rad": 0.2996,
+   "rise_10_90_ms": 71.0,
+   "overshoot_pct": 33.5
+  },
+  "fl_calf_joint": {
+   "asked_rad": 0.3,
+   "moved_rad": 0.2996,
+   "rise_10_90_ms": 68.0,
+   "overshoot_pct": 30.9
+  }
+ }
+}

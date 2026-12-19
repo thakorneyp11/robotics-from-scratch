@@ -1,0 +1,73 @@
+{
+ "walk forward": {
+  "asked": 15,
+  "byte": 204,
+  "frame": "55 00 09 00 30 CC FA 00 AA",
+  "firmware_value": 14.9606,
+  "seconds": 3
+ },
+ "step left": {
+  "asked": 10,
+  "byte": 198,
+  "frame": "55 00 09 00 31 C6 FF 00 AA",
+  "firmware_value": 11.0588,
+  "seconds": 3
+ },
+ "turn left 90": {
+  "asked": 18,
+  "byte": 150,
+  "frame": "55 00 09 00 32 96 2E 00 AA",
+  "firmware_value": 0.1059,
+  "deg_per_s": 21.2,
+  "seconds": 3.0,
+  "asked_turn_deg": 90,
+  "commanded_turn_deg": 63.5
+ },
+ "turn right 90": {
+  "asked": -18,
+  "byte": 104,
+  "frame": "55 00 09 00 32 68 5C 00 AA",
+  "firmware_value": -0.1106,
+  "deg_per_s": -22.1,
+  "seconds": 3.0,
+  "asked_turn_deg": 90,
+  "commanded_turn_deg": -66.4
+ },
+ "stop": {
+  "frame": "55 00 09 00 3E FF B9 00 AA"
+ },
+ "thigh 12 to 60": {
+  "servo": 12,
+  "joint": "fl_thigh_joint",
+  "asked_deg": 60,
+  "byte": 202,
+  "firmware_deg": 80.5,
+  "off_by_deg": 20.5
+ },
+ "worst servo error": {
+  "hip": {
+   "servo": 13,
+   "joint": "fl_hip_joint",
+   "asked_deg": -31,
+   "byte": 0,
+   "firmware_deg": -35.0,
+   "off_by_deg": -4.0
+  },
+  "thigh": {
+   "servo": 12,
+   "joint": "fl_thigh_joint",
+   "asked_deg": 93,
+   "byte": 255,
+   "firmware_deg": 120.0,
+   "off_by_deg": 27.0
+  },
+  "calf": {
+   "servo": 11,
+   "joint": "fl_calf_joint",
+   "asked_deg": -73,
+   "byte": 0,
+   "firmware_deg": -70.0,
+   "off_by_deg": 3.0
+  }
+ }
+}

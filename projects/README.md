@@ -18,6 +18,7 @@ One folder per project, named `NN-slug`. The first digit of the number says whic
 | 01 | [duck-brain](01-duck-brain) | What happens between a walking robot's IMU and its motors, traced through two ducks (Open Duck Mini v2 and Pollen Robotics' Microduck), plus the [Duck Lab](https://duck-lab.thakorns.com) site to poke at them in the browser. |
 | 02 | [duck-jump](02-duck-jump) | How high and how far the Microduck can jump: straight up, onto one foot, and across a gap it has to see first. |
 | 03 | [duck-sprint-jump](03-duck-sprint-jump) | The Microduck sprints, jumps a gap, rolls out of the landing, stands up and walks on, built in four parts. |
+| 10 | [dog-anatomy](10-dog-anatomy) | What a small wheel-legged robot dog (XGO-mini2SW) is made of, what its stock app and voice AI already do, and how little servo torque it needs to get up after a fall. Simulation only so far. |
 | 91 | [desk-derby](91-desk-derby) | Five office objects (a laptop, an office chair, a stapler, a filing cabinet, a cardboard box) learn to race using only their own motors. |
 
 Each project's own README is its full report: the question, how it was built, the measured result, what surprised us, and how to reproduce it.
@@ -27,7 +28,7 @@ Each project's own README is its full report: the question, how it was built, th
 These are plans, not results. Names and numbers may change when the work starts.
 
 - **More duck tracks (04+).** Further skills for the Microduck, continuing from 03.
-- **XGO robot dog (1X).** Bring up the XGO in simulation, then train its gaits and skills with RL from scratch.
+- **XGO robot dog (11+).** Our own policies, trained from scratch: balance in rough conditions, getting up after a fall, then walking and rolling with a control panel.
 - **Unitree G1 dance (20).** What we did for the MIT robot hackathon 2026: teaching a G1 humanoid to dance, from the first street-dance round to a lift-and-cross routine that has to survive pushes and sensor delay. Only our own work, in phases.
 - **Autonomous explorers (3X).** A dog, a duck or a humanoid that explores and maps a room by itself, with an interface so robot-use agents can send it tasks.
 - **More side quests (9X).** Desk Derby Part 2 (sumo) and Part 3 (a brawl), and whatever else turns up.
