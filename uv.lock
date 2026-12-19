@@ -14,6 +14,7 @@ members = [
     "rfs-02-duck-jump",
     "rfs-03-duck-sprint-jump",
     "rfs-10-dog-anatomy",
+    "rfs-11-dog-balance",
     "rfs-91-desk-derby",
     "rfs-common",
 ]
@@ -740,6 +741,25 @@ dependencies = [
 requires-dist = [
     { name = "editables", specifier = "~=0.3" },
     { name = "pyserial", specifier = ">=3.5" },
+    { name = "rfs-common", editable = "." },
+]
+
+[[package]]
+name = "rfs-11-dog-balance"
+version = "0.1.0"
+source = { editable = "projects/11-dog-balance" }
+dependencies = [
+    { name = "editables" },
+    { name = "onnxruntime" },
+    { name = "rfs-10-dog-anatomy" },
+    { name = "rfs-common" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "editables", specifier = "~=0.3" },
+    { name = "onnxruntime", specifier = ">=1.32.0" },
+    { name = "rfs-10-dog-anatomy", editable = "projects/10-dog-anatomy" },
     { name = "rfs-common", editable = "." },
 ]
 

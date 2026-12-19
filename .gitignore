@@ -31,3 +31,6 @@ projects/*/web/public/assets/
 projects/*/web/fixtures/
 
 # hero.gif and chart.png ARE committed: project READMEs embed them.
+
+# MuJoCo drops its warnings in a log in the current folder
+MUJOCO_LOG.TXT

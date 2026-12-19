@@ -1,0 +1,22 @@
+[project]
+name = "rfs-11-dog-balance"
+version = "0.1.0"
+description = "11 · dog-balance"
+requires-python = ">=3.12,<3.13"
+# rfs-10-dog-anatomy: the dog's model, joint map and leg geometry. Training runs in trainer/,
+# an environment of its own (torch, warp), and is not needed to run the demo. onnxruntime runs the
+# trained policy.
+dependencies = ["editables~=0.3", "rfs-common", "rfs-10-dog-anatomy", "onnxruntime>=1.32.0"]
+
+# Installed (editable) so 12 and 13 reuse this code under a unique name (see 03's pyproject).
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["rfs11"]
+dev-mode-exact = true
+
+[tool.uv.sources]
+rfs-common = { workspace = true }
+rfs-10-dog-anatomy = { workspace = true }
