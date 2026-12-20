@@ -150,3 +150,34 @@ def effort(name: str, start: float, seconds: float, size, fps: int = FPS) -> lis
             rows = {g: max(by[p] for p in parts) for g, parts in GROUPS.items()}
             frames.append(bars(canvas, rows, wide + round(0.01 * w), w - wide - round(0.03 * w)))
     return frames
+
+
+def weak_ankles(name: str, levels: tuple[float, ...], start: float, seconds: float, size,
+                fps: int = FPS) -> list[np.ndarray]:  # fmt: skip
+    """The same dance with the ankles held to a share of the model's limit, side by side."""
+    model = g1.load(themed=True)
+    data = mujoco.MjData(model)
+    ankles = [g for j in g1.JOINTS if "ankle" in j.name for g in drawn(model, j.name)]
+    model.geom_rgba[ankles] = theme.rgba01(theme.ACCENT)
+    h, w = size
+    wide = w // len(levels)
+    clips = []
+    for level in levels:
+        who = stock.Dancer(name)
+        limit = np.array([j.limit * (level if j.part == "ankle_pitch" else 1) for j in g1.JOINTS])
+        run = stock.run(who, who.seconds, after_fall_s=2.5, limit=limit)
+        camera = render.free_camera((0, 0, 0.72), 3.0, 150, -8)
+        frames = []
+        with render.Renderer(model, (h, wide), camera, plain_view()) as view:
+            for k in range(round(seconds * fps)):
+                t = start + k / fps
+                i = min(int(t / stock.STEP_S), len(run["states"]) - 1)
+                data.qpos[:] = run["states"][i][:36]
+                mujoco.mj_forward(model, data)
+                camera.lookat[:2] = data.qpos[:2]
+                f = compose.label(view.render(data), f"ankles at {level:.0%}", "tl", caps=True)
+                if run["fell_at"] is not None and t >= run["fell_at"]:
+                    f = compose.label(f, "fell", "bl", caps=True, color=theme.BAD)
+                frames.append(f)
+        clips.append(frames)
+    return compose.side_by_side(clips)

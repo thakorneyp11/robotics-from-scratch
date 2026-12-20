@@ -172,17 +172,18 @@ def fell(data) -> bool:
     return bool(up < np.cos(1.0) or data.qpos[2] < 0.4)
 
 
-def run(who, seconds: float, *, seed: int | None = None, **world) -> dict:
+def run(who, seconds: float, *, seed: int | None = None, after_fall_s: float = 0, **world) -> dict:
     """Let a controller drive the robot. Torque and speed are kept at every physics step.
-    ``seed``: start with every joint up to 0.05 rad off. ``world``: see ``g1.load``."""
+    ``seed``: start with every joint up to 0.05 rad off. ``after_fall_s``: how long to go on
+    once it has fallen. ``world``: see ``g1.load``."""
     model = g1.load(**who.policy.gains(), **world)
     data = mujoco.MjData(model)
     off = np.random.default_rng(seed).uniform(-0.05, 0.05, 29) if seed is not None else 0
     g1.place(model, data, who.start + off)
     steps = round(STEP_S / model.opt.timestep)
     torque, speed, states = [], [], []
-    ticks = round(seconds / STEP_S)
-    for k in range(ticks):
+    down = None  # the tick at which it fell
+    for k in range(round(seconds / STEP_S)):
         data.ctrl[:] = who.target(data, k * STEP_S)
         states.append(np.r_[data.qpos, data.qvel])
         for _ in range(steps):
@@ -190,13 +191,16 @@ def run(who, seconds: float, *, seed: int | None = None, **world) -> dict:
             mujoco.mj_step(model, data)
             torque.append(data.actuator_force.copy())
             speed.append(velocity)
-        if fell(data):
+        if down is None and fell(data):
+            down = k
+        if down is not None and k - down >= round(after_fall_s / STEP_S):
             break
     return {
         "torque": np.array(torque, np.float32),
         "speed": np.array(speed, np.float32),
         "states": np.array(states, np.float32),
         "dt": model.opt.timestep,
-        "fell": fell(data),
+        "fell": down is not None,
+        "fell_at": None if down is None else (down + 1) * STEP_S,
         "seconds": len(states) * STEP_S,
     }

@@ -6,6 +6,7 @@ import common  # noqa: F401
 from common import theme
 
 import matplotlib.pyplot as plt
+import numpy as np
 
 from ..core.paths import RESULTS
 from .film import GROUPS
@@ -47,6 +48,39 @@ def headroom(text: float = 10.0):
     theme.style_axes(ax)
     ax.grid(False)
     ax.set_title("The ankle is the first to run out: one dot per walk or dance", loc="left")
+    return fig
+
+
+def weakened(text: float = 10.0):
+    """How weak each kind of joint can get before a run ends in a fall: joints by motions."""
+    weak = read("weaken")
+    lowest = {
+        m: weakest(rows, weak["levels"], weak["tries"]) for m, rows in weak["finished"].items()
+    }
+    least = min(weak["levels"])
+    parts = [p for p in next(iter(lowest.values())) if p != "every joint"]
+    shown = [p for p in parts if any(r[p] > least for r in lowest.values())]
+    shown.sort(key=lambda p: -sum(r[p] for r in lowest.values()))
+    table = 100 * np.array(
+        [[r[p] for r in lowest.values()] for p in shown] + [[least] * len(lowest)]
+    )
+    names = [p.replace("_", " ") for p in shown] + [f"the other {len(parts) - len(shown)}"]
+    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=160, layout="constrained")
+    ax.imshow(table, cmap="rfs_seq", vmin=100 * least, vmax=70, aspect="auto")
+    for y, row in enumerate(table):
+        for x, value in enumerate(row):
+            hot = value >= 45
+            ax.text(x, y, f"{value:.0f}%", ha="center", va="center", family="IBM Plex Mono",
+                    fontsize=text + 1, color=theme.BG if hot else theme.FG)  # fmt: skip
+    ax.set_xticks(range(len(lowest)), list(lowest))
+    ax.set_yticks(range(len(names)), names)
+    ax.xaxis.tick_top()
+    theme.style_axes(ax)
+    ax.grid(False)
+    ax.tick_params(length=0, labelsize=text)
+    ax.set_xlabel(f"weakest level at which all {weak['tries']} tries finish, % of the limit",
+                  fontsize=text)  # fmt: skip
+    ax.set_title("The dances need strong ankles more than any other joint", loc="left", pad=12)
     return fig
 
 

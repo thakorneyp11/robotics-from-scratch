@@ -74,21 +74,20 @@ The busiest joint and its share of the limit, for three published sets of limits
 | walk, 1 m/s | ankle 41 % | ankle 59 % | ankle 49 % |
 | Dance 102 | ankle 66 % | ankle 95 % | ankle 62 % |
 | Gangnam Style | **ankle 107 %** | **ankle 152 %** | **ankle 111 %** |
-| rising from the floor | not measured | | |
 
 These runs let a motor give whatever the controller asks, so a share above 100 % is possible. It means the real motor could not follow. In *Gangnam Style* the ankle's lead is clear by the first two sets of limits. By the motor curves the waist lean is right behind it, at 107 %, and both of those numbers rest on an assumption about paired motors (see the end).
 
-**Asking for more than the limit is not the same as falling.** With the limits switched on, we weakened one kind of joint at a time, on both sides. This is the weakest level at which all ten tries still finished, as a share of the model's limit. The lowest level we tried was 10 %.
+**Asking for more than the limit is not the same as falling.** So we ran the motions again with the limits switched on, and made one kind of joint weaker at a time, on both sides, ten tries at each level.
 
-| weakened | walk 0.5 m/s | walk 1 m/s | Dance 102 | Gangnam Style |
-|---|---|---|---|---|
-| every joint | 30 % | 30 % | 50 % | 60 % |
-| ankle pitch | 30 % * | 10 % | **50 %** | **50 %** |
-| hip pitch | 20 % | 20 % | 30 % | 40 % |
-| knee | 20 % | 20 % | 30 % | 30 % |
-| waist pitch | 10 % | 10 % | 30 % | 20 % |
+![Unitree's Gangnam Style three times side by side, with the ankles at 100, 50 and 30 % of their limit; the last one falls](media/weak.gif)
 
-*8 of 10 finished at 20 %, and all 10 at 10 %: with ten tries, one step either way is noise.*
+*Gangnam Style with the ankles (lit) at full, half and 30 % strength. Only the last one falls.*
+
+![How weak each kind of joint can get before a run ends in a fall](media/weakened.png)
+
+*The weakest level at which all ten tries still finished, as a share of the model's limit. 10 % is the lowest we tried. Walking at 0.5 m/s with weak ankles is noisy: 8 of 10 finished at 20 %, and all 10 at 10 %.*
+
+With every joint weakened at once, both walks finish down to 30 %, Dance 102 to 50 % and Gangnam Style to 60 %.
 
 - **In the dances, the ankle is also the joint that brings the robot down first.** Both still finish with the ankles at half strength, and neither survives once at 30 %.
 - **In walking it isn't.** At 1 m/s the robot still walks with its ankles held to a tenth of the model's limit, and covers over 90 % of the distance. It needs its hip pitch and knees more.
@@ -118,7 +117,7 @@ Torque limits in N·m, from Unitree's URDF files. The robot reports its machine 
 ## What this does not tell us
 
 - **How the two ankle motors really share the load.** They move pitch and roll together through a linkage Unitree doesn't publish. The "motor curves" column assumes each motor carries half, at 1:1. The other two columns don't depend on it.
-- **Rising from the floor.** Nobody publishes a ready get-up controller for this robot that we could find. A search for a simple one is written (`experiments/strength/getup.py`) but has not been run.
+- **Rising from the floor.** Not measured here. It is the subject of project 23, fall recovery.
 - **Friction.** The table uses the model's small joint friction. With the friction in Unitree's motor table instead, the ankle needs 40 %, 54 %, 72 % and 116 % of its motor curve in the two walks and two dances.
 - **Heat, battery sag and wear.** The shares are about one moment, not an hour of dancing.
 - **Our dances on this robot.** They were run on the 23-joint one. Comparing them with the 29-joint robot's limits uses the same torques; it isn't a new run.
