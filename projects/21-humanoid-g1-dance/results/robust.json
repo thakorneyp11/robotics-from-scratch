@@ -1,0 +1,86 @@
+{
+ "street-04-r3000": {
+  "biased_and_late": [
+   134,
+   180
+  ],
+  "milder_bias_or_delay": [
+   30,
+   160
+  ],
+  "disturbed_start": [
+   26,
+   180
+  ]
+ },
+ "control-r0": {
+  "biased_and_late": [
+   141,
+   180
+  ],
+  "milder_bias_or_delay": [
+   28,
+   160
+  ],
+  "disturbed_start": [
+   26,
+   180
+  ]
+ },
+ "bias-r1900": {
+  "biased_and_late": [
+   126,
+   180
+  ],
+  "milder_bias_or_delay": [
+   22,
+   160
+  ],
+  "disturbed_start": [
+   28,
+   180
+  ]
+ },
+ "bias-delay-r2400": {
+  "biased_and_late": [
+   21,
+   180
+  ],
+  "milder_bias_or_delay": [
+   7,
+   160
+  ],
+  "disturbed_start": [
+   26,
+   180
+  ]
+ },
+ "bias-delay-seed2-r1500": {
+  "biased_and_late": [
+   33,
+   180
+  ],
+  "milder_bias_or_delay": [
+   11,
+   160
+  ],
+  "disturbed_start": [
+   28,
+   180
+  ]
+ },
+ "bias-delay-starts-r1700": {
+  "biased_and_late": [
+   27,
+   180
+  ],
+  "milder_bias_or_delay": [
+   7,
+   160
+  ],
+  "disturbed_start": [
+   25,
+   180
+  ]
+ }
+}

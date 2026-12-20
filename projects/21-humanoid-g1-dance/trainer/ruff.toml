@@ -1,0 +1,7 @@
+# The trainer as it ran at the hackathon: formatted, but its long comment lines and compact
+# names are kept, so it stays comparable with the runs that produced the policies.
+extend = "../../../pyproject.toml"
+target-version = "py312"
+
+[lint]
+extend-ignore = ["E501", "E701", "E702", "E731", "E741", "B023", "B904", "B905"]

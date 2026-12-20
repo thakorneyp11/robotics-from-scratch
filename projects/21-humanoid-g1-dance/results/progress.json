@@ -1,0 +1,102 @@
+{
+ "street": {
+  "street-00-untrained": {
+   "falls": [
+    96,
+    96
+   ]
+  },
+  "street-01-r100": {
+   "falls": [
+    96,
+    96
+   ]
+  },
+  "street-01-r300": {
+   "falls": [
+    76,
+    96
+   ]
+  },
+  "street-01-r1600": {
+   "falls": [
+    59,
+    96
+   ]
+  },
+  "street-02-r300": {
+   "falls": [
+    28,
+    96
+   ]
+  },
+  "street-04-r1000": {
+   "falls": [
+    3,
+    96
+   ]
+  }
+ },
+ "temple": {
+  "temple-lagb-r0": {
+   "finished": [
+    0,
+    201
+   ],
+   "held_the_stand": [
+    0,
+    201
+   ]
+  },
+  "temple-lagb-r100": {
+   "finished": [
+    0,
+    201
+   ],
+   "held_the_stand": [
+    0,
+    201
+   ]
+  },
+  "temple-lagb-r1000": {
+   "finished": [
+    201,
+    201
+   ],
+   "held_the_stand": [
+    0,
+    201
+   ]
+  },
+  "temple-lagb-r2900": {
+   "finished": [
+    201,
+    201
+   ],
+   "held_the_stand": [
+    0,
+    201
+   ]
+  },
+  "hold-4-r200": {
+   "finished": [
+    0,
+    201
+   ],
+   "held_the_stand": [
+    92,
+    201
+   ]
+  },
+  "pair7": {
+   "finished": [
+    201,
+    201
+   ],
+   "held_the_stand": [
+    115,
+    201
+   ]
+  }
+ }
+}
