@@ -48,6 +48,17 @@ The last three rows are for dogs dropped on the floor: the middle dog, and in br
 - **This target was missed.** We wanted topples cut by more than half; they drop by 38%. Up to 1.9 N·s the catch stops nearly all of them. Against harder shoves from the side it often does not.
 - **It costs next to no balance.** In project 11's worlds, run through this project's controller, the dog survives 3029 of 3600 attempts with the catch and 3037 without. The largest drop is at four shoves of 1.6 N·s: 139 of 200, down from 150 (`results/balance.json`).
 
+**The alternatives, side by side:** each with the catch before it, except the community policy.
+
+| get-up | stood, of 2200 | all of it at once, of 200 | direction changes | largest step |
+|---|---|---|---|---|
+| **written by hand** (first on the real dog) | 2199 | 161 | 0.55 (0.61) | 4.0° |
+| trained, iteration 150 (the one we keep) | 2197 | 179 | 0.62 (0.70) | 4.2° |
+| trained, iteration 1050 (kept first, then dropped) | 2199 | 181 | 0.89 (1.08) | 4.3° |
+| community policy | 1373 | 43 | 4.02 (5.39) | 63.4° |
+
+The two trained versions differ by two dogs in each count, which is too few to call one of them better at standing up. The difference in calm is clear. The scores of the dropped one are in `results/dropped.json`, and all ten checkpoints on the choosing falls are in `results/pick.json`.
+
 **Surprise:**
 - **Slow is also surer.** Calm did not cost reliability: the slow motion stands up more often than the fast policy in every test.
 - **Training helped, but only where the dog is unusual.** On ordinary dogs, and with any one thing wrong, the slow motion alone does as well. With everything wrong at once the corrections save 18 more dogs in 200.
@@ -61,7 +72,17 @@ The last three rows are for dogs dropped on the floor: the middle dog, and in br
 - We first chose a later checkpoint by standing alone (181 of 200 with everything wrong at once). On the choosing falls one get-up in ten was already over the calm limit, which we had overlooked. So we put the limit into the rule (`bench/pick.py`), chose again on the same falls, and scored the new choice. Nothing else was scored twice.
 - The floor is flat. Carpets, steps and walls next to the dog are not tested.
 
-**Next, with the real dog:** hang it up and play the motion in the air, then on a soft mat. The hand-written get-up goes first, because every command it can send is known in advance; the trained one follows if the real dog needs correcting.
+**On the robot:** balance, catch and get-up are one program, and only one of them sends commands at a time. It would run on the dog's Raspberry Pi: 50 times a second it reads tilt, turn rate and joint angles, and answers with 15 joint angles for the board that drives the servos. None of this has been done yet. The order we suggest:
+
+1. **Measure** the servos with the dog hanging, and repeat the tests here with those numbers.
+2. **Listen:** run the program on the dog without sending anything.
+3. **In the air:** play the hand-written get-up while the dog hangs. It goes first because every command it can send is known in advance.
+4. **Balance** on the floor, then small pushes by hand. Every get-up ends in balancing, so this has to work before the next step.
+5. **Get up** on a soft mat, from the side and from the back.
+6. **Catch**, last. Its commands jump by about 98° from one to the next, the get-up's by about 4° (`results/steps.json`).
+7. **The trained get-up**, only if the hand-written one needs correcting.
+
+One thing has to change first: our connection to the dog ([10-dog-anatomy](../10-dog-anatomy)) lets go of every servo past 45° of tilt and refuses commands more than 3° apart. That is right for first tests, but it would block the get-up, the catch, and balancing against hard shoves.
 
 **Expert check:** a get-up is quasi-static if the servos can hold every pose on the way, so a slow open-loop reference is strong, and learning a bounded, low-pass-filtered residual on top of it keeps that smoothness by construction instead of by reward. The catch lowers the centre of mass and widens the support polygon before the tipping point; since the dog never steps, a large lateral impulse still carries it over.
 
@@ -69,6 +90,6 @@ The last three rows are for dogs dropped on the floor: the middle dog, and in br
 make demo P=12-dog-fall-recover
 ```
 
-The demo films the stored controllers and draws the stored scores. To redo them, run each as `uv run --no-sync python -m ...` from this folder: `experiments.motion.search` (motions), `experiments.control.tune` (catch), `experiments.bench.score` and `experiments.bench.still_balances` (scores), `experiments.motion.crossings`. Training has its own environment: make the starting poses with `experiments.motion.bank`, then see `trainer/rfs_dog_getup/run.py`.
+The demo films the stored controllers and draws the stored scores. `experiments.review.explain` makes a short video that explains how the parts work together. To redo them, run each as `uv run --no-sync python -m ...` from this folder: `experiments.motion.search` (motions), `experiments.control.tune` (catch), `experiments.bench.score` and `experiments.bench.still_balances` (scores), `experiments.motion.crossings`. Training has its own environment: make the starting poses with `experiments.motion.bank`, then see `trainer/rfs_dog_getup/run.py`.
 
 `policies/community_getup.onnx` is from robomotic/XGO, revision `1646bc6`. It and Luwu Dynamics' robot model (see [10-dog-anatomy](../10-dog-anatomy)) are under Apache-2.0.
