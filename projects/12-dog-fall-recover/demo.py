@@ -3,6 +3,7 @@
 Writes into media/:
   hero.gif   one fall, two ways up: the community's get-up policy and ours
   catch.gif  one shove in slow motion, without and with the catch
+  shoves.gif one dog, three shoves: what balance, the catch and the get-up each do
   long.mp4   three more falls, then the scores
   chart.png  how many dogs stand again, in every test
 
@@ -19,7 +20,7 @@ from common import cards, compose, paths, theme, video
 import matplotlib.pyplot as plt
 from experiments.bench import world
 from experiments.core.paths import RESULTS
-from experiments.review import film
+from experiments.review import explain, film
 
 NN = paths.project_number(__file__)
 MEDIA = paths.media_dir(__file__)
@@ -86,6 +87,9 @@ def main() -> None:
                     labels=("no catch", "with the catch"), fps=50)  # fmt: skip
     video.write_gif(MEDIA / "catch.gif", clip + video.hold(clip[-1], 1.5, GIF_FPS), fps=GIF_FPS,
                     gif_fps=GIF_FPS, width=800, colors=128)  # fmt: skip
+
+    video.write_gif(MEDIA / "shoves.gif", explain.the_film(opening=1), fps=explain.FPS,
+                    gif_fps=GIF_FPS, width=720, colors=64)  # fmt: skip
 
     fig = chart(board, ours, shots["finding"])
     fig.savefig(MEDIA / "chart.png")

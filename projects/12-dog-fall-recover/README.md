@@ -72,6 +72,10 @@ The two trained versions differ by two dogs in each count, which is too few to c
 - We first chose a later checkpoint by standing alone (181 of 200 with everything wrong at once). On the choosing falls one get-up in ten was already over the calm limit, which we had overlooked. So we put the limit into the rule (`bench/pick.py`), chose again on the same falls, and scored the new choice. Nothing else was scored twice.
 - The floor is flat. Carpets, steps and walls next to the dog are not tested.
 
+![three shoves](media/shoves.gif)
+
+*One dog, three shoves, each harder than the last. Left: balance alone, from project 11. Right: all stages together; the row below shows which one is at work. This dog was picked because every shove wakes another stage.*
+
 **On the robot:** balance, catch and get-up are one program, and only one of them sends commands at a time. It would run on the dog's Raspberry Pi: 50 times a second it reads tilt, turn rate and joint angles, and answers with 15 joint angles for the board that drives the servos. None of this has been done yet. The order we suggest:
 
 1. **Measure** the servos with the dog hanging, and repeat the tests here with those numbers.

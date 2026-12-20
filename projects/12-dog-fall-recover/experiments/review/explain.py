@@ -48,7 +48,7 @@ def ribbon(now: str) -> np.ndarray:
     for stage, name in STAGES.items():
         lit = stage == now
         cell = compose.solid((h, w), theme.PANEL if lit else theme.BG)
-        cell = compose.label(cell, name, "c", size=24, caps=True,
+        cell = compose.label(cell, name, "c", size=36, caps=True,
                              color=theme.FG if lit else theme.DIM)  # fmt: skip
         if lit:
             compose.accent_bar(cell, width=6)
@@ -74,7 +74,7 @@ def says(t: float, shot: dict, stage: str, up_again: float) -> str:
     return "Standing, and balancing again."
 
 
-def the_film() -> list[np.ndarray]:
+def the_film(opening: float = OPENING) -> list[np.ndarray]:
     shot = read("shots")["three shoves"]
     w = three_shoves(shot)
     runs = [film.run(name, w, shot["until"]) for name in ("balance", "policy")]
@@ -84,7 +84,7 @@ def the_film() -> list[np.ndarray]:
     both = compose.grid(tiles, cols=2, labels=names, highlight=1)
     phases, two, out, k = runs[1].phases, shot["at"][1], [], 0.0
     ribbons = {stage: ribbon(stage) for stage in STAGES}
-    k = -OPENING / STEP  # the first frame stays a moment, to read
+    k = -opening / STEP  # the first frame stays a moment, to read
     while k < len(both):
         t = max(int(k), 0) * STEP
         stage = [p for at, p in phases if at <= t + 1e-9][-1]
