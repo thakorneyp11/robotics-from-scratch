@@ -2,6 +2,7 @@
 
 Writes into media/:
   hero.gif   one world, four contestants: do nothing, the stock balance mode, trained, by hand
+  ground.gif the same four shoved on flat ground
   long.mp4   three harder worlds, then the scores
   chart.png  how many attempts each contestant survives as the test gets harder
 
@@ -13,7 +14,7 @@ Run:  make demo P=11-dog-balance
 import json
 
 import common  # noqa: F401  (headless GL + ffmpeg setup; import before mujoco)
-from common import cards, compose, paths, theme, video
+from common import cards, compose, paths, render, theme, video
 
 import matplotlib.pyplot as plt
 from experiments.bench import world
@@ -26,6 +27,12 @@ MEDIA = paths.media_dir(__file__)
 TITLE = "dog-balance"
 QUESTION = "Can a small robot dog keep its feet on a board that tilts under it, while being shoved?"
 WIDE = (720, 1280)
+GIF_FPS = 12
+# the GIFs' cameras, closer than film.camera: on the board, on the ground
+CLOSE = {
+    "hero": render.free_camera((0.01, 0, 0.05), 0.58, 125, -17),
+    "ground": render.free_camera((0.04, 0.03, 0.075), 0.48, 125, -17),
+}
 # contestant on the scoreboard, its name on screen; the winner is last and lit
 CAST = (
     ("hold", "do nothing"),
@@ -73,9 +80,9 @@ def chart(scores: dict, worlds: int, title: str, text: float = 10.0):
     return fig
 
 
-def side_by_side(w, size, names=CAST) -> list:
+def side_by_side(w, size, names=CAST, **camera) -> list:
     """The contestants in the same world, the winner lit."""
-    tiles = [film.shoot(name, w, size) for name, _ in names]
+    tiles = [film.shoot(name, w, size, **camera) for name, _ in names]
     cols = 2 if len(names) == 4 else len(names)
     return compose.grid(tiles, cols=cols, labels=[label for _, label in names],
                         highlight=len(names) - 1)  # fmt: skip
@@ -85,8 +92,10 @@ def main() -> None:
     board = json.loads((RESULTS / "score.json").read_text())
     shots = json.loads((RESULTS / "shots.json").read_text())
 
-    hero = side_by_side(world.draw(*shots["hero"]), (400, 400))
-    video.write_gif(MEDIA / "hero.gif", hero, fps=FPS, gif_fps=12, width=640)
+    for name, view in CLOSE.items():
+        clip = side_by_side(world.draw(*shots[name]), (540, 960), view=view, fps=GIF_FPS)
+        video.write_gif(MEDIA / f"{name}.gif", clip, fps=GIF_FPS, gif_fps=GIF_FPS, width=800,
+                        colors=128)  # fmt: skip
 
     fig = chart(board["scores"], board["worlds"], shots["finding"])
     fig.savefig(MEDIA / "chart.png")

@@ -65,9 +65,11 @@ def arrow(r: render.Renderer, tip: np.ndarray, push: np.ndarray) -> None:
 
 def shoot(name: str, world: World, size, *, view=None, title: str | None = None,
           fps: int = FPS, after: float = 1.5) -> list[np.ndarray]:  # fmt: skip
-    """``name``: a contestant of the scoreboard. After a fall it plays on for ``after`` seconds
-    and then holds the last frame, so clips of one world stay in step."""
+    """``name``: a contestant of the scoreboard. After a fall it plays on for ``after`` seconds,
+    or until the next shove, and then holds the last frame, so clips of one world stay in step."""
     run = Arena(world.on_board).run(contestant(name), world, record=1 / fps, after=after)
+    stop = min([at for at, *_ in world.shoves if not run.survived and at > run.seconds],
+               default=np.inf)  # fmt: skip
     model = stage(world.on_board)
     data = mujoco.MjData(model)
     opt = mujoco.MjvOption()
@@ -77,6 +79,8 @@ def shoot(name: str, world: World, size, *, view=None, title: str | None = None,
     frames = []
     with render.Renderer(model, size, view or camera(world.on_board), opt) as r:
         for t, qpos, _ in run.poses:
+            if t >= stop:
+                break
             data.qpos[:] = qpos
             mujoco.mj_forward(model, data)
             r.update(data)

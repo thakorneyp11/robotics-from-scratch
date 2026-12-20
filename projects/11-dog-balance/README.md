@@ -30,6 +30,10 @@ Attempts survived, out of 200:
 | wide stance, held still | 200 | 200 | 168 | 92 | 200 | 200 | 151 | 49 |
 | **written by hand** | 200 | 200 | **180** | **134** | 200 | 200 | 150 | 41 |
 
+![ground](media/ground.gif)
+
+*The same four on flat ground, shoved four times with 1.0 N·s (the orange arrows). The stock mode falls at the second shove, doing nothing at the third.*
+
 One change at a time, with the board leaning up to 18° and shoves of 0.8 N·s:
 
 | | as it is | slippery | 300 g on its back | soft ground | weak, sticky, late servos | wheels that roll |
