@@ -23,12 +23,10 @@
  "trained": {
   "get_ups": 100,
   "without_a_crossing": 99,
-  "share_of_poses_crossed": 0.0009,
+  "share_of_poses_crossed": 0.0005,
   "which": {
-   "fl_wheel/br_calf": 9,
-   "fl_calf/br_calf": 6,
-   "fl_wheel/br_wheel": 4,
-   "fl_calf/br_wheel": 2
+   "fl_wheel/br_calf": 5,
+   "fl_calf/br_calf": 4
   }
  }
 }

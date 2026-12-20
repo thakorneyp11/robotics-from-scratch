@@ -67,8 +67,7 @@ def chart(board: dict, ours: str, title: str):
     ax.set_xlim(0, 103)
     ax.set_xlabel(f"dogs standing at the end, % of {worlds}")
     theme.style_axes(ax)
-    ax.grid(False, axis="y")
-    ax.grid(True, axis="x")
+    ax.grid(False)
     ax.set_title(title, loc="left")
     return fig
 

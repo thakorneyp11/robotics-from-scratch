@@ -4,8 +4,8 @@
  "hero": {"test": "3.2", "number": 13, "from": 0.7, "until": 10.4},
  "catch": {"test": "2.5", "number": 3, "from": 1.2, "until": 2.7},
  "long": [
-  {"test": "4.0", "number": 17, "from": 0.5, "until": 10.5},
+  {"test": "4.0", "number": 17, "from": 0.5, "until": 11.0},
   {"test": "4.0", "number": 5, "from": 0.3, "until": 11.0},
-  {"test": "2.5", "number": 28, "from": 0.5, "until": 10.5}
+  {"test": "2.5", "number": 28, "from": 0.5, "until": 11.0}
  ]
 }
