@@ -8,7 +8,7 @@ Every 20 ms, from the same readings the policy gets:
    the lean, and moved uphill so the centre of mass stays over the middle of the feet. Both react
    early, using the gyro as a look-ahead.
 3. Inverse kinematics turns that into servo targets.
-It never lifts a foot, so a shove that needs a step beats it. That is the policy's opening.
+It never chooses to lift a foot, so a shove that needs a step beats it.
 """
 
 import json

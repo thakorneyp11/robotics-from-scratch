@@ -41,12 +41,12 @@ One change at a time, with the board leaning up to 18° and shoves of 0.8 N·s:
 | **written by hand** | 199 | 57 | 200 | 0 | 199 | 193 |
 
 - **The policy does win on keeping the body level.** On the board leaning up to 20°, where both survive every attempt, the body leans 2.0° (rms) with the policy and 3.2° with the hand-written controller; the board itself leans 10.9°. With weak, sticky, late servos it is 2.8° against 7.5°. It pays with a little more servo torque.
-- **Soft ground beats everyone.** The wheels sink in and the lower legs touch, which our strict rule counts as a loss.
+- **Soft ground beats everyone.** The wheels sink in and the lower legs touch, which our strict rule counts as a loss. Doing nothing does best there (19 of 200), because the default pose stands taller.
 
 **Surprise:**
 - **The stance does most of the work.** The search that tuned the hand-written controller moved the feet apart and lowered the body. Hold that stance with no feedback at all and it beats our policy on hard shoves, and does at least as well as the stock mode in every test. What the feedback adds is a level body and survival on the steepest boards.
 - **The stock balance mode does not help the dog stay up.** It does level the body, but over the whole test it survives slightly fewer attempts than its own pose held still, and fewer than doing nothing in our default pose.
-- **Six training runs did not find what the search found.** The first three worked around the default pose. The last three started from the wide stance, and did worse on hard shoves than never moving. One cause was ours: a penalty for low knees charged the wide stance for standing still. With that fixed, the sixth run improved on shoves but still missed the bar we had set before it started (114 of 180 hard shoves survived on the practice worlds; holding still manages 122). So it does not count, and the policy here is from the fourth run.
+- **Six training runs did not find what the search found.** The first three worked around the default pose. The last three started from the wide stance, and did worse on hard shoves than never moving. One cause was ours: a penalty for low knees charged the wide stance for standing still. With that and several other settings changed, the sixth run improved on shoves but still missed the bar we had set before it started (114 of 180 hard shoves survived on the practice worlds; holding still manages 122), so it does not count. The policy here is the best of the earlier five, from the fourth run. It survives only 83 of those 180, and 1050 of all 1440 practice attempts against the sixth run's 1060. We kept it because the rule came first.
 - **No stance we tried does both jobs.** Of 12 heights and widths around the tuned one, none survived more than 1 of 40 attempts on soft ground (`results/stances.json`).
 
 **What to keep in mind:**
