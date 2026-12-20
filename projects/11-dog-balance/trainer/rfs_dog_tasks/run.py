@@ -56,6 +56,8 @@ def train(name, envs: int, iterations: int, every: int, seed: int, start, entrop
         "start": str(start) if start else None, "entropy": rl.algorithm.entropy_coef,
         "noise": rl.actor.distribution_cfg["init_std"], "pose": [float(x) for x in POSE],
         "rewards": {k: v.weight for k, v in env_cfg.rewards.items()},
+        "knee_margin": env_cfg.rewards["low_knees"].params["margin"],
+        "soft_share": env_cfg.events["ground"].params["soft_share"],
     }, indent=1) + "\n")  # fmt: skip
     runner.learn(num_learning_iterations=iterations, init_at_random_ep_len=False)
     env.close()

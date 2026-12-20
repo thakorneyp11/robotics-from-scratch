@@ -127,7 +127,7 @@ def scene_cfg(num_envs: int = 4096) -> ManagerBasedRlEnvCfg:
             "zeros": each(dr.encoder_bias, bias_range=(-0.035, 0.035), asset_cfg=legs()),
             "grip": each(dr.geom_friction, ranges=(0.25, 1.2), operation="abs", axes=[0],
                          shared_random=True, asset_cfg=wheels()),
-            "ground": once(mdp.ground, soft_share=0.35, asset_cfg=wheels()),
+            "ground": once(mdp.ground, soft_share=0.1, asset_cfg=wheels()),
             "mass": once(dr.pseudo_inertia, alpha_range=(-0.06, 0.06), asset_cfg=body(plant.TRUNK)),
             "balance": once(dr.body_com_offset, operation="add", asset_cfg=body(plant.TRUNK),
                             ranges={0: (-0.012, 0.012), 1: (-0.008, 0.008), 2: (-0.008, 0.008)}),
@@ -140,10 +140,12 @@ def scene_cfg(num_envs: int = 4096) -> ManagerBasedRlEnvCfg:
             "turning": RewardTermCfg(func=mdp.turning, weight=-0.02),
             "posture": RewardTermCfg(func=mdp.posture, weight=-0.1),
             "joint_speed": RewardTermCfg(func=mdp.joint_speed, weight=-0.001),
-            "torque": RewardTermCfg(func=mdp.torque, weight=-0.3),
+            "torque": RewardTermCfg(func=mdp.torque, weight=-0.1),
             "action_rate": RewardTermCfg(func=mdp.action_rate, weight=-0.015),
             "feet_in_air": RewardTermCfg(func=mdp.feet_in_air, weight=-0.05),
-            "low_knees": RewardTermCfg(func=mdp.low_knees, weight=-0.5, params={"margin": 0.012}),
+            # less than the 7 mm the stance has standing still: a margin of 12 mm charged it all
+            # the time, and the policies paid by standing up and narrower, so shoves tipped them
+            "low_knees": RewardTermCfg(func=mdp.low_knees, weight=-0.5, params={"margin": 0.004}),
             "alive": RewardTermCfg(func=lambda env: ~env.termination_manager.terminated * 1.0,
                                    weight=1.0),
         },
@@ -165,11 +167,11 @@ def ppo_cfg() -> RslRlOnPolicyRunnerCfg:
     def net(sizes, **more):
         return RslRlModelCfg(hidden_dims=sizes, activation="elu", obs_normalization=True, **more)
 
-    noise = {"class_name": "GaussianDistribution", "init_std": 0.3, "std_type": "scalar"}
+    noise = {"class_name": "GaussianDistribution", "init_std": 0.5, "std_type": "scalar"}
     return RslRlOnPolicyRunnerCfg(
         actor=net((256, 128, 64), distribution_cfg=noise),
         critic=net((512, 256, 128)),
-        algorithm=RslRlPpoAlgorithmCfg(entropy_coef=0.0, gamma=0.99, lam=0.95),
+        algorithm=RslRlPpoAlgorithmCfg(entropy_coef=0.002, gamma=0.99, lam=0.95),
         experiment_name="rfs_dog_balance",
         num_steps_per_env=24,
         max_iterations=2000,

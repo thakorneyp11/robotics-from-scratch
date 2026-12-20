@@ -1,0 +1,30 @@
+{
+ "run": "fourth",
+ "iteration": 2499,
+ "onnx_sha256": "12110f3d5a253f496da1b3e8799a6eeb1a5f95c8ec209326e7e3d80e13319cb4",
+ "probe_max_diff": 2.384185791015625e-07,
+ "envs": 4096,
+ "iterations": 2500,
+ "every": 250,
+ "seed": 42,
+ "entropy": 0.003,
+ "rewards": {
+  "level": 2.0,
+  "home": 1.0,
+  "turning": -0.02,
+  "posture": -0.1,
+  "joint_speed": -0.001,
+  "torque": -0.3,
+  "action_rate": -0.015,
+  "feet_in_air": -0.05,
+  "low_knees": -0.5,
+  "alive": 1.0
+ },
+ "noise": 0.7,
+ "knee_margin": 0.012,
+ "soft_share": 0.35,
+ "difficulty_step": {
+  "survived": 0.15,
+  "fell": -0.1
+ }
+}

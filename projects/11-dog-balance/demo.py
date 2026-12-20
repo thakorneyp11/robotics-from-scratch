@@ -1,8 +1,8 @@
 """11 · dog-balance: keep a small robot dog on its feet on a board that tilts under it.
 
 Writes into media/:
-  hero.gif   one world, four contestants: do nothing, the stock balance mode, by hand, trained
-  long.mp4   the same on harder worlds, then what training looked like, then the scores
+  hero.gif   one world, four contestants: do nothing, the stock balance mode, trained, by hand
+  long.mp4   three harder worlds, then the scores
   chart.png  how many attempts each contestant survives as the test gets harder
 
 No robot needed: the trained policy and the scores are in policies/ and results/.
@@ -26,12 +26,20 @@ MEDIA = paths.media_dir(__file__)
 TITLE = "dog-balance"
 QUESTION = "Can a small robot dog keep its feet on a board that tilts under it, while being shoved?"
 WIDE = (720, 1280)
-# contestant on the scoreboard, its name on screen, its colour in charts
+# contestant on the scoreboard, its name on screen; the winner is last and lit
 CAST = (
-    ("hold", "do nothing", theme.DIM),
-    ("stock", "stock balance mode", theme.MUTED),
-    ("leveller", "written by hand", theme.FG),
-    ("policy", "trained", theme.ACCENT),
+    ("hold", "do nothing"),
+    ("stock", "stock balance mode"),
+    ("policy", "our trained policy"),
+    ("leveller", "written by hand"),
+)
+# in the chart: its name, colour, and where its label goes (panel, x, y, side of the point)
+LINES = (
+    ("hold", "do nothing", theme.DIM, ("tilt", 25, 28, 1)),
+    ("stock", "stock mode", theme.DIM, ("tilt", 18, 35, -1)),
+    ("stance", "wide stance, held still", theme.MUTED, ("both", 30, 23, 1)),
+    ("policy", "trained", theme.FG, ("both", 30, 2, 1)),
+    ("leveller", "written by hand", theme.ACCENT, ("both", 30, 33, 1)),
 )
 TESTS = {"tilt": "board tilts", "shove": "shoved on flat ground", "both": "both at once"}
 
@@ -40,13 +48,14 @@ def draw_chart(axes, scores: dict, worlds: int, text: float) -> None:
     for ax, (test, title) in zip(axes, TESTS.items(), strict=True):
         ladder = world.LADDERS[test]
         x = [push if test == "shove" else deg for deg, push in ladder]
-        for name, label, color in CAST:
+        for name, label, color, (panel, lx, ly, side) in LINES:
             y = [100 * r["survived"] / worlds for r in scores[name][test].values()]
-            lead = name == "policy"
+            lead = name == "leveller"
             ax.plot(x, y, color=color, marker="o", ms=4, lw=2.4 if lead else 1.5,
                     zorder=3 if lead else 2)  # fmt: skip
-            if test == "both":
-                theme.end_label(ax, x[-1], y[-1], label, color)
+            if test == panel:
+                theme.end_label(ax, lx, ly, label, color, dx=6 * side,
+                                ha="left" if side > 0 else "right")  # fmt: skip
         ax.set_title(title, loc="left", fontsize=text, color=theme.MUTED)
         ax.set_ylim(-4, 104)
         ax.set_yticks([0, 50, 100])
@@ -65,10 +74,10 @@ def chart(scores: dict, worlds: int, title: str, text: float = 10.0):
 
 
 def side_by_side(w, size, names=CAST) -> list:
-    """The contestants in the same world, the trained one lit."""
-    tiles = [film.shoot(name, w, size) for name, _, _ in names]
+    """The contestants in the same world, the winner lit."""
+    tiles = [film.shoot(name, w, size) for name, _ in names]
     cols = 2 if len(names) == 4 else len(names)
-    return compose.grid(tiles, cols=cols, labels=[label for _, label, _ in names],
+    return compose.grid(tiles, cols=cols, labels=[label for _, label in names],
                         highlight=len(names) - 1)  # fmt: skip
 
 
@@ -77,16 +86,19 @@ def main() -> None:
     shots = json.loads((RESULTS / "shots.json").read_text())
 
     hero = side_by_side(world.draw(*shots["hero"]), (400, 400))
-    video.write_gif(MEDIA / "hero.gif", hero, fps=FPS, gif_fps=15, width=720)
+    video.write_gif(MEDIA / "hero.gif", hero, fps=FPS, gif_fps=12, width=640)
 
     fig = chart(board["scores"], board["worlds"], shots["finding"])
     fig.savefig(MEDIA / "chart.png")
-    frame = compose.letterbox(compose.figure_to_array(fig), WIDE)
+    frame = compose.figure_to_array(fig)
+    high = round(frame.shape[0] * WIDE[1] / frame.shape[1])
+    frame = compose.letterbox(compose.resize(frame, (high, WIDE[1])), WIDE)
     plt.close(fig)
 
     parts = [cards.title_card(NN, TITLE, QUESTION, size=WIDE, fps=FPS)]
     for shot in shots["long"]:
-        parts.append(side_by_side(world.draw(*shot), (360, 640)))
+        tiles = side_by_side(world.draw(*shot), (360, 640))
+        parts.append([f[: WIDE[0], : WIDE[1]] for f in tiles])  # minus the hairline's pixel
     parts.append(video.hold(frame, 5, FPS))
     parts.append(cards.end_card(NN, size=WIDE, fps=FPS))
     video.write_mp4(MEDIA / "long.mp4", video.concat(*parts), fps=FPS)

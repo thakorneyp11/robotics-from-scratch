@@ -5,7 +5,7 @@ last 0.1 s), written for thousands of worlds at once. It is an mjlab action term
 because those are the only terms called before every physics step.
 
 Each world has a difficulty from 0 to 1. Surviving an attempt raises it, falling lowers it, so
-every world stays near the edge of what the policy can do: about 7 attempts in 10 survive.
+every world stays near the edge of what the policy can do: about 4 attempts in 10 survive.
 """
 
 from dataclasses import dataclass
@@ -70,7 +70,7 @@ class Trouble(ActionTerm):
         u = torch.rand_like(lasted)
         survived = self._env.termination_manager.time_outs[env_ids] & (lasted > 0.9 * SECONDS)
         fell = self._env.termination_manager.terminated[env_ids]
-        level = self.level[env_ids] + 0.06 * u * survived - 0.15 * u * fell
+        level = self.level[env_ids] + 0.15 * u * survived - 0.10 * u * fell
         # the ones that finish the programme start again somewhere in its upper half
         level = torch.where(level > 1, 0.5 + 0.5 * torch.rand_like(level), level)
         self.level[env_ids] = level.clamp(0, 1)

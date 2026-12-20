@@ -1,0 +1,14 @@
+{"worlds": 40, "stances": [
+  {"height": 0.079, "width": 0.026, "clearance_mm": 7.3, "1.3 N·s": 40, "1.6 N·s": 30, "1.9 N·s": 15, "soft ground": 0},
+  {"height": 0.085, "width": 0.026, "clearance_mm": 7.6, "1.3 N·s": 40, "1.6 N·s": 25, "1.9 N·s": 9, "soft ground": 0},
+  {"height": 0.092, "width": 0.026, "clearance_mm": 8.0, "1.3 N·s": 40, "1.6 N·s": 17, "1.9 N·s": 2, "soft ground": 0},
+  {"height": 0.1, "width": 0.026, "clearance_mm": 8.3, "1.3 N·s": 38, "1.6 N·s": 8, "1.9 N·s": 0, "soft ground": 1},
+  {"height": 0.079, "width": 0.04, "clearance_mm": 5.0, "1.3 N·s": 40, "1.6 N·s": 32, "1.9 N·s": 19, "soft ground": 0},
+  {"height": 0.085, "width": 0.04, "clearance_mm": 5.5, "1.3 N·s": 40, "1.6 N·s": 29, "1.9 N·s": 13, "soft ground": 0},
+  {"height": 0.092, "width": 0.04, "clearance_mm": 6.1, "1.3 N·s": 38, "1.6 N·s": 22, "1.9 N·s": 10, "soft ground": 0},
+  {"height": 0.1, "width": 0.04, "clearance_mm": 6.6, "1.3 N·s": 30, "1.6 N·s": 13, "1.9 N·s": 4, "soft ground": 0},
+  {"height": 0.079, "width": 0.055, "clearance_mm": 4.9, "1.3 N·s": 40, "1.6 N·s": 27, "1.9 N·s": 12, "soft ground": 0},
+  {"height": 0.085, "width": 0.055, "clearance_mm": 5.0, "1.3 N·s": 39, "1.6 N·s": 24, "1.9 N·s": 10, "soft ground": 0},
+  {"height": 0.092, "width": 0.055, "clearance_mm": 5.0, "1.3 N·s": 31, "1.6 N·s": 18, "1.9 N·s": 11, "soft ground": 0},
+  {"height": 0.1, "width": 0.055, "clearance_mm": 5.1, "1.3 N·s": 23, "1.6 N·s": 7, "1.9 N·s": 6, "soft ground": 0}
+]}

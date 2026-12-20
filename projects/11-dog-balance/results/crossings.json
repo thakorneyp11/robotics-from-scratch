@@ -1,0 +1,49 @@
+{
+ "policy": {
+  "attempts": 80,
+  "attempts_with_a_crossing": 3,
+  "poses": 7512,
+  "poses_with_a_crossing": 6,
+  "pairs": {
+   "base + fr_calf": 3,
+   "base + fr_thigh": 2
+  }
+ },
+ "leveller": {
+  "attempts": 80,
+  "attempts_with_a_crossing": 0,
+  "poses": 7821,
+  "poses_with_a_crossing": 0,
+  "pairs": {}
+ },
+ "stance": {
+  "attempts": 80,
+  "attempts_with_a_crossing": 0,
+  "poses": 7794,
+  "poses_with_a_crossing": 0,
+  "pairs": {}
+ },
+ "stock": {
+  "attempts": 80,
+  "attempts_with_a_crossing": 14,
+  "poses": 2276,
+  "poses_with_a_crossing": 25,
+  "pairs": {
+   "fr_calf + br_wheel": 11,
+   "fr_calf + br_calf": 8,
+   "fr_thigh + br_wheel": 6,
+   "fl_calf + bl_wheel": 6,
+   "fl_calf + bl_calf": 3,
+   "fl_thigh + bl_wheel": 3,
+   "fr_thigh + br_calf": 1,
+   "base + fr_calf": 1
+  }
+ },
+ "hold": {
+  "attempts": 80,
+  "attempts_with_a_crossing": 0,
+  "poses": 4168,
+  "poses_with_a_crossing": 0,
+  "pairs": {}
+ }
+}

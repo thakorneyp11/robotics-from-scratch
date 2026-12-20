@@ -108,7 +108,8 @@ def draw(test: str, level: int, number: int, split: str = "test") -> World:
     )
 
 
-# One change at a time, on the middle rung of "both". Nothing here was used for tuning.
+# One change at a time, on the middle rung of "both". The leveller was tuned without them;
+# the policy trains in worlds whose ranges cover them (trainer/rfs_dog_tasks/balance.py).
 CHANGES = {
     "as it is": {},
     "slippery": {"friction": 0.35},

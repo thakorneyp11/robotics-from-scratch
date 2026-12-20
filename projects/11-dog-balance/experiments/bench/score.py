@@ -3,7 +3,8 @@
     uv run --no-sync python -m experiments.bench.score hold stock leveller        the test split
     ... --split pick --worlds 60 policy:data/training/<run>/iter_0500.onnx        choose a policy
 
-Writes results/score.json (test split only). "survived" is out of ``worlds`` ten-second attempts.
+Writes results/score.json (test split) or results/pick.json (pick split, only who survived, with
+the total a checkpoint is chosen by). "survived" is out of ``worlds`` ten-second attempts.
 """
 
 import argparse
@@ -19,7 +20,7 @@ from . import world
 from .arena import Arena, Attempt
 
 WORKERS = int(os.environ.get("RFS_WORKERS", min(20, os.cpu_count() or 1)))
-WORLDS = 200
+WORLDS, PICK_WORLDS = 200, 60
 _arenas: dict = {}
 _made: dict = {}
 
@@ -120,6 +121,14 @@ def main() -> None:
         path = RESULTS / "score.json"
         old = json.loads(path.read_text())["scores"] if path.exists() else {}
         path.write_text(json.dumps({"worlds": WORLDS, "scores": old | board}, indent=1) + "\n")
+    if args.split == "pick" and args.worlds == PICK_WORLDS:
+        path = RESULTS / "pick.json"
+        rows = json.loads(path.read_text())["survived"] if path.exists() else {}
+        for name, tests in board.items():
+            row = {t: [c["survived"] for c in cols.values()] for t, cols in tests.items()}
+            rows[name] = {"total": sum(sum(v) for v in row.values()), **row}
+        lines = ",\n".join(f"  {json.dumps(k)}: {json.dumps(rows[k])}" for k in sorted(rows))
+        path.write_text(f'{{"worlds": {PICK_WORLDS}, "survived": {{\n{lines}\n}}}}\n')
 
 
 if __name__ == "__main__":
