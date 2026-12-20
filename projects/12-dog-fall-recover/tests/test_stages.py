@@ -4,10 +4,10 @@ import common  # noqa: F401  (before mujoco)
 
 import numpy as np
 import pytest
-from experiments.bench import score, world
-from experiments.bench.arena import Arena
-from experiments.control.getup import Slowly
 from rfs11.bench import world as balance_world
+from rfs12.bench import score, world
+from rfs12.bench.arena import Arena
+from rfs12.control.getup import Slowly
 
 
 @pytest.fixture(scope="module")

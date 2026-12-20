@@ -1,0 +1,21 @@
+{
+ "what": "the trained get-up: corrections to the slow motion (experiments/control/policy.py)",
+ "run": "second",
+ "iteration": 1050,
+ "onnx_sha256": "900d739b96a251013a322c41dfc883ef5144052f032d5f82b4db99d3cdc5be2f",
+ "chosen": "most falls stood up from on the pick split, of 10 checkpoints (results/pick.json)",
+ "envs": 4096,
+ "iterations": 1500,
+ "every": 150,
+ "seed": 42,
+ "rewards": {
+  "stood": 4.0,
+  "upright": 1.0,
+  "on_track": 0.5,
+  "correction": -0.5,
+  "answer_rate": -0.02,
+  "tumbling": -0.02,
+  "joint_speed": -0.002,
+  "torque": -0.1
+ }
+}

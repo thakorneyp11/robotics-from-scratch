@@ -5,9 +5,9 @@ import common  # noqa: F401  (before mujoco)
 import mujoco
 import numpy as np
 import pytest
-from experiments.core import plant as solid
 from rfs10.rollover.clearance import Clearance
 from rfs11.core import plant
+from rfs12.core import plant as solid
 
 
 @pytest.fixture(scope="module")

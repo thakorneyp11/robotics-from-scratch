@@ -1,0 +1,3591 @@
+{
+ "worlds": 60,
+ "scores": {
+  "slow": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.02,
+     6.66
+    ],
+    "reversals": [
+     0.56,
+     0.61
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     5.59,
+     7.14
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.3,
+     6.41
+    ],
+    "reversals": [
+     0.51,
+     0.51
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     5.41,
+     6.1
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 5,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     6.0,
+     6.48
+    ],
+    "reversals": [
+     0.47,
+     0.53
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     4.42,
+     6.01
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     6.04,
+     7.55
+    ],
+    "reversals": [
+     0.44,
+     0.53
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     5.78,
+     7.04
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     7.46,
+     8.01
+    ],
+    "reversals": [
+     0.43,
+     0.51
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     6.09,
+     6.88
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     7.7,
+     8.1
+    ],
+    "reversals": [
+     0.43,
+     0.48
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     6.25,
+     7.46
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.22,
+     6.8
+    ],
+    "reversals": [
+     0.54,
+     0.58
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     5.04,
+     5.61
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.16,
+     6.64
+    ],
+    "reversals": [
+     0.54,
+     0.59
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     4.93,
+     6.16
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.14,
+     6.7
+    ],
+    "reversals": [
+     0.55,
+     0.61
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     4.09,
+     6.21
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 60,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 52,
+    "seconds": [
+     6.74,
+     6.98
+    ],
+    "reversals": [
+     0.48,
+     0.5
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     7.23,
+     7.74
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.0
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.08,
+     6.66
+    ],
+    "reversals": [
+     0.55,
+     0.61
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     5.43,
+     7.12
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 49,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 41,
+    "seconds": [
+     6.84,
+     7.28
+    ],
+    "reversals": [
+     0.48,
+     0.51
+    ],
+    "jump_deg": [
+     4.01,
+     4.01
+    ],
+    "joint_speed": [
+     4.68,
+     6.21
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.98
+   }
+  },
+  "trained:data/training/second/iter_0150.onnx": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.02,
+     6.64
+    ],
+    "reversals": [
+     0.64,
+     0.71
+    ],
+    "jump_deg": [
+     4.14,
+     4.31
+    ],
+    "joint_speed": [
+     5.57,
+     7.17
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.31,
+     6.41
+    ],
+    "reversals": [
+     0.61,
+     0.63
+    ],
+    "jump_deg": [
+     4.14,
+     4.25
+    ],
+    "joint_speed": [
+     5.28,
+     6.23
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 5,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     6.04,
+     6.5
+    ],
+    "reversals": [
+     0.57,
+     0.62
+    ],
+    "jump_deg": [
+     4.03,
+     4.3
+    ],
+    "joint_speed": [
+     5.1,
+     7.13
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     6.04,
+     7.2
+    ],
+    "reversals": [
+     0.57,
+     0.63
+    ],
+    "jump_deg": [
+     4.15,
+     4.3
+    ],
+    "joint_speed": [
+     4.9,
+     6.99
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     7.34,
+     7.94
+    ],
+    "reversals": [
+     0.52,
+     0.62
+    ],
+    "jump_deg": [
+     4.14,
+     4.26
+    ],
+    "joint_speed": [
+     5.88,
+     7.05
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     7.68,
+     8.07
+    ],
+    "reversals": [
+     0.51,
+     0.61
+    ],
+    "jump_deg": [
+     4.17,
+     4.28
+    ],
+    "joint_speed": [
+     6.07,
+     6.75
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.16,
+     6.82
+    ],
+    "reversals": [
+     0.62,
+     0.68
+    ],
+    "jump_deg": [
+     4.11,
+     4.2
+    ],
+    "joint_speed": [
+     4.72,
+     5.57
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.02
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.1,
+     6.66
+    ],
+    "reversals": [
+     0.64,
+     0.71
+    ],
+    "jump_deg": [
+     4.12,
+     4.31
+    ],
+    "joint_speed": [
+     4.87,
+     5.69
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.08,
+     6.66
+    ],
+    "reversals": [
+     0.63,
+     0.71
+    ],
+    "jump_deg": [
+     4.2,
+     4.34
+    ],
+    "joint_speed": [
+     4.33,
+     6.08
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 59,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 51,
+    "seconds": [
+     6.72,
+     13.94
+    ],
+    "reversals": [
+     0.57,
+     0.63
+    ],
+    "jump_deg": [
+     4.13,
+     4.22
+    ],
+    "joint_speed": [
+     6.48,
+     8.52
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.21
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.08,
+     6.66
+    ],
+    "reversals": [
+     0.65,
+     0.71
+    ],
+    "jump_deg": [
+     4.14,
+     4.31
+    ],
+    "joint_speed": [
+     5.58,
+     7.18
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 55,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 47,
+    "seconds": [
+     6.78,
+     9.27
+    ],
+    "reversals": [
+     0.56,
+     0.63
+    ],
+    "jump_deg": [
+     4.12,
+     4.22
+    ],
+    "joint_speed": [
+     4.44,
+     5.8
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.46
+   }
+  },
+  "trained:data/training/second/iter_0300.onnx": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.02,
+     6.6
+    ],
+    "reversals": [
+     0.76,
+     0.83
+    ],
+    "jump_deg": [
+     4.34,
+     4.8
+    ],
+    "joint_speed": [
+     4.62,
+     5.99
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.3,
+     6.38
+    ],
+    "reversals": [
+     0.73,
+     0.74
+    ],
+    "jump_deg": [
+     4.26,
+     4.33
+    ],
+    "joint_speed": [
+     4.08,
+     4.13
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 5,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     5.96,
+     6.5
+    ],
+    "reversals": [
+     0.76,
+     0.79
+    ],
+    "jump_deg": [
+     4.24,
+     4.35
+    ],
+    "joint_speed": [
+     4.13,
+     5.84
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     6.02,
+     7.43
+    ],
+    "reversals": [
+     0.7,
+     0.76
+    ],
+    "jump_deg": [
+     4.22,
+     4.35
+    ],
+    "joint_speed": [
+     4.74,
+     5.87
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     6.84,
+     7.91
+    ],
+    "reversals": [
+     0.66,
+     0.74
+    ],
+    "jump_deg": [
+     4.22,
+     4.76
+    ],
+    "joint_speed": [
+     4.84,
+     6.57
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     7.62,
+     8.1
+    ],
+    "reversals": [
+     0.63,
+     0.74
+    ],
+    "jump_deg": [
+     4.35,
+     4.86
+    ],
+    "joint_speed": [
+     4.66,
+     6.64
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.1,
+     6.73
+    ],
+    "reversals": [
+     0.71,
+     0.78
+    ],
+    "jump_deg": [
+     4.24,
+     4.41
+    ],
+    "joint_speed": [
+     4.53,
+     5.27
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.04,
+     6.62
+    ],
+    "reversals": [
+     0.76,
+     0.83
+    ],
+    "jump_deg": [
+     4.33,
+     4.63
+    ],
+    "joint_speed": [
+     5.05,
+     5.98
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.08,
+     6.7
+    ],
+    "reversals": [
+     0.75,
+     0.83
+    ],
+    "jump_deg": [
+     4.32,
+     4.86
+    ],
+    "joint_speed": [
+     4.35,
+     5.35
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 59,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 51,
+    "seconds": [
+     6.66,
+     7.06
+    ],
+    "reversals": [
+     0.66,
+     0.71
+    ],
+    "jump_deg": [
+     4.17,
+     4.76
+    ],
+    "joint_speed": [
+     5.45,
+     7.26
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.12
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.06,
+     6.57
+    ],
+    "reversals": [
+     0.77,
+     0.83
+    ],
+    "jump_deg": [
+     4.33,
+     4.8
+    ],
+    "joint_speed": [
+     4.66,
+     5.94
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 52,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 44,
+    "seconds": [
+     6.7,
+     7.16
+    ],
+    "reversals": [
+     0.63,
+     0.74
+    ],
+    "jump_deg": [
+     4.23,
+     4.39
+    ],
+    "joint_speed": [
+     4.42,
+     5.81
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.5
+   }
+  },
+  "trained:data/training/second/iter_0450.onnx": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.0,
+     6.54
+    ],
+    "reversals": [
+     0.87,
+     1.01
+    ],
+    "jump_deg": [
+     4.37,
+     4.53
+    ],
+    "joint_speed": [
+     4.48,
+     6.34
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.25,
+     6.35
+    ],
+    "reversals": [
+     0.82,
+     0.86
+    ],
+    "jump_deg": [
+     4.49,
+     4.51
+    ],
+    "joint_speed": [
+     4.28,
+     4.28
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 5,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     5.9,
+     6.44
+    ],
+    "reversals": [
+     0.8,
+     0.9
+    ],
+    "jump_deg": [
+     4.43,
+     4.51
+    ],
+    "joint_speed": [
+     4.25,
+     5.41
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     5.94,
+     6.7
+    ],
+    "reversals": [
+     0.81,
+     0.88
+    ],
+    "jump_deg": [
+     4.31,
+     4.47
+    ],
+    "joint_speed": [
+     4.44,
+     5.69
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     6.38,
+     7.78
+    ],
+    "reversals": [
+     0.75,
+     0.87
+    ],
+    "jump_deg": [
+     4.3,
+     4.5
+    ],
+    "joint_speed": [
+     4.52,
+     6.47
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     7.53,
+     7.93
+    ],
+    "reversals": [
+     0.68,
+     0.85
+    ],
+    "jump_deg": [
+     4.29,
+     4.5
+    ],
+    "joint_speed": [
+     4.4,
+     6.42
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.08,
+     6.71
+    ],
+    "reversals": [
+     0.79,
+     0.85
+    ],
+    "jump_deg": [
+     4.32,
+     4.5
+    ],
+    "joint_speed": [
+     4.15,
+     5.25
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.02,
+     6.54
+    ],
+    "reversals": [
+     0.84,
+     1.01
+    ],
+    "jump_deg": [
+     4.29,
+     4.53
+    ],
+    "joint_speed": [
+     4.56,
+     5.41
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.06,
+     6.6
+    ],
+    "reversals": [
+     0.88,
+     0.96
+    ],
+    "jump_deg": [
+     4.44,
+     4.58
+    ],
+    "joint_speed": [
+     4.34,
+     6.12
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 57,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 49,
+    "seconds": [
+     6.6,
+     6.9
+    ],
+    "reversals": [
+     0.77,
+     0.84
+    ],
+    "jump_deg": [
+     4.28,
+     4.43
+    ],
+    "joint_speed": [
+     5.95,
+     8.07
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.15
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.02,
+     6.54
+    ],
+    "reversals": [
+     0.87,
+     1.01
+    ],
+    "jump_deg": [
+     4.37,
+     4.53
+    ],
+    "joint_speed": [
+     4.51,
+     6.29
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 56,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 48,
+    "seconds": [
+     6.68,
+     7.06
+    ],
+    "reversals": [
+     0.7,
+     0.84
+    ],
+    "jump_deg": [
+     4.33,
+     4.55
+    ],
+    "joint_speed": [
+     4.43,
+     5.46
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.29
+   }
+  },
+  "trained:data/training/second/iter_0600.onnx": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.94,
+     6.52
+    ],
+    "reversals": [
+     0.88,
+     1.06
+    ],
+    "jump_deg": [
+     4.3,
+     4.57
+    ],
+    "joint_speed": [
+     4.54,
+     5.49
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.21,
+     6.36
+    ],
+    "reversals": [
+     0.82,
+     0.91
+    ],
+    "jump_deg": [
+     4.21,
+     4.28
+    ],
+    "joint_speed": [
+     4.35,
+     4.45
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 5,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     5.98,
+     6.5
+    ],
+    "reversals": [
+     0.8,
+     0.96
+    ],
+    "jump_deg": [
+     4.23,
+     4.29
+    ],
+    "joint_speed": [
+     4.52,
+     5.52
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     5.84,
+     6.36
+    ],
+    "reversals": [
+     0.78,
+     0.96
+    ],
+    "jump_deg": [
+     4.15,
+     4.28
+    ],
+    "joint_speed": [
+     4.52,
+     5.87
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     6.04,
+     7.57
+    ],
+    "reversals": [
+     0.78,
+     0.93
+    ],
+    "jump_deg": [
+     4.23,
+     4.41
+    ],
+    "joint_speed": [
+     4.63,
+     5.57
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     6.32,
+     7.81
+    ],
+    "reversals": [
+     0.78,
+     0.94
+    ],
+    "jump_deg": [
+     4.32,
+     4.52
+    ],
+    "joint_speed": [
+     4.56,
+     5.69
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.08,
+     6.7
+    ],
+    "reversals": [
+     0.84,
+     0.95
+    ],
+    "jump_deg": [
+     4.36,
+     4.67
+    ],
+    "joint_speed": [
+     4.23,
+     5.28
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.96,
+     6.51
+    ],
+    "reversals": [
+     0.86,
+     1.04
+    ],
+    "jump_deg": [
+     4.3,
+     4.57
+    ],
+    "joint_speed": [
+     4.66,
+     5.36
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.96,
+     6.6
+    ],
+    "reversals": [
+     0.86,
+     1.05
+    ],
+    "jump_deg": [
+     4.29,
+     4.68
+    ],
+    "joint_speed": [
+     4.46,
+     5.15
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 60,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 52,
+    "seconds": [
+     6.67,
+     6.92
+    ],
+    "reversals": [
+     0.76,
+     0.82
+    ],
+    "jump_deg": [
+     4.44,
+     4.66
+    ],
+    "joint_speed": [
+     5.78,
+     6.92
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.04
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.98,
+     6.52
+    ],
+    "reversals": [
+     0.88,
+     1.05
+    ],
+    "jump_deg": [
+     4.3,
+     4.57
+    ],
+    "joint_speed": [
+     4.53,
+     5.4
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 53,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 45,
+    "seconds": [
+     6.66,
+     7.05
+    ],
+    "reversals": [
+     0.75,
+     0.91
+    ],
+    "jump_deg": [
+     4.43,
+     4.65
+    ],
+    "joint_speed": [
+     4.4,
+     5.51
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.44
+   }
+  },
+  "trained:data/training/second/iter_0750.onnx": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.84,
+     5.09
+    ],
+    "reversals": [
+     0.96,
+     1.12
+    ],
+    "jump_deg": [
+     4.31,
+     4.59
+    ],
+    "joint_speed": [
+     4.41,
+     4.71
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.18,
+     6.31
+    ],
+    "reversals": [
+     0.89,
+     0.99
+    ],
+    "jump_deg": [
+     4.24,
+     4.35
+    ],
+    "joint_speed": [
+     4.57,
+     4.66
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 5,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     5.86,
+     6.44
+    ],
+    "reversals": [
+     0.79,
+     1.04
+    ],
+    "jump_deg": [
+     4.27,
+     4.33
+    ],
+    "joint_speed": [
+     4.54,
+     5.64
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     5.84,
+     6.27
+    ],
+    "reversals": [
+     0.79,
+     1.0
+    ],
+    "jump_deg": [
+     4.21,
+     4.34
+    ],
+    "joint_speed": [
+     4.57,
+     5.14
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     6.0,
+     6.83
+    ],
+    "reversals": [
+     0.81,
+     0.98
+    ],
+    "jump_deg": [
+     4.21,
+     4.35
+    ],
+    "joint_speed": [
+     4.38,
+     4.91
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     6.18,
+     6.95
+    ],
+    "reversals": [
+     0.85,
+     0.99
+    ],
+    "jump_deg": [
+     4.27,
+     4.54
+    ],
+    "joint_speed": [
+     4.36,
+     4.96
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.04,
+     6.7
+    ],
+    "reversals": [
+     0.85,
+     0.96
+    ],
+    "jump_deg": [
+     4.49,
+     4.65
+    ],
+    "joint_speed": [
+     4.33,
+     5.28
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.92,
+     5.57
+    ],
+    "reversals": [
+     0.95,
+     1.07
+    ],
+    "jump_deg": [
+     4.28,
+     4.57
+    ],
+    "joint_speed": [
+     4.5,
+     5.06
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.94,
+     5.21
+    ],
+    "reversals": [
+     0.93,
+     1.09
+    ],
+    "jump_deg": [
+     4.34,
+     4.63
+    ],
+    "joint_speed": [
+     4.38,
+     4.91
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 59,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 51,
+    "seconds": [
+     6.76,
+     7.16
+    ],
+    "reversals": [
+     0.75,
+     0.8
+    ],
+    "jump_deg": [
+     4.57,
+     4.77
+    ],
+    "joint_speed": [
+     5.46,
+     6.59
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.06
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.9,
+     5.14
+    ],
+    "reversals": [
+     0.98,
+     1.12
+    ],
+    "jump_deg": [
+     4.31,
+     4.59
+    ],
+    "joint_speed": [
+     4.38,
+     4.75
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 54,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 46,
+    "seconds": [
+     6.66,
+     9.26
+    ],
+    "reversals": [
+     0.74,
+     0.96
+    ],
+    "jump_deg": [
+     4.41,
+     4.68
+    ],
+    "joint_speed": [
+     4.39,
+     5.82
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.58
+   }
+  },
+  "trained:data/training/second/iter_0900.onnx": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.86,
+     5.12
+    ],
+    "reversals": [
+     0.88,
+     1.13
+    ],
+    "jump_deg": [
+     4.39,
+     4.61
+    ],
+    "joint_speed": [
+     4.5,
+     4.91
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.19,
+     6.29
+    ],
+    "reversals": [
+     0.9,
+     1.01
+    ],
+    "jump_deg": [
+     4.37,
+     4.42
+    ],
+    "joint_speed": [
+     4.57,
+     4.65
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 5,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     5.98,
+     6.42
+    ],
+    "reversals": [
+     0.87,
+     1.0
+    ],
+    "jump_deg": [
+     4.36,
+     4.41
+    ],
+    "joint_speed": [
+     4.48,
+     5.68
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     5.84,
+     6.25
+    ],
+    "reversals": [
+     0.79,
+     1.02
+    ],
+    "jump_deg": [
+     4.31,
+     4.49
+    ],
+    "joint_speed": [
+     4.62,
+     5.52
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     5.96,
+     6.77
+    ],
+    "reversals": [
+     0.8,
+     1.02
+    ],
+    "jump_deg": [
+     4.35,
+     4.49
+    ],
+    "joint_speed": [
+     4.44,
+     4.8
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     6.16,
+     6.84
+    ],
+    "reversals": [
+     0.8,
+     1.02
+    ],
+    "jump_deg": [
+     4.39,
+     4.54
+    ],
+    "joint_speed": [
+     4.49,
+     4.94
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.1,
+     6.72
+    ],
+    "reversals": [
+     0.81,
+     1.01
+    ],
+    "jump_deg": [
+     4.58,
+     4.85
+    ],
+    "joint_speed": [
+     4.43,
+     5.17
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.88,
+     5.13
+    ],
+    "reversals": [
+     0.94,
+     1.08
+    ],
+    "jump_deg": [
+     4.38,
+     4.64
+    ],
+    "joint_speed": [
+     4.54,
+     5.26
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.92,
+     5.22
+    ],
+    "reversals": [
+     0.92,
+     1.1
+    ],
+    "jump_deg": [
+     4.38,
+     4.67
+    ],
+    "joint_speed": [
+     4.47,
+     4.99
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 60,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 52,
+    "seconds": [
+     6.83,
+     7.06
+    ],
+    "reversals": [
+     0.74,
+     0.78
+    ],
+    "jump_deg": [
+     4.43,
+     4.56
+    ],
+    "joint_speed": [
+     5.8,
+     6.48
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.0
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.88,
+     5.12
+    ],
+    "reversals": [
+     0.89,
+     1.14
+    ],
+    "jump_deg": [
+     4.38,
+     4.64
+    ],
+    "joint_speed": [
+     4.52,
+     4.97
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 52,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 44,
+    "seconds": [
+     6.67,
+     7.08
+    ],
+    "reversals": [
+     0.77,
+     1.0
+    ],
+    "jump_deg": [
+     4.48,
+     4.65
+    ],
+    "joint_speed": [
+     4.43,
+     5.89
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.42
+   }
+  },
+  "trained:data/training/second/iter_1050.onnx": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.84,
+     5.1
+    ],
+    "reversals": [
+     0.96,
+     1.11
+    ],
+    "jump_deg": [
+     4.31,
+     4.59
+    ],
+    "joint_speed": [
+     4.58,
+     5.65
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.15,
+     6.27
+    ],
+    "reversals": [
+     0.91,
+     1.0
+    ],
+    "jump_deg": [
+     4.2,
+     4.31
+    ],
+    "joint_speed": [
+     4.62,
+     4.72
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 6,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     5.92,
+     6.36
+    ],
+    "reversals": [
+     0.8,
+     1.01
+    ],
+    "jump_deg": [
+     4.29,
+     4.33
+    ],
+    "joint_speed": [
+     4.75,
+     5.73
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     5.82,
+     6.22
+    ],
+    "reversals": [
+     0.82,
+     0.97
+    ],
+    "jump_deg": [
+     4.28,
+     4.38
+    ],
+    "joint_speed": [
+     4.9,
+     7.02
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     5.92,
+     6.44
+    ],
+    "reversals": [
+     0.83,
+     1.0
+    ],
+    "jump_deg": [
+     4.31,
+     4.43
+    ],
+    "joint_speed": [
+     4.73,
+     5.99
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     6.11,
+     6.55
+    ],
+    "reversals": [
+     0.8,
+     1.01
+    ],
+    "jump_deg": [
+     4.34,
+     4.51
+    ],
+    "joint_speed": [
+     4.52,
+     5.86
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 43,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.06,
+     6.77
+    ],
+    "reversals": [
+     0.9,
+     1.01
+    ],
+    "jump_deg": [
+     4.49,
+     4.85
+    ],
+    "joint_speed": [
+     4.51,
+     5.26
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.04
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.88,
+     5.17
+    ],
+    "reversals": [
+     0.97,
+     1.08
+    ],
+    "jump_deg": [
+     4.29,
+     4.6
+    ],
+    "joint_speed": [
+     4.95,
+     6.16
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.88,
+     5.12
+    ],
+    "reversals": [
+     0.94,
+     1.09
+    ],
+    "jump_deg": [
+     4.31,
+     4.65
+    ],
+    "joint_speed": [
+     4.4,
+     5.13
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 60,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 52,
+    "seconds": [
+     6.8,
+     7.06
+    ],
+    "reversals": [
+     0.74,
+     0.78
+    ],
+    "jump_deg": [
+     4.67,
+     4.87
+    ],
+    "joint_speed": [
+     5.49,
+     6.44
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.0
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.84,
+     5.12
+    ],
+    "reversals": [
+     0.92,
+     1.11
+    ],
+    "jump_deg": [
+     4.31,
+     4.6
+    ],
+    "joint_speed": [
+     4.54,
+     5.7
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 55,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 47,
+    "seconds": [
+     6.46,
+     6.96
+    ],
+    "reversals": [
+     0.76,
+     0.95
+    ],
+    "jump_deg": [
+     4.51,
+     4.86
+    ],
+    "joint_speed": [
+     4.4,
+     5.38
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.31
+   }
+  },
+  "trained:data/training/second/iter_1200.onnx": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.84,
+     5.08
+    ],
+    "reversals": [
+     0.99,
+     1.11
+    ],
+    "jump_deg": [
+     4.27,
+     4.6
+    ],
+    "joint_speed": [
+     4.59,
+     7.22
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.16,
+     6.29
+    ],
+    "reversals": [
+     0.9,
+     0.92
+    ],
+    "jump_deg": [
+     4.27,
+     4.3
+    ],
+    "joint_speed": [
+     6.26,
+     7.42
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 6,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     5.86,
+     6.37
+    ],
+    "reversals": [
+     0.87,
+     0.96
+    ],
+    "jump_deg": [
+     4.27,
+     4.4
+    ],
+    "joint_speed": [
+     5.02,
+     7.65
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     5.82,
+     6.24
+    ],
+    "reversals": [
+     0.81,
+     1.0
+    ],
+    "jump_deg": [
+     4.2,
+     4.37
+    ],
+    "joint_speed": [
+     4.84,
+     7.56
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     5.9,
+     6.45
+    ],
+    "reversals": [
+     0.81,
+     0.98
+    ],
+    "jump_deg": [
+     4.28,
+     4.37
+    ],
+    "joint_speed": [
+     5.53,
+     7.04
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     6.11,
+     6.6
+    ],
+    "reversals": [
+     0.82,
+     0.99
+    ],
+    "jump_deg": [
+     4.35,
+     4.49
+    ],
+    "joint_speed": [
+     4.97,
+     6.5
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.14,
+     6.7
+    ],
+    "reversals": [
+     0.89,
+     1.0
+    ],
+    "jump_deg": [
+     4.65,
+     4.85
+    ],
+    "joint_speed": [
+     4.53,
+     5.19
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.02
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.9,
+     5.15
+    ],
+    "reversals": [
+     0.97,
+     1.1
+    ],
+    "jump_deg": [
+     4.29,
+     4.58
+    ],
+    "joint_speed": [
+     4.99,
+     6.83
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.88,
+     5.14
+    ],
+    "reversals": [
+     0.97,
+     1.09
+    ],
+    "jump_deg": [
+     4.27,
+     4.59
+    ],
+    "joint_speed": [
+     4.3,
+     7.23
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 60,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 52,
+    "seconds": [
+     6.81,
+     7.14
+    ],
+    "reversals": [
+     0.76,
+     0.8
+    ],
+    "jump_deg": [
+     4.59,
+     4.86
+    ],
+    "joint_speed": [
+     5.51,
+     6.74
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.06
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.84,
+     5.08
+    ],
+    "reversals": [
+     1.0,
+     1.11
+    ],
+    "jump_deg": [
+     4.28,
+     4.59
+    ],
+    "joint_speed": [
+     4.71,
+     7.25
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 53,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 45,
+    "seconds": [
+     6.48,
+     7.0
+    ],
+    "reversals": [
+     0.77,
+     0.94
+    ],
+    "jump_deg": [
+     4.49,
+     4.8
+    ],
+    "joint_speed": [
+     4.51,
+     5.36
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.4
+   }
+  },
+  "trained:data/training/second/iter_1350.onnx": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.82,
+     5.03
+    ],
+    "reversals": [
+     0.98,
+     1.08
+    ],
+    "jump_deg": [
+     4.31,
+     4.56
+    ],
+    "joint_speed": [
+     4.65,
+     6.53
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.18,
+     6.29
+    ],
+    "reversals": [
+     0.85,
+     0.88
+    ],
+    "jump_deg": [
+     4.21,
+     4.28
+    ],
+    "joint_speed": [
+     5.8,
+     6.58
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 5,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     5.86,
+     6.35
+    ],
+    "reversals": [
+     0.85,
+     0.92
+    ],
+    "jump_deg": [
+     4.21,
+     4.33
+    ],
+    "joint_speed": [
+     5.07,
+     6.72
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     5.8,
+     6.24
+    ],
+    "reversals": [
+     0.78,
+     0.96
+    ],
+    "jump_deg": [
+     4.18,
+     4.31
+    ],
+    "joint_speed": [
+     5.72,
+     6.92
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     5.92,
+     6.6
+    ],
+    "reversals": [
+     0.83,
+     0.96
+    ],
+    "jump_deg": [
+     4.27,
+     4.42
+    ],
+    "joint_speed": [
+     5.41,
+     6.38
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     6.12,
+     6.74
+    ],
+    "reversals": [
+     0.84,
+     0.98
+    ],
+    "jump_deg": [
+     4.36,
+     4.63
+    ],
+    "joint_speed": [
+     5.04,
+     6.06
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.06,
+     6.78
+    ],
+    "reversals": [
+     0.92,
+     1.04
+    ],
+    "jump_deg": [
+     4.67,
+     4.87
+    ],
+    "joint_speed": [
+     4.74,
+     5.28
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.02
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.8,
+     5.04
+    ],
+    "reversals": [
+     0.95,
+     1.08
+    ],
+    "jump_deg": [
+     4.29,
+     4.57
+    ],
+    "joint_speed": [
+     4.79,
+     6.15
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.86,
+     5.08
+    ],
+    "reversals": [
+     0.94,
+     1.05
+    ],
+    "jump_deg": [
+     4.3,
+     4.59
+    ],
+    "joint_speed": [
+     4.61,
+     6.24
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 60,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 52,
+    "seconds": [
+     6.71,
+     7.08
+    ],
+    "reversals": [
+     0.77,
+     0.83
+    ],
+    "jump_deg": [
+     4.67,
+     4.87
+    ],
+    "joint_speed": [
+     5.79,
+     7.05
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.04
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.82,
+     5.04
+    ],
+    "reversals": [
+     0.98,
+     1.1
+    ],
+    "jump_deg": [
+     4.31,
+     4.59
+    ],
+    "joint_speed": [
+     4.7,
+     6.48
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 53,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 46,
+    "seconds": [
+     5.66,
+     7.09
+    ],
+    "reversals": [
+     0.81,
+     1.0
+    ],
+    "jump_deg": [
+     4.57,
+     4.76
+    ],
+    "joint_speed": [
+     4.41,
+     5.64
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.4
+   }
+  },
+  "trained:data/training/second/iter_1499.onnx": {
+   "floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.8,
+     5.04
+    ],
+    "reversals": [
+     0.97,
+     1.09
+    ],
+    "jump_deg": [
+     4.31,
+     4.55
+    ],
+    "joint_speed": [
+     4.57,
+     6.0
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "1.6 N\u00b7s": {
+    "stood": 60,
+    "toppled": 2,
+    "down": 2,
+    "down_and_stood": 2,
+    "seconds": [
+     6.17,
+     6.27
+    ],
+    "reversals": [
+     0.86,
+     0.88
+    ],
+    "jump_deg": [
+     4.4,
+     4.47
+    ],
+    "joint_speed": [
+     5.46,
+     5.91
+    ],
+    "hit_m_s": [
+     0.93,
+     0.95
+    ],
+    "tries": 1.0
+   },
+   "1.9 N\u00b7s": {
+    "stood": 60,
+    "toppled": 5,
+    "down": 7,
+    "down_and_stood": 7,
+    "seconds": [
+     5.88,
+     6.31
+    ],
+    "reversals": [
+     0.84,
+     0.93
+    ],
+    "jump_deg": [
+     4.37,
+     4.43
+    ],
+    "joint_speed": [
+     4.79,
+     6.32
+    ],
+    "hit_m_s": [
+     0.89,
+     1.09
+    ],
+    "tries": 1.0
+   },
+   "2.5 N\u00b7s": {
+    "stood": 60,
+    "toppled": 22,
+    "down": 25,
+    "down_and_stood": 25,
+    "seconds": [
+     5.8,
+     6.25
+    ],
+    "reversals": [
+     0.85,
+     0.96
+    ],
+    "jump_deg": [
+     4.27,
+     4.4
+    ],
+    "joint_speed": [
+     4.92,
+     6.39
+    ],
+    "hit_m_s": [
+     0.82,
+     1.28
+    ],
+    "tries": 1.0
+   },
+   "3.2 N\u00b7s": {
+    "stood": 60,
+    "toppled": 39,
+    "down": 43,
+    "down_and_stood": 43,
+    "seconds": [
+     5.96,
+     6.73
+    ],
+    "reversals": [
+     0.84,
+     0.94
+    ],
+    "jump_deg": [
+     4.28,
+     4.53
+    ],
+    "joint_speed": [
+     4.77,
+     5.88
+    ],
+    "hit_m_s": [
+     1.31,
+     2.21
+    ],
+    "tries": 1.0
+   },
+   "4.0 N\u00b7s": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 46,
+    "down_and_stood": 46,
+    "seconds": [
+     6.13,
+     7.74
+    ],
+    "reversals": [
+     0.86,
+     0.97
+    ],
+    "jump_deg": [
+     4.33,
+     4.8
+    ],
+    "joint_speed": [
+     4.6,
+     5.44
+    ],
+    "hit_m_s": [
+     2.01,
+     2.69
+    ],
+    "tries": 1.0
+   },
+   "weak, sticky, late servos": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     5.02,
+     6.72
+    ],
+    "reversals": [
+     0.98,
+     1.08
+    ],
+    "jump_deg": [
+     4.67,
+     4.81
+    ],
+    "joint_speed": [
+     4.5,
+     5.34
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "two thirds of the torque": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.84,
+     5.11
+    ],
+    "reversals": [
+     0.97,
+     1.07
+    ],
+    "jump_deg": [
+     4.31,
+     4.54
+    ],
+    "joint_speed": [
+     4.61,
+     5.91
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.04
+   },
+   "slippery floor": {
+    "stood": 60,
+    "toppled": 44,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.86,
+     5.1
+    ],
+    "reversals": [
+     0.97,
+     1.05
+    ],
+    "jump_deg": [
+     4.31,
+     4.57
+    ],
+    "joint_speed": [
+     4.58,
+     6.04
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "300 g on its back": {
+    "stood": 60,
+    "toppled": 51,
+    "down": 52,
+    "down_and_stood": 52,
+    "seconds": [
+     6.7,
+     7.06
+    ],
+    "reversals": [
+     0.79,
+     0.89
+    ],
+    "jump_deg": [
+     4.72,
+     4.86
+    ],
+    "joint_speed": [
+     5.39,
+     6.26
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.04
+   },
+   "wheels that roll": {
+    "stood": 60,
+    "toppled": 45,
+    "down": 49,
+    "down_and_stood": 49,
+    "seconds": [
+     4.86,
+     5.05
+    ],
+    "reversals": [
+     0.97,
+     1.09
+    ],
+    "jump_deg": [
+     4.31,
+     4.54
+    ],
+    "joint_speed": [
+     4.63,
+     6.02
+    ],
+    "hit_m_s": [
+     0.0,
+     0.0
+    ],
+    "tries": 1.0
+   },
+   "all of it at once": {
+    "stood": 53,
+    "toppled": 49,
+    "down": 52,
+    "down_and_stood": 45,
+    "seconds": [
+     5.7,
+     6.98
+    ],
+    "reversals": [
+     0.83,
+     1.06
+    ],
+    "jump_deg": [
+     4.52,
+     4.73
+    ],
+    "joint_speed": [
+     4.25,
+     5.41
+    ],
+    "hit_m_s": [
+     0.0,
+     0.02
+    ],
+    "tries": 1.38
+   }
+  }
+ }
+}

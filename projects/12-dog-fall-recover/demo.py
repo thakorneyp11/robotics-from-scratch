@@ -2,6 +2,7 @@
 
 Writes into media/:
   hero.gif   one fall, two ways up: the community's get-up policy and ours
+  catch.gif  one shove in slow motion, without and with the catch
   long.mp4   three more falls, then the scores
   chart.png  how many dogs stand again, in every test
 
@@ -26,29 +27,34 @@ TITLE = "dog-fall-recover"
 QUESTION = "Can a small robot dog get up after a fall the way a person does: slowly, not thrashing?"
 WIDE = (720, 1280)
 GIF_FPS = 12.5
-COMMUNITY, OURS = "community get-up policy", "our slow get-up"
+COMMUNITY, OURS = "community policy", "ours"
 
 
-def two_ways(shot: dict, size, ours: str, **more) -> list:
+def two_ways(shot: dict, size, ours: str, other: str = "community",
+             labels=(COMMUNITY, OURS), **more) -> list:  # fmt: skip
     """The same fall for both, with each dog's 12 leg commands drawn under it."""
     w = world.draw(shot["test"], shot["number"])
-    runs = [film.run(name, w, shot["until"]) for name in ("community", ours)]
-    path = film.track(runs)
-    tiles = [film.shoot(r, w, size, path, start=shot["from"], color=color, **more)
+    runs = [film.run(name, w, shot["until"]) for name in (other, ours)]
+    tiles = [film.shoot(r, w, size, start=shot["from"], color=color, **more)
              for r, color in zip(runs, (theme.FG, theme.ACCENT), strict=True)]  # fmt: skip
-    return compose.grid(tiles, cols=2, labels=[COMMUNITY, OURS], highlight=1)
+    return compose.grid(tiles, cols=2, labels=labels, highlight=1)
 
 
 def chart(board: dict, ours: str, title: str):
     """One row a test: how many of the dogs stand at the end."""
     worlds, scores = board["worlds"], board["scores"]
-    rows = list(scores[ours])
+    rows, by_hand = list(scores[ours]), "ours, without the training"
     fig, ax = plt.subplots(figsize=(10, 5), dpi=160, layout="constrained")
     for y, test in enumerate(rows):
         a, b = (100 * scores[name][test]["stood"] / worlds for name in ("community", ours))
         ax.plot([a, b], [y, y], color=theme.LINE, lw=2, zorder=1)
         ax.scatter([a], [y], s=46, color=theme.MUTED, zorder=2)
+        hand = 100 * scores["recover"][test]["stood"] / worlds
+        ax.scatter([hand], [y], s=46, color=theme.FG, zorder=2)
         ax.scatter([b], [y], s=60, color=theme.ACCENT, zorder=3)
+        if b - hand > 5:
+            ax.annotate(by_hand, (hand, y), (0, 9), textcoords="offset points", ha="center",
+                        color=theme.FG)  # fmt: skip
     first = [100 * scores[name][rows[0]]["stood"] / worlds for name in ("community", ours)]
     ax.annotate(COMMUNITY, (first[0], 0), (0, 9), textcoords="offset points", ha="center",
                 color=theme.MUTED)  # fmt: skip
@@ -75,6 +81,12 @@ def main() -> None:
     clip = two_ways(shots["hero"], (540, 480), ours, fps=GIF_FPS)
     video.write_gif(MEDIA / "hero.gif", clip, fps=GIF_FPS, gif_fps=GIF_FPS, width=800,
                     colors=128)  # fmt: skip
+
+    # all 50 recorded poses a second, shown at 12.5 a second: four times slower
+    clip = two_ways(shots["catch"], (540, 480), "catch", "balance",
+                    labels=("no catch", "with the catch"), fps=50)  # fmt: skip
+    video.write_gif(MEDIA / "catch.gif", clip + video.hold(clip[-1], 1.5, GIF_FPS), fps=GIF_FPS,
+                    gif_fps=GIF_FPS, width=800, colors=128)  # fmt: skip
 
     fig = chart(board, ours, shots["finding"])
     fig.savefig(MEDIA / "chart.png")

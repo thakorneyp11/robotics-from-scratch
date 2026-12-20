@@ -4,10 +4,10 @@ import common  # noqa: F401  (before mujoco)
 
 import numpy as np
 import pytest
-from experiments.bench.arena import reversals
-from experiments.motion import plan
-from experiments.motion.ease import FASTEST, Ease, mirror
 from rfs11.control.leveller import Leveller
+from rfs12.bench.arena import reversals
+from rfs12.motion import plan
+from rfs12.motion.ease import FASTEST, Ease, mirror
 
 STANCE = Leveller().pose
 

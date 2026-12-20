@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from rfs11.review import film as balance_film
 
-from ..bench.arena import STEP, TOPPLED, UPRIGHT, Arena, Attempt
+from ..bench.arena import STEP, UPRIGHT, Arena, Attempt
 from ..bench.score import contestant
 from ..bench.world import Fall
 
@@ -20,13 +20,14 @@ FPS = 25  # every other recorded pose, so nothing is in between
 ARROW_S = balance_film.ARROW_S
 STRIP = 0.24  # of the tile's height
 RANGES = ((-0.7, 0.7), (-1.2, 1.9), (-1.2, 1.2))  # rad: hips, thighs, calves
+SAYS = {"balance": "balancing", "catch": "catching itself", "settle": "holding still",
+        "get up": "getting up"}  # fmt: skip
 FINE = 3  # the strip is drawn this much larger and scaled down, for smooth lines
 
 
-def track(runs: list[Attempt], lazy: float = 0.35) -> np.ndarray:
-    """Where one camera looks, pose by pose, while the same fall is met by several contestants:
-    smoothly after the middle of their trunks. The same for all, so the tiles can be compared."""
-    at = np.mean([r.poses[:, :2] for r in runs], 0)
+def track(got: Attempt, lazy: float = 0.35) -> np.ndarray:
+    """Where the camera looks, pose by pose: smoothly after the dog's trunk."""
+    at = got.poses[:, :2]
     reach = round(3 * lazy / STEP)
     bell = np.exp(-0.5 * (np.arange(-reach, reach + 1) * STEP / lazy) ** 2)
     wide = np.pad(at, ((reach, reach), (0, 0)), mode="edge")
@@ -60,10 +61,11 @@ def paper(lines: np.ndarray, size: tuple[int, int], color: str) -> np.ndarray:
     return np.asarray(sheet.resize((w, h), Image.Resampling.LANCZOS))
 
 
-def shoot(got: Attempt, w: Fall, size, path, *, distance: float = 0.75,
+def shoot(got: Attempt, w: Fall, size, *, distance: float = 0.75,
           start: float = 0.0, color: str = theme.FG, fps: float = FPS) -> list:  # fmt: skip
     """The attempt from ``start`` on: the dog, what it is doing, its 12 leg commands. The camera
-    looks along ``path`` (``track``)."""
+    follows it at the same distance for everybody."""
+    path = track(got)
     view = render.free_camera((*path[0], 0.07), distance, 125, -20)
     high = round(size[0] * STRIP)
     scene_size = (size[0] - high, size[1])
@@ -89,12 +91,10 @@ def shoot(got: Attempt, w: Fall, size, path, *, distance: float = 0.75,
                     size_ = min(np.hypot(jx, jy), 1.4) / np.hypot(jx, jy)  # or it leaves the frame
                     balance_film.arrow(r, tip - 0.05 * way, size_ * push)
             f = r.render()
-            up = data.xmat[base][8]
             doing = [p for at, p in got.phases if at <= t + 1e-9][-1]
-            if doing == "balance":
-                doing = "falling" if up < UPRIGHT else "balancing"
-            down = up < TOPPLED and doing != "get up"
-            f = compose.label(f, doing, "bl", caps=True, color=theme.BAD if down else theme.FG)
+            if doing == "balance" and data.xmat[base][8] < UPRIGHT:
+                doing = "falling"
+            f = compose.label(f, SAYS.get(doing, doing), "bl", caps=True, color=theme.MUTED)
             sheet = paper(lines[:, : k - first + 1], (high, size[1]), color)
             frames.append(compose.hairline(np.vstack([f, sheet]), y=scene_size[0]))
     return frames
