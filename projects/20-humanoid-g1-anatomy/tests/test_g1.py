@@ -13,7 +13,7 @@ import pytest
 from rfs20.core import g1, use, vendor
 from rfs20.core.paths import RESULTS, VENDOR
 from rfs20.review import charts
-from rfs20.strength import measure, still, stock
+from rfs20.strength import factory, measure, still
 
 needs = {
     name: pytest.mark.skipif(not vendor.present(name), reason=f"{name} isn't fetched")
@@ -79,7 +79,7 @@ def test_motor_curves_and_gains_match_unitrees():
         assert (m.full_speed, m.no_load_speed, m.push, m.brake, m.armature, m.stiction, m.drag) == (
             t["X1"], t["X2"], t["Y1"], t["Y2"], t["armature"], t["Fs"], t["Fd"])  # fmt: skip
 
-    policy = stock.Policy("velocity/v0")
+    policy = factory.Policy("velocity/v0")
     assert policy.config["stiffness"] == list(g1.KP)
     assert policy.config["damping"] == list(g1.KD)
     home = np.empty(29)
@@ -200,7 +200,7 @@ def test_it_still_walks_on_very_weak_ankles():
     weak = np.array([j.limit * (0.1 if j.part == "ankle_pitch" else 1) for j in g1.JOINTS])
     walked = []
     for limit in (g1.LIMIT, weak):
-        run = stock.run(*measure.controller("Walk 1 m/s"), seed=0, limit=limit)
+        run = factory.run(*measure.controller("Walk 1 m/s"), seed=0, limit=limit)
         assert not run["fell"]
         walked.append(np.linalg.norm(run["states"][-1][:2] - run["states"][0][:2]))
     assert 0.9 < walked[1] / walked[0] < 1

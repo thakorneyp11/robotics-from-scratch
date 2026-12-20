@@ -13,7 +13,7 @@
 - **The joint map** (`experiments/core/g1.py`): number, motor, limits and gains of all 29 joints in one file, with tests that compare it with Unitree's files. Projects 22 to 25 can import it as `rfs20.core.g1`.
 - **The strength test** (`experiments/strength/`): the torque every joint needs to stand, squat, stand on one leg, walk and dance. Poses and the squat come from inverse dynamics. Walking, *Dance 102* and *Gangnam Style* are Unitree's own published controllers. *Street* and *Temple* are our dances from [project 21](../21-humanoid-g1-dance), run on the 23-joint robot they were made for.
 - **Weakening** (`measure.py weaken`): the same walks and dances with one kind of joint made weaker step by step, ten tries at each step, until the robot falls.
-- **The stock software:** what the app, remote, built-in walking, arm gestures and voice already do, and what we may replace, in [STOCK_SOFTWARE.md](STOCK_SOFTWARE.md).
+- **The factory software:** what the app, remote, built-in walking, arm gestures and voice already do, and what we may replace, in [FACTORY_SOFTWARE.md](FACTORY_SOFTWARE.md).
 - **The library:** papers, code and models sorted by the project that will need them, in [REFERENCES.md](REFERENCES.md).
 
 ## The G1 on one page

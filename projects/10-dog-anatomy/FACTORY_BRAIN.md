@@ -1,4 +1,4 @@
-# What the dog already does: the stock brain
+# What the dog already does: the factory brain
 
 How Luwu's own software turns a spoken sentence, a phone tap or a "trick" into moving servos, and where our own code can plug in.
 

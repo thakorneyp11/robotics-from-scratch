@@ -9,7 +9,7 @@ import mujoco
 import numpy as np
 
 from ..core import g1, use
-from ..strength import stock
+from ..strength import factory
 
 FPS = 30
 # (joint, what it is called on screen); one side stands for both
@@ -86,10 +86,10 @@ def tour(size, seconds_each: float, fps: int = FPS, distance: float = 2.7) -> li
 @cache
 def danced(name: str) -> dict:
     """One of Unitree's dances with its own controller, and each joint's share at 50 Hz."""
-    who = stock.Dancer(name)
-    run = stock.run(who, who.seconds)
+    who = factory.Dancer(name)
+    run = factory.run(who, who.seconds)
     share = use.shares(run["torque"], run["speed"])["motor"]
-    per_tick = round(stock.STEP_S / run["dt"])
+    per_tick = round(factory.STEP_S / run["dt"])
     run["share"] = share.reshape(-1, per_tick, 29).max(1)  # the peak within each 1/50 s
     return run
 
@@ -133,7 +133,7 @@ def effort(name: str, start: float, seconds: float, size, fps: int = FPS) -> lis
     level = np.zeros(29)
     with render.Renderer(model, (h, wide), camera, plain_view()) as view:
         for k in range(round(seconds * fps)):
-            t = (start + k / fps) / stock.STEP_S
+            t = (start + k / fps) / factory.STEP_S
             i = min(int(t), len(run["states"]) - 1)
             # rises at once, fades over about a quarter of a second, or it would only flicker
             level = np.maximum(run["share"][i], level * np.exp(-1 / (0.25 * fps)))
@@ -163,15 +163,15 @@ def weak_ankles(name: str, levels: tuple[float, ...], start: float, seconds: flo
     wide = w // len(levels)
     clips = []
     for level in levels:
-        who = stock.Dancer(name)
+        who = factory.Dancer(name)
         limit = np.array([j.limit * (level if j.part == "ankle_pitch" else 1) for j in g1.JOINTS])
-        run = stock.run(who, who.seconds, after_fall_s=2.5, limit=limit)
+        run = factory.run(who, who.seconds, after_fall_s=2.5, limit=limit)
         camera = render.free_camera((0, 0, 0.72), 3.0, 150, -8)
         frames = []
         with render.Renderer(model, (h, wide), camera, plain_view()) as view:
             for k in range(round(seconds * fps)):
                 t = start + k / fps
-                i = min(int(t / stock.STEP_S), len(run["states"]) - 1)
+                i = min(int(t / factory.STEP_S), len(run["states"]) - 1)
                 data.qpos[:] = run["states"][i][:36]
                 mujoco.mj_forward(model, data)
                 camera.lookat[:2] = data.qpos[:2]

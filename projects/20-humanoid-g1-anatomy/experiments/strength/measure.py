@@ -20,7 +20,7 @@ import numpy as np
 
 from ..core import g1, use
 from ..core.paths import HERE, RESULTS
-from . import ours, still, stock
+from . import factory, ours, still
 
 WALKS = {"Walk 0.5 m/s": 0.5, "Walk 1 m/s": 1.0}
 WALK_S = 12.0
@@ -32,12 +32,12 @@ LEVELS = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1)
 def controller(name: str):
     """(controller, seconds) of one of Unitree's own motions."""
     if name in WALKS:
-        return stock.Walker([WALKS[name], 0, 0]), WALK_S
-    dancer = stock.Dancer(name)
+        return factory.Walker([WALKS[name], 0, 0]), WALK_S
+    dancer = factory.Dancer(name)
     return dancer, dancer.seconds
 
 
-STOCK = (*WALKS, *stock.DANCES)
+FACTORY = (*WALKS, *factory.DANCES)
 
 
 def poses() -> dict[str, dict]:
@@ -68,10 +68,10 @@ def poses() -> dict[str, dict]:
 
 def unitree() -> dict[str, dict]:
     out = {}
-    for name in STOCK:
+    for name in FACTORY:
         who, seconds = controller(name)
-        run = stock.run(who, seconds)
-        again = stock.run(controller(name)[0], seconds, friction="motor")
+        run = factory.run(who, seconds)
+        again = factory.run(controller(name)[0], seconds, friction="motor")
         out[name] = {
             "robot": "29 joints",
             "source": "Unitree's policy, 1000 Hz physics",
@@ -111,13 +111,13 @@ def _survives(job) -> bool:
     who, seconds = controller(name)
     limit = np.array([j.limit * (level if part in ("every joint", j.part) else 1)
                       for j in g1.JOINTS])  # fmt: skip
-    return not stock.run(who, seconds, seed=seed, limit=limit)["fell"]
+    return not factory.run(who, seconds, seed=seed, limit=limit)["fell"]
 
 
 def weaken() -> dict:
     """{motion: {part: [finished runs out of TRIES, for each level]}}"""
     jobs = [(name, part, level, seed)
-            for name in STOCK for part in ("every joint", *g1.PARTS)
+            for name in FACTORY for part in ("every joint", *g1.PARTS)
             for level in LEVELS for seed in range(TRIES)]  # fmt: skip
     with ProcessPoolExecutor(int(os.environ.get("WORKERS", 4))) as pool:
         done = list(pool.map(_survives, jobs, chunksize=10))

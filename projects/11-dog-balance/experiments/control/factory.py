@@ -42,7 +42,7 @@ def body_angles(roll: float, pitch: float, lower: float = LOWER) -> np.ndarray:
     return np.stack([hip, thigh, calf], 1).ravel()
 
 
-class Stock:
+class FactoryMode:
     period, onboard = TICK, True
 
     def __init__(self, lower: float = LOWER, on: bool = True):

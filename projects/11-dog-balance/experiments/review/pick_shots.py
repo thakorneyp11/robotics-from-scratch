@@ -1,6 +1,6 @@
 """Look for worlds worth filming: where the contestants part ways. Prints who survives what.
 
-uv run --no-sync python -m experiments.review.pick_shots both 2 policy stock hold leveller
+uv run --no-sync python -m experiments.review.pick_shots both 2 policy factory hold leveller
 """
 
 import multiprocessing as mp
