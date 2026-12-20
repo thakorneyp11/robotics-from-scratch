@@ -1,0 +1,1531 @@
+{
+ "worlds": 200,
+ "scores": {
+  "hold": {
+   "tilt": {
+    "10\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 6.02,
+     "board_rms_deg": 5.5,
+     "torque_share": 0.118
+    },
+    "15\u00b0": {
+     "survived": 198,
+     "seconds": 9.93,
+     "lost_to": {
+      "body touched": 2
+     },
+     "tilt_rms_deg": 9.1,
+     "board_rms_deg": 8.25,
+     "torque_share": 0.124
+    },
+    "20\u00b0": {
+     "survived": 151,
+     "seconds": 8.78,
+     "lost_to": {
+      "body touched": 49
+     },
+     "tilt_rms_deg": 12.0,
+     "board_rms_deg": 10.74,
+     "torque_share": 0.127
+    },
+    "25\u00b0": {
+     "survived": 52,
+     "seconds": 5.78,
+     "lost_to": {
+      "tipped over": 46,
+      "body touched": 102
+     },
+     "tilt_rms_deg": 15.02,
+     "board_rms_deg": 13.42,
+     "torque_share": 0.131
+    },
+    "30\u00b0": {
+     "survived": 1,
+     "seconds": 3.19,
+     "lost_to": {
+      "body touched": 97,
+      "tipped over": 101,
+      "left the board": 1
+     },
+     "tilt_rms_deg": 13.13,
+     "board_rms_deg": 12.05,
+     "torque_share": 0.101
+    },
+    "35\u00b0": {
+     "survived": 0,
+     "seconds": 2.57,
+     "lost_to": {
+      "tipped over": 117,
+      "body touched": 83
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    }
+   },
+   "shove": {
+    "0.4 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.03,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.114
+    },
+    "0.7 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.61,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.122
+    },
+    "1.0 N\u00b7s": {
+     "survived": 53,
+     "seconds": 6.02,
+     "lost_to": {
+      "body touched": 97,
+      "tipped over": 50
+     },
+     "tilt_rms_deg": 3.67,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.143
+    },
+    "1.3 N\u00b7s": {
+     "survived": 0,
+     "seconds": 2.01,
+     "lost_to": {
+      "body touched": 137,
+      "tipped over": 63
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "1.6 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.84,
+     "lost_to": {
+      "tipped over": 63,
+      "body touched": 137
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "1.9 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.84,
+     "lost_to": {
+      "tipped over": 68,
+      "body touched": 132
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    }
+   },
+   "both": {
+    "10\u00b0 + 0.4 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 5.99,
+     "board_rms_deg": 5.4,
+     "torque_share": 0.117
+    },
+    "14\u00b0 + 0.6 N\u00b7s": {
+     "survived": 163,
+     "seconds": 9.24,
+     "lost_to": {
+      "body touched": 32,
+      "tipped over": 5
+     },
+     "tilt_rms_deg": 8.44,
+     "board_rms_deg": 7.47,
+     "torque_share": 0.126
+    },
+    "18\u00b0 + 0.8 N\u00b7s": {
+     "survived": 42,
+     "seconds": 5.83,
+     "lost_to": {
+      "body touched": 117,
+      "tipped over": 41
+     },
+     "tilt_rms_deg": 11.05,
+     "board_rms_deg": 9.57,
+     "torque_share": 0.139
+    },
+    "22\u00b0 + 1.0 N\u00b7s": {
+     "survived": 6,
+     "seconds": 3.15,
+     "lost_to": {
+      "tipped over": 56,
+      "body touched": 138
+     },
+     "tilt_rms_deg": 12.87,
+     "board_rms_deg": 10.97,
+     "torque_share": 0.149
+    },
+    "26\u00b0 + 1.2 N\u00b7s": {
+     "survived": 0,
+     "seconds": 2.37,
+     "lost_to": {
+      "tipped over": 71,
+      "body touched": 129
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "30\u00b0 + 1.4 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.92,
+     "lost_to": {
+      "tipped over": 87,
+      "body touched": 113
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    }
+   },
+   "changes": {
+    "as it is": {
+     "survived": 42,
+     "seconds": 5.83,
+     "lost_to": {
+      "body touched": 117,
+      "tipped over": 41
+     },
+     "tilt_rms_deg": 11.05,
+     "board_rms_deg": 9.57,
+     "torque_share": 0.139
+    },
+    "slippery": {
+     "survived": 35,
+     "seconds": 5.79,
+     "lost_to": {
+      "body touched": 122,
+      "tipped over": 31,
+      "left the board": 12
+     },
+     "tilt_rms_deg": 10.34,
+     "board_rms_deg": 9.07,
+     "torque_share": 0.133
+    },
+    "300 g on its back": {
+     "survived": 1,
+     "seconds": 2.91,
+     "lost_to": {
+      "body touched": 190,
+      "tipped over": 9
+     },
+     "tilt_rms_deg": 11.84,
+     "board_rms_deg": 9.92,
+     "torque_share": 0.151
+    },
+    "soft ground": {
+     "survived": 19,
+     "seconds": 4.52,
+     "lost_to": {
+      "body touched": 153,
+      "tipped over": 28
+     },
+     "tilt_rms_deg": 10.89,
+     "board_rms_deg": 9.15,
+     "torque_share": 0.141
+    },
+    "weak, sticky, late servos": {
+     "survived": 27,
+     "seconds": 5.28,
+     "lost_to": {
+      "body touched": 152,
+      "tipped over": 21
+     },
+     "tilt_rms_deg": 11.21,
+     "board_rms_deg": 9.74,
+     "torque_share": 0.12
+    },
+    "wheels that roll": {
+     "survived": 52,
+     "seconds": 6.2,
+     "lost_to": {
+      "body touched": 104,
+      "tipped over": 44
+     },
+     "tilt_rms_deg": 10.88,
+     "board_rms_deg": 9.45,
+     "torque_share": 0.135
+    }
+   }
+  },
+  "stock": {
+   "tilt": {
+    "10\u00b0": {
+     "survived": 199,
+     "seconds": 9.98,
+     "lost_to": {
+      "body touched": 1
+     },
+     "tilt_rms_deg": 4.02,
+     "board_rms_deg": 5.5,
+     "torque_share": 0.153
+    },
+    "15\u00b0": {
+     "survived": 157,
+     "seconds": 8.99,
+     "lost_to": {
+      "body touched": 43
+     },
+     "tilt_rms_deg": 5.49,
+     "board_rms_deg": 8.22,
+     "torque_share": 0.151
+    },
+    "20\u00b0": {
+     "survived": 14,
+     "seconds": 4.43,
+     "lost_to": {
+      "body touched": 169,
+      "tipped over": 17
+     },
+     "tilt_rms_deg": 5.47,
+     "board_rms_deg": 10.36,
+     "torque_share": 0.148
+    },
+    "25\u00b0": {
+     "survived": 0,
+     "seconds": 3.02,
+     "lost_to": {
+      "body touched": 137,
+      "tipped over": 63
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "30\u00b0": {
+     "survived": 0,
+     "seconds": 2.4,
+     "lost_to": {
+      "body touched": 130,
+      "tipped over": 70
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "35\u00b0": {
+     "survived": 0,
+     "seconds": 2.04,
+     "lost_to": {
+      "tipped over": 92,
+      "body touched": 108
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    }
+   },
+   "shove": {
+    "0.4 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.34,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.152
+    },
+    "0.7 N\u00b7s": {
+     "survived": 107,
+     "seconds": 7.5,
+     "lost_to": {
+      "body touched": 93
+     },
+     "tilt_rms_deg": 2.87,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.163
+    },
+    "1.0 N\u00b7s": {
+     "survived": 0,
+     "seconds": 2.55,
+     "lost_to": {
+      "body touched": 200
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "1.3 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.92,
+     "lost_to": {
+      "body touched": 188,
+      "tipped over": 12
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "1.6 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.83,
+     "lost_to": {
+      "body touched": 172,
+      "tipped over": 28
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "1.9 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.83,
+     "lost_to": {
+      "tipped over": 40,
+      "body touched": 160
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    }
+   },
+   "both": {
+    "10\u00b0 + 0.4 N\u00b7s": {
+     "survived": 184,
+     "seconds": 9.6,
+     "lost_to": {
+      "body touched": 16
+     },
+     "tilt_rms_deg": 4.11,
+     "board_rms_deg": 5.39,
+     "torque_share": 0.15
+    },
+    "14\u00b0 + 0.6 N\u00b7s": {
+     "survived": 54,
+     "seconds": 5.85,
+     "lost_to": {
+      "body touched": 131,
+      "tipped over": 15
+     },
+     "tilt_rms_deg": 5.15,
+     "board_rms_deg": 7.25,
+     "torque_share": 0.157
+    },
+    "18\u00b0 + 0.8 N\u00b7s": {
+     "survived": 1,
+     "seconds": 2.99,
+     "lost_to": {
+      "body touched": 166,
+      "tipped over": 33
+     },
+     "tilt_rms_deg": 5.95,
+     "board_rms_deg": 8.16,
+     "torque_share": 0.162
+    },
+    "22\u00b0 + 1.0 N\u00b7s": {
+     "survived": 0,
+     "seconds": 2.12,
+     "lost_to": {
+      "tipped over": 31,
+      "body touched": 169
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "26\u00b0 + 1.2 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.9,
+     "lost_to": {
+      "body touched": 155,
+      "tipped over": 45
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "30\u00b0 + 1.4 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.79,
+     "lost_to": {
+      "tipped over": 59,
+      "body touched": 141
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    }
+   },
+   "changes": {
+    "as it is": {
+     "survived": 1,
+     "seconds": 2.99,
+     "lost_to": {
+      "body touched": 166,
+      "tipped over": 33
+     },
+     "tilt_rms_deg": 5.95,
+     "board_rms_deg": 8.16,
+     "torque_share": 0.162
+    },
+    "slippery": {
+     "survived": 2,
+     "seconds": 2.99,
+     "lost_to": {
+      "body touched": 165,
+      "left the board": 5,
+      "tipped over": 28
+     },
+     "tilt_rms_deg": 6.21,
+     "board_rms_deg": 9.1,
+     "torque_share": 0.148
+    },
+    "300 g on its back": {
+     "survived": 0,
+     "seconds": 1.82,
+     "lost_to": {
+      "body touched": 191,
+      "tipped over": 9
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "soft ground": {
+     "survived": 0,
+     "seconds": 2.13,
+     "lost_to": {
+      "body touched": 190,
+      "tipped over": 10
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "weak, sticky, late servos": {
+     "survived": 0,
+     "seconds": 2.41,
+     "lost_to": {
+      "body touched": 189,
+      "tipped over": 11
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "wheels that roll": {
+     "survived": 2,
+     "seconds": 3.04,
+     "lost_to": {
+      "body touched": 165,
+      "tipped over": 33
+     },
+     "tilt_rms_deg": 6.55,
+     "board_rms_deg": 8.76,
+     "torque_share": 0.15
+    }
+   }
+  },
+  "stock pose": {
+   "tilt": {
+    "10\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 6.32,
+     "board_rms_deg": 5.5,
+     "torque_share": 0.152
+    },
+    "15\u00b0": {
+     "survived": 158,
+     "seconds": 8.97,
+     "lost_to": {
+      "body touched": 41,
+      "tipped over": 1
+     },
+     "tilt_rms_deg": 9.7,
+     "board_rms_deg": 8.2,
+     "torque_share": 0.152
+    },
+    "20\u00b0": {
+     "survived": 14,
+     "seconds": 4.59,
+     "lost_to": {
+      "tipped over": 39,
+      "body touched": 147
+     },
+     "tilt_rms_deg": 11.73,
+     "board_rms_deg": 10.09,
+     "torque_share": 0.154
+    },
+    "25\u00b0": {
+     "survived": 1,
+     "seconds": 3.11,
+     "lost_to": {
+      "body touched": 122,
+      "tipped over": 77
+     },
+     "tilt_rms_deg": 14.19,
+     "board_rms_deg": 12.14,
+     "torque_share": 0.16
+    },
+    "30\u00b0": {
+     "survived": 0,
+     "seconds": 2.41,
+     "lost_to": {
+      "body touched": 116,
+      "tipped over": 84
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "35\u00b0": {
+     "survived": 0,
+     "seconds": 2.03,
+     "lost_to": {
+      "tipped over": 104,
+      "body touched": 96
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    }
+   },
+   "shove": {
+    "0.4 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.75,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.153
+    },
+    "0.7 N\u00b7s": {
+     "survived": 116,
+     "seconds": 7.88,
+     "lost_to": {
+      "body touched": 77,
+      "tipped over": 7
+     },
+     "tilt_rms_deg": 3.5,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.164
+    },
+    "1.0 N\u00b7s": {
+     "survived": 0,
+     "seconds": 2.58,
+     "lost_to": {
+      "body touched": 138,
+      "tipped over": 62
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "1.3 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.97,
+     "lost_to": {
+      "body touched": 144,
+      "tipped over": 56
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "1.6 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.83,
+     "lost_to": {
+      "body touched": 149,
+      "tipped over": 51
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "1.9 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.83,
+     "lost_to": {
+      "tipped over": 68,
+      "body touched": 132
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    }
+   },
+   "both": {
+    "10\u00b0 + 0.4 N\u00b7s": {
+     "survived": 188,
+     "seconds": 9.7,
+     "lost_to": {
+      "body touched": 11,
+      "tipped over": 1
+     },
+     "tilt_rms_deg": 6.47,
+     "board_rms_deg": 5.41,
+     "torque_share": 0.148
+    },
+    "14\u00b0 + 0.6 N\u00b7s": {
+     "survived": 56,
+     "seconds": 6.02,
+     "lost_to": {
+      "body touched": 111,
+      "tipped over": 33
+     },
+     "tilt_rms_deg": 8.85,
+     "board_rms_deg": 7.29,
+     "torque_share": 0.154
+    },
+    "18\u00b0 + 0.8 N\u00b7s": {
+     "survived": 1,
+     "seconds": 3.1,
+     "lost_to": {
+      "tipped over": 71,
+      "body touched": 128
+     },
+     "tilt_rms_deg": 9.84,
+     "board_rms_deg": 8.16,
+     "torque_share": 0.155
+    },
+    "22\u00b0 + 1.0 N\u00b7s": {
+     "survived": 0,
+     "seconds": 2.14,
+     "lost_to": {
+      "tipped over": 64,
+      "body touched": 136
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "26\u00b0 + 1.2 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.92,
+     "lost_to": {
+      "body touched": 119,
+      "tipped over": 81
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "30\u00b0 + 1.4 N\u00b7s": {
+     "survived": 0,
+     "seconds": 1.78,
+     "lost_to": {
+      "tipped over": 87,
+      "body touched": 113
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    }
+   },
+   "changes": {
+    "as it is": {
+     "survived": 1,
+     "seconds": 3.1,
+     "lost_to": {
+      "tipped over": 71,
+      "body touched": 128
+     },
+     "tilt_rms_deg": 9.84,
+     "board_rms_deg": 8.16,
+     "torque_share": 0.155
+    },
+    "slippery": {
+     "survived": 1,
+     "seconds": 3.06,
+     "lost_to": {
+      "tipped over": 51,
+      "body touched": 144,
+      "left the board": 4
+     },
+     "tilt_rms_deg": 9.89,
+     "board_rms_deg": 8.16,
+     "torque_share": 0.142
+    },
+    "300 g on its back": {
+     "survived": 0,
+     "seconds": 1.75,
+     "lost_to": {
+      "body touched": 189,
+      "tipped over": 11
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "soft ground": {
+     "survived": 0,
+     "seconds": 2.16,
+     "lost_to": {
+      "tipped over": 38,
+      "body touched": 162
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "weak, sticky, late servos": {
+     "survived": 0,
+     "seconds": 2.81,
+     "lost_to": {
+      "body touched": 179,
+      "tipped over": 21
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "wheels that roll": {
+     "survived": 2,
+     "seconds": 3.19,
+     "lost_to": {
+      "tipped over": 69,
+      "body touched": 129
+     },
+     "tilt_rms_deg": 10.54,
+     "board_rms_deg": 8.76,
+     "torque_share": 0.144
+    }
+   }
+  },
+  "stance": {
+   "tilt": {
+    "10\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 6.01,
+     "board_rms_deg": 5.5,
+     "torque_share": 0.198
+    },
+    "15\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 8.69,
+     "board_rms_deg": 8.26,
+     "torque_share": 0.2
+    },
+    "20\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 11.3,
+     "board_rms_deg": 10.86,
+     "torque_share": 0.198
+    },
+    "25\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 14.1,
+     "board_rms_deg": 13.53,
+     "torque_share": 0.191
+    },
+    "30\u00b0": {
+     "survived": 168,
+     "seconds": 9.24,
+     "lost_to": {
+      "body touched": 30,
+      "left the board": 2
+     },
+     "tilt_rms_deg": 17.04,
+     "board_rms_deg": 16.2,
+     "torque_share": 0.18
+    },
+    "35\u00b0": {
+     "survived": 92,
+     "seconds": 6.94,
+     "lost_to": {
+      "body touched": 88,
+      "tipped over": 5,
+      "left the board": 15
+     },
+     "tilt_rms_deg": 19.85,
+     "board_rms_deg": 18.81,
+     "torque_share": 0.176
+    }
+   },
+   "shove": {
+    "0.4 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.3,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.2
+    },
+    "0.7 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.43,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.192
+    },
+    "1.0 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.73,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.179
+    },
+    "1.3 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 3.07,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.178
+    },
+    "1.6 N\u00b7s": {
+     "survived": 151,
+     "seconds": 8.67,
+     "lost_to": {
+      "body touched": 46,
+      "tipped over": 3
+     },
+     "tilt_rms_deg": 3.87,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.187
+    },
+    "1.9 N\u00b7s": {
+     "survived": 49,
+     "seconds": 5.66,
+     "lost_to": {
+      "body touched": 111,
+      "tipped over": 40
+     },
+     "tilt_rms_deg": 5.09,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.193
+    }
+   },
+   "both": {
+    "10\u00b0 + 0.4 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 5.93,
+     "board_rms_deg": 5.4,
+     "torque_share": 0.195
+    },
+    "14\u00b0 + 0.6 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 8.06,
+     "board_rms_deg": 7.57,
+     "torque_share": 0.19
+    },
+    "18\u00b0 + 0.8 N\u00b7s": {
+     "survived": 199,
+     "seconds": 9.99,
+     "lost_to": {
+      "body touched": 1
+     },
+     "tilt_rms_deg": 10.37,
+     "board_rms_deg": 9.79,
+     "torque_share": 0.183
+    },
+    "22\u00b0 + 1.0 N\u00b7s": {
+     "survived": 162,
+     "seconds": 9.18,
+     "lost_to": {
+      "body touched": 35,
+      "tipped over": 3
+     },
+     "tilt_rms_deg": 12.78,
+     "board_rms_deg": 12.02,
+     "torque_share": 0.182
+    },
+    "26\u00b0 + 1.2 N\u00b7s": {
+     "survived": 98,
+     "seconds": 7.59,
+     "lost_to": {
+      "body touched": 75,
+      "left the board": 9,
+      "tipped over": 18
+     },
+     "tilt_rms_deg": 14.89,
+     "board_rms_deg": 14.0,
+     "torque_share": 0.182
+    },
+    "30\u00b0 + 1.4 N\u00b7s": {
+     "survived": 49,
+     "seconds": 5.71,
+     "lost_to": {
+      "body touched": 92,
+      "tipped over": 33,
+      "left the board": 26
+     },
+     "tilt_rms_deg": 16.95,
+     "board_rms_deg": 15.86,
+     "torque_share": 0.187
+    }
+   },
+   "changes": {
+    "as it is": {
+     "survived": 199,
+     "seconds": 9.99,
+     "lost_to": {
+      "body touched": 1
+     },
+     "tilt_rms_deg": 10.37,
+     "board_rms_deg": 9.79,
+     "torque_share": 0.183
+    },
+    "slippery": {
+     "survived": 45,
+     "seconds": 6.33,
+     "lost_to": {
+      "body touched": 151,
+      "left the board": 4
+     },
+     "tilt_rms_deg": 10.18,
+     "board_rms_deg": 9.29,
+     "torque_share": 0.194
+    },
+    "300 g on its back": {
+     "survived": 175,
+     "seconds": 9.38,
+     "lost_to": {
+      "body touched": 25
+     },
+     "tilt_rms_deg": 10.86,
+     "board_rms_deg": 9.69,
+     "torque_share": 0.266
+    },
+    "soft ground": {
+     "survived": 0,
+     "seconds": 0.08,
+     "lost_to": {
+      "body touched": 200
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "weak, sticky, late servos": {
+     "survived": 199,
+     "seconds": 9.99,
+     "lost_to": {
+      "body touched": 1
+     },
+     "tilt_rms_deg": 10.93,
+     "board_rms_deg": 9.79,
+     "torque_share": 0.159
+    },
+    "wheels that roll": {
+     "survived": 191,
+     "seconds": 9.8,
+     "lost_to": {
+      "body touched": 9
+     },
+     "tilt_rms_deg": 10.34,
+     "board_rms_deg": 9.76,
+     "torque_share": 0.186
+    }
+   }
+  },
+  "leveller": {
+   "tilt": {
+    "10\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.64,
+     "board_rms_deg": 5.49,
+     "torque_share": 0.205
+    },
+    "15\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.86,
+     "board_rms_deg": 8.26,
+     "torque_share": 0.208
+    },
+    "20\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 3.15,
+     "board_rms_deg": 10.86,
+     "torque_share": 0.209
+    },
+    "25\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 3.46,
+     "board_rms_deg": 13.52,
+     "torque_share": 0.207
+    },
+    "30\u00b0": {
+     "survived": 180,
+     "seconds": 9.55,
+     "lost_to": {
+      "body touched": 18,
+      "left the board": 2
+     },
+     "tilt_rms_deg": 4.03,
+     "board_rms_deg": 16.27,
+     "torque_share": 0.205
+    },
+    "35\u00b0": {
+     "survived": 134,
+     "seconds": 8.35,
+     "lost_to": {
+      "body touched": 48,
+      "left the board": 17,
+      "tipped over": 1
+     },
+     "tilt_rms_deg": 4.79,
+     "board_rms_deg": 18.91,
+     "torque_share": 0.215
+    }
+   },
+   "shove": {
+    "0.4 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.42,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.201
+    },
+    "0.7 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.38,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.193
+    },
+    "1.0 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.58,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.181
+    },
+    "1.3 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.84,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.181
+    },
+    "1.6 N\u00b7s": {
+     "survived": 150,
+     "seconds": 8.63,
+     "lost_to": {
+      "body touched": 48,
+      "tipped over": 2
+     },
+     "tilt_rms_deg": 3.25,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.194
+    },
+    "1.9 N\u00b7s": {
+     "survived": 41,
+     "seconds": 5.34,
+     "lost_to": {
+      "body touched": 122,
+      "tipped over": 37
+     },
+     "tilt_rms_deg": 3.88,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.202
+    }
+   },
+   "both": {
+    "10\u00b0 + 0.4 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.6,
+     "board_rms_deg": 5.4,
+     "torque_share": 0.202
+    },
+    "14\u00b0 + 0.6 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.82,
+     "board_rms_deg": 7.57,
+     "torque_share": 0.199
+    },
+    "18\u00b0 + 0.8 N\u00b7s": {
+     "survived": 199,
+     "seconds": 9.99,
+     "lost_to": {
+      "body touched": 1
+     },
+     "tilt_rms_deg": 3.07,
+     "board_rms_deg": 9.79,
+     "torque_share": 0.192
+    },
+    "22\u00b0 + 1.0 N\u00b7s": {
+     "survived": 173,
+     "seconds": 9.46,
+     "lost_to": {
+      "body touched": 25,
+      "left the board": 1,
+      "tipped over": 1
+     },
+     "tilt_rms_deg": 3.4,
+     "board_rms_deg": 12.02,
+     "torque_share": 0.194
+    },
+    "26\u00b0 + 1.2 N\u00b7s": {
+     "survived": 115,
+     "seconds": 8.1,
+     "lost_to": {
+      "body touched": 61,
+      "tipped over": 13,
+      "left the board": 11
+     },
+     "tilt_rms_deg": 3.8,
+     "board_rms_deg": 14.07,
+     "torque_share": 0.198
+    },
+    "30\u00b0 + 1.4 N\u00b7s": {
+     "survived": 52,
+     "seconds": 6.06,
+     "lost_to": {
+      "body touched": 97,
+      "left the board": 29,
+      "tipped over": 22
+     },
+     "tilt_rms_deg": 4.35,
+     "board_rms_deg": 15.69,
+     "torque_share": 0.21
+    }
+   },
+   "changes": {
+    "as it is": {
+     "survived": 199,
+     "seconds": 9.99,
+     "lost_to": {
+      "body touched": 1
+     },
+     "tilt_rms_deg": 3.07,
+     "board_rms_deg": 9.79,
+     "torque_share": 0.192
+    },
+    "slippery": {
+     "survived": 57,
+     "seconds": 6.62,
+     "lost_to": {
+      "body touched": 134,
+      "left the board": 9
+     },
+     "tilt_rms_deg": 3.11,
+     "board_rms_deg": 9.35,
+     "torque_share": 0.204
+    },
+    "300 g on its back": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.47,
+     "board_rms_deg": 9.8,
+     "torque_share": 0.273
+    },
+    "soft ground": {
+     "survived": 0,
+     "seconds": 0.08,
+     "lost_to": {
+      "body touched": 200
+     },
+     "tilt_rms_deg": null,
+     "board_rms_deg": null,
+     "torque_share": null
+    },
+    "weak, sticky, late servos": {
+     "survived": 199,
+     "seconds": 9.99,
+     "lost_to": {
+      "body touched": 1
+     },
+     "tilt_rms_deg": 7.45,
+     "board_rms_deg": 9.79,
+     "torque_share": 0.2
+    },
+    "wheels that roll": {
+     "survived": 193,
+     "seconds": 9.86,
+     "lost_to": {
+      "body touched": 7
+     },
+     "tilt_rms_deg": 3.07,
+     "board_rms_deg": 9.76,
+     "torque_share": 0.197
+    }
+   }
+  },
+  "policy": {
+   "tilt": {
+    "10\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.51,
+     "board_rms_deg": 5.49,
+     "torque_share": 0.224
+    },
+    "15\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.74,
+     "board_rms_deg": 8.26,
+     "torque_share": 0.237
+    },
+    "20\u00b0": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 2.01,
+     "board_rms_deg": 10.86,
+     "torque_share": 0.242
+    },
+    "25\u00b0": {
+     "survived": 199,
+     "seconds": 9.97,
+     "lost_to": {
+      "body touched": 1
+     },
+     "tilt_rms_deg": 2.39,
+     "board_rms_deg": 13.52,
+     "torque_share": 0.242
+    },
+    "30\u00b0": {
+     "survived": 164,
+     "seconds": 9.35,
+     "lost_to": {
+      "body touched": 28,
+      "tipped over": 2,
+      "left the board": 6
+     },
+     "tilt_rms_deg": 2.77,
+     "board_rms_deg": 16.21,
+     "torque_share": 0.24
+    },
+    "35\u00b0": {
+     "survived": 91,
+     "seconds": 7.16,
+     "lost_to": {
+      "body touched": 77,
+      "tipped over": 11,
+      "left the board": 21
+     },
+     "tilt_rms_deg": 3.25,
+     "board_rms_deg": 18.66,
+     "torque_share": 0.259
+    }
+   },
+   "shove": {
+    "0.4 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.09,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.208
+    },
+    "0.7 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.06,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.198
+    },
+    "1.0 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.38,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.192
+    },
+    "1.3 N\u00b7s": {
+     "survived": 183,
+     "seconds": 9.75,
+     "lost_to": {
+      "body touched": 15,
+      "tipped over": 2
+     },
+     "tilt_rms_deg": 1.82,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.188
+    },
+    "1.6 N\u00b7s": {
+     "survived": 92,
+     "seconds": 7.27,
+     "lost_to": {
+      "body touched": 86,
+      "tipped over": 22
+     },
+     "tilt_rms_deg": 2.57,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.203
+    },
+    "1.9 N\u00b7s": {
+     "survived": 19,
+     "seconds": 4.04,
+     "lost_to": {
+      "body touched": 124,
+      "tipped over": 57
+     },
+     "tilt_rms_deg": 3.06,
+     "board_rms_deg": 0.0,
+     "torque_share": 0.204
+    }
+   },
+   "both": {
+    "10\u00b0 + 0.4 N\u00b7s": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.51,
+     "board_rms_deg": 5.4,
+     "torque_share": 0.223
+    },
+    "14\u00b0 + 0.6 N\u00b7s": {
+     "survived": 199,
+     "seconds": 9.99,
+     "lost_to": {
+      "body touched": 1
+     },
+     "tilt_rms_deg": 1.72,
+     "board_rms_deg": 7.57,
+     "torque_share": 0.226
+    },
+    "18\u00b0 + 0.8 N\u00b7s": {
+     "survived": 197,
+     "seconds": 9.97,
+     "lost_to": {
+      "body touched": 3
+     },
+     "tilt_rms_deg": 2.13,
+     "board_rms_deg": 9.79,
+     "torque_share": 0.231
+    },
+    "22\u00b0 + 1.0 N\u00b7s": {
+     "survived": 120,
+     "seconds": 8.14,
+     "lost_to": {
+      "body touched": 60,
+      "tipped over": 20
+     },
+     "tilt_rms_deg": 2.54,
+     "board_rms_deg": 11.9,
+     "torque_share": 0.244
+    },
+    "26\u00b0 + 1.2 N\u00b7s": {
+     "survived": 33,
+     "seconds": 5.71,
+     "lost_to": {
+      "body touched": 112,
+      "tipped over": 41,
+      "left the board": 14
+     },
+     "tilt_rms_deg": 3.06,
+     "board_rms_deg": 13.72,
+     "torque_share": 0.251
+    },
+    "30\u00b0 + 1.4 N\u00b7s": {
+     "survived": 2,
+     "seconds": 3.46,
+     "lost_to": {
+      "body touched": 117,
+      "tipped over": 61,
+      "left the board": 20
+     },
+     "tilt_rms_deg": 3.19,
+     "board_rms_deg": 14.26,
+     "torque_share": 0.271
+    }
+   },
+   "changes": {
+    "as it is": {
+     "survived": 197,
+     "seconds": 9.97,
+     "lost_to": {
+      "body touched": 3
+     },
+     "tilt_rms_deg": 2.13,
+     "board_rms_deg": 9.79,
+     "torque_share": 0.231
+    },
+    "slippery": {
+     "survived": 43,
+     "seconds": 6.1,
+     "lost_to": {
+      "body touched": 144,
+      "left the board": 13
+     },
+     "tilt_rms_deg": 2.0,
+     "board_rms_deg": 9.22,
+     "torque_share": 0.223
+    },
+    "300 g on its back": {
+     "survived": 200,
+     "seconds": 10.0,
+     "lost_to": {},
+     "tilt_rms_deg": 1.88,
+     "board_rms_deg": 9.8,
+     "torque_share": 0.277
+    },
+    "soft ground": {
+     "survived": 9,
+     "seconds": 0.94,
+     "lost_to": {
+      "body touched": 191
+     },
+     "tilt_rms_deg": 2.13,
+     "board_rms_deg": 9.66,
+     "torque_share": 0.22
+    },
+    "weak, sticky, late servos": {
+     "survived": 198,
+     "seconds": 9.95,
+     "lost_to": {
+      "body touched": 2
+     },
+     "tilt_rms_deg": 2.81,
+     "board_rms_deg": 9.79,
+     "torque_share": 0.231
+    },
+    "wheels that roll": {
+     "survived": 181,
+     "seconds": 9.63,
+     "lost_to": {
+      "body touched": 19
+     },
+     "tilt_rms_deg": 2.06,
+     "board_rms_deg": 9.74,
+     "torque_share": 0.231
+    }
+   }
+  }
+ }
+}

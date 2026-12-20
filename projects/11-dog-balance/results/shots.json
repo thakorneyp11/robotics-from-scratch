@@ -1,0 +1,6 @@
+{
+ "hero": ["both", 2, 23, "pick"],
+ "ground": ["shove", 2, 25, "pick"],
+ "long": [["tilt", 3, 0, "pick"], ["both", 3, 17, "pick"], ["shove", 4, 0, "pick"]],
+ "finding": "A controller written by hand stays up longest. Its wide stance does most of the work"
+}
