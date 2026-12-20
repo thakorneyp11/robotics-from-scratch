@@ -1,0 +1,24 @@
+{
+ "numbers": {
+  "lean": 24.4745,
+  "ahead": 0.0903,
+  "soft": 0.6652,
+  "seconds": 0.6342,
+  "hip": -0.5172,
+  "thigh": 1.6685,
+  "calf": -0.6021,
+  "hip_end": -0.2152,
+  "thigh_end": 0.2605,
+  "calf_end": -0.8008,
+  "hip_side": -0.4604,
+  "thigh_side": 0.2115,
+  "calf_side": -1.017
+ },
+ "cost": 0.57,
+ "cost_without_a_catch": 0.6775,
+ "search": {
+  "pop": 96,
+  "gens": 20,
+  "seeds": 1
+ }
+}

@@ -15,6 +15,7 @@ members = [
     "rfs-03-duck-sprint-jump",
     "rfs-10-dog-anatomy",
     "rfs-11-dog-balance",
+    "rfs-12-dog-fall-recover",
     "rfs-20-humanoid-g1-anatomy",
     "rfs-21-humanoid-g1-dance",
     "rfs-91-desk-derby",
@@ -780,6 +781,27 @@ requires-dist = [
     { name = "editables", specifier = "~=0.3" },
     { name = "onnxruntime", specifier = ">=1.32.0" },
     { name = "rfs-10-dog-anatomy", editable = "projects/10-dog-anatomy" },
+    { name = "rfs-common", editable = "." },
+]
+
+[[package]]
+name = "rfs-12-dog-fall-recover"
+version = "0.1.0"
+source = { editable = "projects/12-dog-fall-recover" }
+dependencies = [
+    { name = "editables" },
+    { name = "onnxruntime" },
+    { name = "rfs-10-dog-anatomy" },
+    { name = "rfs-11-dog-balance" },
+    { name = "rfs-common" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "editables", specifier = "~=0.3" },
+    { name = "onnxruntime", specifier = ">=1.32.0" },
+    { name = "rfs-10-dog-anatomy", editable = "projects/10-dog-anatomy" },
+    { name = "rfs-11-dog-balance", editable = "projects/11-dog-balance" },
     { name = "rfs-common", editable = "." },
 ]
 
