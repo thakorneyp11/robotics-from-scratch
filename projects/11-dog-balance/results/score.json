@@ -263,7 +263,7 @@
     }
    }
   },
-  "stock": {
+  "factory": {
    "tilt": {
     "10\u00b0": {
      "survived": 199,
@@ -530,7 +530,7 @@
     }
    }
   },
-  "stock pose": {
+  "factory pose": {
    "tilt": {
     "10\u00b0": {
      "survived": 200,

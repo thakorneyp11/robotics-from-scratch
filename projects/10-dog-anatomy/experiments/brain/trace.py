@@ -1,6 +1,6 @@
 """What one spoken command becomes by the time it reaches the servos, in numbers.
 
-The stock software (luwu_os v2.1.0) turns speech into text, asks a language model which function
+The factory software (luwu_os v2.1.0) turns speech into text, asks a language model which function
 to call, and that function calls Luwu's Python library, which sends one byte per command to the
 ESP32. This repeats the last part, from function call to what the firmware does with the byte:
 
@@ -98,7 +98,7 @@ def main() -> dict:
         "worst servo error": worst_servo_error(),
     }
     RESULTS.mkdir(exist_ok=True)
-    (RESULTS / "stock_brain.json").write_text(json.dumps(report, indent=1) + "\n")
+    (RESULTS / "factory_brain.json").write_text(json.dumps(report, indent=1) + "\n")
     return report
 
 

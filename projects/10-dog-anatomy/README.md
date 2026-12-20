@@ -15,7 +15,7 @@ Everything here is simulation and reading source code. **No number below has bee
   - Luwu's model lets legs pass through the body. So we test the real surfaces for crossings at 50 poses a second, and a try where two parts cross counts as a failure.
   - The score is the number of clean get-ups in 200 worlds the search never saw: floor friction 0.5 to 1.2, weight ±10 %, lying up to 15° differently, joints up to 0.1 rad off.
 - **The wire** (`experiments/link/`): our own serial client, written from Luwu's protocol document. One class can only read. The other may move joints, behind fixed rules (wheels stopped first, start from the measured pose, small steps inside both ranges, let go when it tips or goes silent). It has only ever talked to a fake dog (`fake_dog.py`).
-- **The stock brain**: what the phone app, the tricks and the voice AI already do, traced from microphone to servo in [STOCK_BRAIN.md](STOCK_BRAIN.md).
+- **The factory brain**: what the phone app, the tricks and the voice AI already do, traced from microphone to servo in [FACTORY_BRAIN.md](FACTORY_BRAIN.md).
 - **The library**: the robot's model files, its protocol and every useful document, repo, real-robot report and paper we found, sorted by project, in [REFERENCES.md](REFERENCES.md).
 
 ## The dog on one page
@@ -82,7 +82,7 @@ Clean get-ups out of 200, best motion found at each torque limit:
 - **The two disagree on the length of the lower leg:** 68.5 mm in the firmware, 75.3 mm in the model. The agreement above needs the model's length. A ruler on the real dog settles it.
 - **60 % of the weight is in the legs and wheels,** so swinging the legs moves the whole dog.
 - **The get-ups need the arm.** It plants itself on the floor and pushes. Replay any of the four motions above with the arm kept folded and the dog stands up 0 times out of 200. (Another motion might manage without it; we did not search for one.)
-- **The stock voice AI should turn the dog too little.** Asked for 90°, it commands 64° to the left and 66° to the right, from the formulas in Luwu's code.
+- **The factory voice AI should turn the dog too little.** Asked for 90°, it commands 64° to the left and 66° to the right, from the formulas in Luwu's code.
 - **Luwu's Python library and firmware scale thigh angles differently.** Ask for 60° and the servo is told 80.5°; the worst case is 27° off. Our client uses the newer command, which takes degrees.
 - **The model's IMU sits back to front:** its x and y axes point the opposite way from the body's. A policy that mixes its gyro with body-frame gravity gets two signs wrong.
 - **The 50 Hz stream does not fit the default serial speed.** One 254-byte message takes 22 ms at 115200 baud, and 50 Hz leaves 20 ms. The client has to raise the speed first.

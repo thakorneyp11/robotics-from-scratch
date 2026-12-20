@@ -1,6 +1,6 @@
 """The scoreboard: every contestant through the same worlds.
 
-    uv run --no-sync python -m experiments.bench.score hold stock leveller        the test split
+    uv run --no-sync python -m experiments.bench.score hold factory leveller        the test split
     ... --split pick --worlds 60 policy:data/training/<run>/iter_0500.onnx        choose a policy
 
 Writes results/score.json (test split) or results/pick.json (pick split, only who survived, with
@@ -26,11 +26,11 @@ _made: dict = {}
 
 
 def contestant(name: str):
-    """One of hold, stock, leveller, policy, policy:<file>, or a stance held still with no
-    feedback: "stance" (the leveller's) and "stock pose" (the stock mode's)."""
+    """One of hold, factory, leveller, policy, policy:<file>, or a stance held still with no
+    feedback: "stance" (the leveller's) and "factory pose" (the factory mode's)."""
+    from ..control.factory import FactoryMode
     from ..control.hold import Hold
     from ..control.leveller import Leveller
-    from ..control.stock import Stock
 
     if name.startswith("policy"):
         from ..control.policy import Policy
@@ -38,8 +38,8 @@ def contestant(name: str):
         return Policy(name.partition(":")[2] or None)
     return {
         "hold": Hold,
-        "stock": Stock,
-        "stock pose": lambda: Stock(on=False),
+        "factory": FactoryMode,
+        "factory pose": lambda: FactoryMode(on=False),
         "leveller": Leveller,
         "stance": lambda: Leveller(feedback=False),
     }[name]()

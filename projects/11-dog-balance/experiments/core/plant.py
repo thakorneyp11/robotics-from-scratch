@@ -5,7 +5,7 @@ GPU, in an environment of its own) both build their world from here, so a policy
 physics it was trained on. Only mujoco and numpy are imported, so either side can load it.
 
 Changed from Luwu's model:
-- the wheels have no motor. The stock firmware ignores wheel commands while a host controls the
+- the wheels have no motor. The factory firmware ignores wheel commands while a host controls the
   joints. What the wheels then do is not known until we measure it: they are modelled as held by
   friction (``WHEEL_HELD``), and a test variant lets them coast (``WHEEL_COASTING``).
 - only a wheel's contact properties count in a contact (priority 1), as in Luwu's walking task.

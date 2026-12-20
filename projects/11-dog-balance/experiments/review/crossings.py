@@ -1,7 +1,7 @@
 """Do the dog's parts pass through each other? The simulator lets them (see 10's clearance.py), so
 this replays attempts and tests the real surfaces, ten poses a second.
 
-    uv run --no-sync python -m experiments.review.crossings policy leveller stock hold
+    uv run --no-sync python -m experiments.review.crossings policy leveller factory hold
 """
 
 import argparse

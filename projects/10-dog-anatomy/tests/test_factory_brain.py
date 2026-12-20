@@ -1,4 +1,4 @@
-"""The numbers the stock-software trace rests on."""
+"""The numbers the factory-software trace rests on."""
 
 import pytest
 from rfs10.brain import trace

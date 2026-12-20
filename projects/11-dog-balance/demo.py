@@ -1,7 +1,7 @@
 """11 · dog-balance: keep a small robot dog on its feet on a board that tilts under it.
 
 Writes into media/:
-  hero.gif   one world, four contestants: do nothing, the stock balance mode, trained, by hand
+  hero.gif   one world, four contestants: do nothing, the factory balance mode, trained, by hand
   ground.gif the same four shoved on flat ground
   long.mp4   three harder worlds, then the scores
   chart.png  how many attempts each contestant survives as the test gets harder
@@ -36,14 +36,14 @@ CLOSE = {
 # contestant on the scoreboard, its name on screen; the winner is last and lit
 CAST = (
     ("hold", "do nothing"),
-    ("stock", "stock balance mode"),
+    ("factory", "factory balance mode"),
     ("policy", "our trained policy"),
     ("leveller", "written by hand"),
 )
 # in the chart: its name, colour, and where its label goes (panel, x, y, side of the point)
 LINES = (
     ("hold", "do nothing", theme.DIM, ("tilt", 25, 28, 1)),
-    ("stock", "stock mode", theme.DIM, ("tilt", 18, 35, -1)),
+    ("factory", "factory mode", theme.DIM, ("tilt", 19.4, 14, -1)),
     ("stance", "wide stance, held still", theme.MUTED, ("both", 30, 23, 1)),
     ("policy", "trained", theme.FG, ("both", 30, 2, 1)),
     ("leveller", "written by hand", theme.ACCENT, ("both", 30, 33, 1)),

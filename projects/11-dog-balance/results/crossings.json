@@ -23,7 +23,7 @@
   "poses_with_a_crossing": 0,
   "pairs": {}
  },
- "stock": {
+ "factory": {
   "attempts": 80,
   "attempts_with_a_crossing": 14,
   "poses": 2276,

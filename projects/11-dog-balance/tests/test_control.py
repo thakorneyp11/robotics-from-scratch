@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from rfs11.bench.arena import Arena, Reading
 from rfs11.bench.world import World
-from rfs11.control import legs, stock
+from rfs11.control import factory, legs
 from rfs11.control.leveller import NUMBERS, Leveller
 from rfs11.core import plant
 
@@ -66,17 +66,17 @@ def lean_after(board, controller, roll, pitch, seconds=4.0):
 @pytest.mark.parametrize("roll,pitch", [(10, 0), (-10, 0), (0, 10), (0, -10)])
 def test_both_levellers_level(board, roll, pitch):
     """The signs: on a board leaning 10 degrees, feedback leaves the body much closer to level."""
-    still = lean_after(board, stock.Stock(on=False), roll, pitch)
+    still = lean_after(board, factory.FactoryMode(on=False), roll, pitch)
     assert still > 9
-    assert lean_after(board, stock.Stock(), roll, pitch) < 5
+    assert lean_after(board, factory.FactoryMode(), roll, pitch) < 5
     hand = Leveller({**DEFAULT, "level": 1.0, "smooth": 0.0})
     assert lean_after(board, hand, roll, pitch) < 5
 
 
-def test_stock_stops_at_its_limit():
-    s = stock.Stock()
+def test_factory_stops_at_its_limit():
+    s = factory.FactoryMode()
     s.reset()
     down = np.array([np.sin(0.6), 0, -np.cos(0.6)])  # nose down by 34 degrees
     for _ in range(2000):
         s.act(Reading(0, down, np.zeros(3), s.pose))
-    assert s.body[1] == -stock.LIMIT and s.body[0] == 0
+    assert s.body[1] == -factory.LIMIT and s.body[0] == 0
