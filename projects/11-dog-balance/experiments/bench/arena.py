@@ -49,7 +49,9 @@ class Attempt:
 class Arena:
     """Compiled models, reused for every world."""
 
-    def __init__(self, on_board: bool, half: float = plant.BOARD_HALF, dt: float = DT):
+    def __init__(self, on_board: bool, half: float = plant.BOARD_HALF, dt: float = DT,
+                 make_dog=plant.dog_spec):  # fmt: skip
+        """``make_dog``: another spec of the same dog (12's, whose parts cannot cross)."""
         spec = mujoco.MjSpec()
         spec.option.timestep = dt
         spec.option.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
@@ -62,7 +64,7 @@ class Arena:
             board = plant.board_spec(half)
             board.option.timestep = dt
             spec.attach(board, frame=frame, prefix="board/")
-        dog = plant.dog_spec()
+        dog = make_dog()
         dog.option.timestep = dt
         spec.attach(dog, frame=spec.worldbody.add_frame(), prefix="dog/")
         self.model = m = spec.compile()

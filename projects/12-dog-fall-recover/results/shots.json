@@ -1,0 +1,13 @@
+{
+ "ours": "policy",
+ "finding": "Slow is also surer: our calm get-up leaves almost no dog on the floor",
+ "hero": {"test": "3.2", "number": 13, "from": 0.7, "until": 10.4},
+ "catch": {"test": "2.5", "number": 3, "from": 1.2, "until": 2.7},
+ "long": [
+  {"test": "4.0", "number": 17, "from": 0.5, "until": 11.0},
+  {"test": "4.0", "number": 5, "from": 0.3, "until": 11.0},
+  {"test": "2.5", "number": 28, "from": 0.5, "until": 11.0}
+ ],
+ "three shoves": {"dog": ["2.5", 226, "tune"], "strength": [1.0, 2.5, 4.0], "at": [1.5, 4.0, 10.5],
+  "way_deg": [68, 233, 112], "until": 20.0}
+}

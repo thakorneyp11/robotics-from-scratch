@@ -1,0 +1,32 @@
+{
+ "community": {
+  "get_ups": 100,
+  "without_a_crossing": 65,
+  "share_of_poses_crossed": 0.0063,
+  "which": {
+   "fl_wheel/bl_wheel": 16,
+   "bl_thigh/bl_wheel": 11,
+   "fl_wheel/br_calf": 10,
+   "fr_thigh/br_wheel": 10,
+   "fl_calf/br_calf": 9
+  }
+ },
+ "slow": {
+  "get_ups": 100,
+  "without_a_crossing": 99,
+  "share_of_poses_crossed": 0.0005,
+  "which": {
+   "fl_wheel/br_calf": 6,
+   "fl_calf/br_calf": 3
+  }
+ },
+ "trained": {
+  "get_ups": 100,
+  "without_a_crossing": 99,
+  "share_of_poses_crossed": 0.0005,
+  "which": {
+   "fl_wheel/br_calf": 5,
+   "fl_calf/br_calf": 4
+  }
+ }
+}

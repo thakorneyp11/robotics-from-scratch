@@ -1,0 +1,21 @@
+{
+ "falls": 300,
+ "split": "tune",
+ "what": "degrees in 20 ms: [median, largest]",
+ "balance": [
+  10.3,
+  39.9
+ ],
+ "catch": [
+  97.6,
+  141.1
+ ],
+ "settle": [
+  0.0,
+  0.0
+ ],
+ "get up": [
+  4.1,
+  4.4
+ ]
+}
