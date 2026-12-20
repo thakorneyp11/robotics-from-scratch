@@ -1,0 +1,122 @@
+{
+ "g1_29dof_rev_1_0": {
+  "Walk 1 m/s": {
+   "first": "ankle_pitch",
+   "share": 0.586,
+   "second": "hip_pitch",
+   "second_share": 0.374
+  },
+  "Dance 102": {
+   "first": "ankle_pitch",
+   "share": 0.948,
+   "second": "waist_pitch",
+   "second_share": 0.487
+  },
+  "Gangnam Style": {
+   "first": "ankle_pitch",
+   "share": 1.524,
+   "second": "waist_roll",
+   "second_share": 0.946
+  }
+ },
+ "g1_29dof_mode_11": {
+  "Walk 1 m/s": {
+   "first": "ankle_pitch",
+   "share": 0.586,
+   "second": "waist_roll",
+   "second_share": 0.369
+  },
+  "Dance 102": {
+   "first": "ankle_pitch",
+   "share": 0.948,
+   "second": "waist_pitch",
+   "second_share": 0.487
+  },
+  "Gangnam Style": {
+   "first": "ankle_pitch",
+   "share": 1.524,
+   "second": "waist_roll",
+   "second_share": 0.946
+  }
+ },
+ "g1_29dof_mode_13": {
+  "Walk 1 m/s": {
+   "first": "ankle_pitch",
+   "share": 0.586,
+   "second": "hip_pitch",
+   "second_share": 0.374
+  },
+  "Dance 102": {
+   "first": "ankle_pitch",
+   "share": 0.948,
+   "second": "waist_pitch",
+   "second_share": 0.487
+  },
+  "Gangnam Style": {
+   "first": "ankle_pitch",
+   "share": 1.524,
+   "second": "waist_roll",
+   "second_share": 0.946
+  }
+ },
+ "g1_29dof_mode_15": {
+  "Walk 1 m/s": {
+   "first": "ankle_pitch",
+   "share": 0.586,
+   "second": "waist_roll",
+   "second_share": 0.369
+  },
+  "Dance 102": {
+   "first": "ankle_pitch",
+   "share": 0.948,
+   "second": "waist_pitch",
+   "second_share": 0.487
+  },
+  "Gangnam Style": {
+   "first": "ankle_pitch",
+   "share": 1.524,
+   "second": "waist_roll",
+   "second_share": 0.946
+  }
+ },
+ "g1_29dof_mode_18": {
+  "Walk 1 m/s": {
+   "first": "ankle_pitch",
+   "share": 0.586,
+   "second": "hip_yaw",
+   "second_share": 0.27
+  },
+  "Dance 102": {
+   "first": "ankle_pitch",
+   "share": 0.948,
+   "second": "shoulder_pitch",
+   "second_share": 0.397
+  },
+  "Gangnam Style": {
+   "first": "ankle_pitch",
+   "share": 1.524,
+   "second": "shoulder_pitch",
+   "second_share": 0.654
+  }
+ },
+ "g1_pl": {
+  "Walk 1 m/s": {
+   "first": "ankle_pitch",
+   "share": 0.334,
+   "second": "hip_yaw",
+   "second_share": 0.309
+  },
+  "Dance 102": {
+   "first": "ankle_pitch",
+   "share": 0.539,
+   "second": "knee",
+   "second_share": 0.323
+  },
+  "Gangnam Style": {
+   "first": "ankle_pitch",
+   "share": 0.867,
+   "second": "knee",
+   "second_share": 0.497
+  }
+ }
+}
