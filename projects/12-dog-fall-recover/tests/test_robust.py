@@ -59,3 +59,14 @@ def test_a_dog_on_the_floor_gets_up_through_the_links_gate(arena):
     run = arena.run(score.contestant("slow"), w, 12.0)
     assert run.down and run.seconds is not None
     assert np.degrees(np.abs(np.diff(run.sent, axis=0))).max() <= client.RECOVERY.step_deg + 1e-6
+
+
+def test_the_filter_copy_follows_a_tumble_on_the_gyro_alone(arena, monkeypatch):
+    """With no pull towards the accelerometer, only the turn rates move the estimate: if their
+    frame or sign were wrong, it would lose the dog as it rolls over."""
+    monkeypatch.setattr(arena_module, "TILT_TAU", 1e9)
+    w = dataclasses.replace(world.draw("4.0", 0, "tune"), estimate=True)
+    run = arena.run(score.contestant("balance"), w, 3.0)
+    true = -arena.data.xmat[arena.base].reshape(3, 3)[2]
+    assert run.toppled and true[2] > 0.5  # upside down
+    assert np.degrees(np.arccos(np.clip(true @ arena.estimate.gravity(), -1, 1))) < 3

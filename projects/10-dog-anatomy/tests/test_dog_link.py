@@ -223,10 +223,11 @@ def test_first_releases_a_lying_dog_and_recovery_does_not(fake):
         wait_for(lambda: abs(fake.angle[12] - 61.0) < 0.01)
 
 
+@pytest.mark.parametrize("rules", [client.RECOVERY, client.WITH_CATCH])
 @pytest.mark.parametrize("fault", ["silent", "shutdown"])
-def test_recovery_still_releases_when_blind_or_shutting_down(fake, fault):
+def test_recovery_still_releases_when_blind_or_shutting_down(fake, fault, rules):
     fake.rpy = LYING
-    with client.Mover(client.SerialPort(fake.path), rules=client.WITH_CATCH) as d:
+    with client.Mover(client.SerialPort(fake.path), rules=rules) as d:
         d.begin()
         wait_for(lambda: all(fake.enabled.values()))
         if fault == "silent":
