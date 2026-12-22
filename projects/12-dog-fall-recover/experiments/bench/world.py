@@ -27,6 +27,14 @@ class Fall(World):
     on_board: bool = False
     lying: tuple = ()  # (quaternion, joint angles) it is dropped with; () = standing
     body_friction: float = 0.5  # everything but the wheels, on the floor
+    # what can still be wrong on the real dog (bench/robust.py). None of it by default.
+    gyro_bias: tuple = (0.0, 0.0, 0.0)  # rad/s left over after the firmware's calibration
+    gyro_dead: float = 0.0  # rad/s: the firmware reports a slower turn as none at all
+    lost: float = 0.0  # share of the messages lost each way, in bursts (arena.LOST_BURST)
+    play: float = 0.0  # rad of free play in each joint's gears, from one side to the other
+    estimate: bool = False  # tilt from the firmware's own filter, not the truth
+    bumps: float = 0.0  # m: the floor's highest bump (0: flat)
+    link: str = ""  # commands pass the dog link's gate: "RECOVERY" or "WITH_CATCH" (rfs10)
 
     @property
     def knocked_at(self) -> float:

@@ -123,9 +123,10 @@ def summary(runs: list[Attempt]) -> dict:
     }  # fmt: skip
 
 
-def score(pool, names, split: str, worlds: int, only=None) -> dict:
+def score(pool, names, split: str, worlds: int, only=None, chosen=None) -> dict:
+    """``chosen``: tests of another module (bench/robust.py), instead of these."""
     board = {}
-    chosen = {k: v for k, v in tests().items() if not only or k in only}
+    chosen = chosen or {k: v for k, v in tests().items() if not only or k in only}
     for name in names:
         t0 = time.time()
         jobs = [(name, draw(n, split)) for draw in chosen.values() for n in range(worlds)]

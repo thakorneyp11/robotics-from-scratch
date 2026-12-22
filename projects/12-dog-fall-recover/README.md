@@ -59,6 +59,38 @@ The last three rows are for dogs dropped on the floor: the middle dog, and in br
 
 The two trained versions differ by two dogs in each count, which is too few to call one of them better at standing up. The difference in calm is clear. The scores of the dropped one are in `results/dropped.json`, and all ten checkpoints on the choosing falls are in `results/pick.json`.
 
+**What the real dog may still add:** five errors the other tests leave out, each on the same 200 dogs and falls as its plain row of the scoreboard, then all five at once (`experiments/bench/robust.py`, `results/robust.json`). The sizes are guesses until the dog is measured, and nothing was tuned on these tests. The last two rows send every command through our connection's safety limits (see below), which are rules, not guesses.
+
+- **turn rate:** the gyro is off by up to 2°/s on each axis, and a turn slower than 2°/s reads as none, as the firmware does after its calibration.
+- **lost messages:** 5 to 20% of the readings and commands are lost, in runs of 60 ms on average.
+- **play in the gears:** 2 to 5° of free play in every joint.
+- **tilt from its own filter:** which way is down comes from the dog's own estimate, a copy of the firmware's filter, instead of the truth. It lags, and it is wrong while the dog is thrown about.
+- **uneven floor:** smooth bumps about 5 cm across and 1 to 2.5 cm high.
+
+| stood, of 200 | balance alone, shoved 2.5 N·s | by hand, dropped | by hand, shoved | trained, dropped | trained, shoved | community policy, dropped |
+|---|---|---|---|---|---|---|
+| nothing different | 101 | 200 | 200 | 200 | 200 | 117 |
+| turn rate | 101 | 200 | 200 | 200 | 200 | 118 |
+| lost messages | 98 | 200 | 200 | 200 | 200 | 115 |
+| play in the gears | 108 | 200 | 200 | 200 | 200 | 125 |
+| tilt from its own filter | **24** | 200 | 200 | 200 | 200 | 104 |
+| uneven floor | 81 | 196 | 200 | 197 | 200 | 118 |
+| all five at once | 35 | 197 | 199 | 197 | 199 | 111 |
+| our connection's recovery limits | 99 | 200 | 200 | 200 | 200 | 101 |
+| the same, with the catch allowed | 99 | 200 | 200 | 200 | 200 | 101 |
+
+"By hand" and "trained" are the two get-ups, with the catch before them when shoved. The catch itself, after the 2.5 N·s shove (the hand-written and the trained program give the same counts):
+
+| with the catch, of 200 | nothing | turn rate | lost messages | play | own filter | uneven floor | all five | recovery limits | with the catch allowed |
+|---|---|---|---|---|---|---|---|---|---|
+| toppled | 47 | 47 | 50 | 31 | 47 | 55 | 45 | 62 | 51 |
+| went down | 73 | 73 | 78 | 60 | 83 | 85 | 91 | 85 | 77 |
+
+- **The get-ups do not care.** Both stand 196 to 200 times in 200 under every error. The bumps cost three or four dogs that were dropped.
+- **The dog's own tilt filter is the one that matters, and only for balancing alone.** After the shove, 24 dogs stand instead of 101. They do not fall more often (94 go down, against 93). The three we looked at end up still on their wheels, leaning 26 to 33° and at rest, a pose the balance controller holds instead of leaving. The full program, with the same filter, stands 200 times. So the first thing to measure on the real dog is what it reports for tilt while it is pushed.
+- **The catch gets worse with most errors.** 73 dogs went down without them, 83 with the dog's own filter, 85 on bumps, 91 with all five. Free play in the gears was the exception: 60.
+- **Our connection's limits cost the get-ups nothing,** and the catch little when its large steps are allowed: 77 went down, against 85 when they are not and 73 with no limits at all.
+
 **Surprise:**
 - **Slow is also surer.** Calm did not cost reliability: the slow motion stands up more often than the fast policy in every test.
 - **Training helped, but only where the dog is unusual.** On ordinary dogs, and with any one thing wrong, the slow motion alone does as well. With everything wrong at once the corrections save 18 more dogs in 200.
@@ -86,7 +118,7 @@ The two trained versions differ by two dogs in each count, which is too few to c
 6. **Catch**, last. Its commands jump by about 98° from one to the next, the get-up's by about 4° (`results/steps.json`).
 7. **The trained get-up**, only if the hand-written one needs correcting.
 
-One thing has to change first: our connection to the dog ([10-dog-anatomy](../10-dog-anatomy)) lets go of every servo past 45° of tilt and refuses commands more than 3° apart. That is right for first tests, but it would block the get-up, the catch, and balancing against hard shoves.
+Our connection to the dog ([10-dog-anatomy](../10-dog-anatomy)) now has three sets of limits. `FIRST`, for the first tests, lets go of every servo past 45° of tilt and refuses commands more than 3° apart. `RECOVERY` allows a lying dog and 5° steps, and cuts a command short instead of refusing it: past the end of a servo's range, or further than one step. `WITH_CATCH` adds the catch's large steps, for at most 0.7 s and at most once every 2 s, and is only used once you allow it. Going silent for 0.15 s, or the dog shutting down, still lets go of every servo in all three, which the tests against the fake dog check. Cutting short is needed: the get-ups ask for hip angles as large as 90°, where the firmware stops at 35° and the simulated hip at 34°. Cut short by these limits, they still stand every time (the table above).
 
 **Expert check:** a get-up is quasi-static if the servos can hold every pose on the way, so a slow open-loop reference is strong, and learning a bounded, low-pass-filtered residual on top of it keeps that smoothness by construction instead of by reward. The catch lowers the centre of mass and widens the support polygon before the tipping point; since the dog never steps, a large lateral impulse still carries it over.
 

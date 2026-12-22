@@ -2,6 +2,7 @@
 
 import struct
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -205,3 +206,79 @@ def test_every_commandable_servo_has_limits_inside_the_firmwares():
     for i, (lo, hi) in limits.items():
         flo, fhi = dog.BY_ID[i].firmware_deg
         assert flo <= lo < hi <= fhi
+
+
+# --- the three sets of limits ------------------------------------------------------------------
+LYING = [90.0, 0.0, 0.0]  # on its side
+
+
+def test_first_releases_a_lying_dog_and_recovery_does_not(fake):
+    fake.rpy = LYING
+    with client.Mover(client.SerialPort(fake.path)) as d:
+        with pytest.raises(client.Stopped, match="tilted 90"):
+            d.begin()
+    with client.Mover(client.SerialPort(fake.path), rules=client.RECOVERY) as d:
+        d.begin()
+        assert d.move({12: 61.0}) == {12: 61.0}  # 3.7 degrees: more than FIRST's step, inside 5
+        wait_for(lambda: abs(fake.angle[12] - 61.0) < 0.01)
+
+
+@pytest.mark.parametrize("fault", ["silent", "shutdown"])
+def test_recovery_still_releases_when_blind_or_shutting_down(fake, fault):
+    fake.rpy = LYING
+    with client.Mover(client.SerialPort(fake.path), rules=client.WITH_CATCH) as d:
+        d.begin()
+        wait_for(lambda: all(fake.enabled.values()))
+        if fault == "silent":
+            fake.stream_blocked = True
+        else:
+            fake.noise = p.SHUTDOWN
+        time.sleep(0.25)
+        with pytest.raises(client.Stopped):
+            d.move({12: 58.0}, fast=True)
+        wait_for(lambda: not any(fake.enabled.values()))
+
+
+def test_recovery_cuts_a_target_short_instead_of_refusing_it(fake):
+    with client.Mover(client.SerialPort(fake.path), rules=client.RECOVERY) as d:
+        d.begin()
+        assert d.move({12: 90.0}) == {12: pytest.approx(57.3 + 5.0)}  # one step at most
+        lo, hi = d.limits[12]
+        while d.target[12] < hi:
+            d.move({12: 1000.0})
+        assert d.target[12] == pytest.approx(hi)
+        wait_for(lambda: abs(fake.goal[12] - hi) < 0.01)
+        with pytest.raises(ValueError, match="not an angle"):
+            d.move({12: float("nan")})
+        with pytest.raises(ValueError, match="not one we command"):
+            d.move({51: 1.0})
+
+
+def test_a_target_outside_the_range_is_walked_back_in_steps(fake):
+    with client.Mover(client.SerialPort(fake.path), rules=client.RECOVERY) as d:
+        d.begin()
+        lo, hi = d.limits[12]
+        d.target[12] = hi + 12.0  # where begin() found a servo pushed past the range
+        sent_now = d.move({12: hi + 12.0})[12]
+        assert sent_now == pytest.approx(hi + 7.0)  # back towards the range by one step, no jump
+
+
+def test_large_steps_only_with_catch_and_only_inside_one_window(fake):
+    big = {12: 57.3 - 60.0}
+    with client.Mover(client.SerialPort(fake.path)) as d:  # FIRST
+        d.begin()
+        with pytest.raises(ValueError, match="more than one step"):
+            d.move(big, fast=True)
+    with client.Mover(client.SerialPort(fake.path), rules=client.RECOVERY) as d:
+        d.begin()
+        assert d.move(big, fast=True) == {12: pytest.approx(57.3 - 5.0)}
+    rules = replace(client.WITH_CATCH, fast_s=0.3, fast_gap_s=1.0)
+    with client.Mover(client.SerialPort(fake.path), rules=rules) as d:
+        d.begin()
+        assert d.move(big, fast=True) == big  # the window opens
+        assert d.move({12: 57.3}, fast=True) == {12: 57.3}  # and stays open for fast_s
+        assert d.move(big) == {12: pytest.approx(57.3 - 5.0)}  # an ordinary move stays ordinary
+        time.sleep(0.35)
+        assert d.move(big, fast=True) == {12: pytest.approx(52.3 - 5.0)}  # closed, too soon
+        time.sleep(0.7)
+        assert d.move(big, fast=True) == big  # a new window, fast_gap_s after the first
