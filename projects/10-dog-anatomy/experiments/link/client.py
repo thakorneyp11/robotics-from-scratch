@@ -20,6 +20,18 @@ The rules, and the line of Luwu's document or firmware behind each:
    tilt, releases every servo. Nothing else is sent until a new ``begin``.
 5. Leaving the ``with`` block, for any reason, releases every servo.
 
+How strict rules 3 and 4 are is one ``Limits``, and there are three sets of them:
+
+    FIRST       the first tests: 3 degree steps, released past 45 degrees of tilt, and a target
+                outside the rules is refused.
+    RECOVERY    getting up (12-dog-fall-recover): no tilt cut, since a lying dog is the point; 5
+                degree steps, enough for the get-up's 4; a target outside the rules is cut short
+                to the nearest one allowed instead of stopping the program halfway up.
+    WITH_CATCH  RECOVERY, plus the catch's large steps inside one short window, asked for with
+                ``move(..., fast=True)``. Only when the owner has said so.
+
+Rules 1, 2 and 5, and a stop when blind or when the dog shuts down, hold in all three.
+
 Nothing here has been run against the real dog yet: the tests run it against fake_dog.py.
 """
 
@@ -27,6 +39,7 @@ import os
 import select
 import time
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -148,15 +161,59 @@ class Watcher:
         return float(np.degrees(np.arccos(np.clip(np.cos(roll) * np.cos(pitch), -1, 1))))
 
 
-class Mover(Watcher):
-    """Joint control behind the rules above. Use as ``with Mover(port) as d: d.begin()``."""
+@dataclass(frozen=True)
+class Limits:
+    """How far the Mover lets a program go (rules 3 and 4)."""
 
-    def __init__(self, port, clock=time.monotonic, *, speed: int = 20, step_deg: float = 3.0,
-                 margin_deg: float = 3.0, stale_s: float = 0.15, tilt_deg: float = 45.0,
+    step_deg: float = 3.0  # largest change of one target from the last
+    tilt_deg: float | None = 45.0  # more tilt than this releases every servo; None: no tilt cut
+    clip: bool = (
+        False  # a target the rules forbid: refuse it, or cut it short to the nearest allowed
+    )
+    fast_deg: float = 0.0  # largest step inside a fast window (the catch); 0: no fast windows
+    fast_s: float = 0.7  # how long a fast window stays open (12's catch lasts 0.63 s)
+    fast_gap_s: float = 2.0  # least time from the start of one fast window to the next
+
+
+FIRST = Limits()
+RECOVERY = Limits(step_deg=5.0, tilt_deg=None, clip=True)
+WITH_CATCH = replace(RECOVERY, fast_deg=150.0)  # the catch's largest step in 12 was 141 degrees
+MARGIN_DEG = 3.0  # kept clear of each end of a servo's range
+
+
+class Window:
+    """The fast window of a set of Limits, on any clock (the Mover's, or a simulator's)."""
+
+    def __init__(self, rules: Limits):
+        self.rules, self.opened = rules, -np.inf
+
+    def step(self, now: float, fast: bool) -> float:
+        """The largest step allowed at ``now``, opening a window if one is asked for and allowed."""
+        r = self.rules
+        if fast and r.fast_deg > 0:
+            if now - self.opened >= r.fast_gap_s:
+                self.opened = now
+            if now - self.opened < r.fast_s:
+                return r.fast_deg
+        return r.step_deg
+
+
+def cut_short(target, last, lo, hi, step):
+    """What ``clip`` sends: into the range first, then at most one step from the last target.
+    Numbers or arrays, in any one unit."""
+    return np.clip(np.clip(target, lo, hi), np.subtract(last, step), np.add(last, step))
+
+
+class Mover(Watcher):
+    """Joint control behind the rules above. Use as ``with Mover(port) as d: d.begin()``.
+    ``rules``: FIRST, RECOVERY or WITH_CATCH (or ``replace`` one of them)."""
+
+    def __init__(self, port, clock=time.monotonic, *, rules: Limits = FIRST, speed: int = 20,
+                 margin_deg: float = MARGIN_DEG, stale_s: float = 0.15,
                  limits: dict[int, tuple[float, float]] | None = None):  # fmt: skip
         super().__init__(port, clock)
-        self.speed, self.step_deg = speed, step_deg
-        self.stale_s, self.max_tilt = stale_s, tilt_deg
+        self.rules, self.speed, self.stale_s = rules, speed, stale_s
+        self.window = Window(rules)
         self.limits = {
             i: (lo + margin_deg, hi - margin_deg)
             for i, (lo, hi) in (limits or safe_limits()).items()
@@ -178,25 +235,36 @@ class Mover(Watcher):
         self.target = dict(measured)
         return measured
 
-    def move(self, degrees: dict[int, float]) -> None:
-        """New targets for some servos; the others keep theirs."""
+    def move(self, degrees: dict[int, float], fast: bool = False) -> dict[int, float]:
+        """New targets for some servos; the others keep theirs. Returns what was sent, which with
+        ``clip`` may be short of what was asked. ``fast``: inside a fast window if the rules have
+        one and the last window opened at least ``fast_gap_s`` ago; otherwise an ordinary step."""
         if self.target is None:
             raise Stopped("not in joint control: call begin() first")
         self.poll()
         self._check()
+        step = self.window.step(self.clock(), fast)
+        out = {}
         for i, deg in degrees.items():
             if i not in self.limits:
                 raise ValueError(f"servo {i} is not one we command")
+            if not np.isfinite(deg):
+                raise ValueError(f"servo {i}: {deg} is not an angle")
             lo, hi = self.limits[i]
-            if not lo <= deg <= hi:
+            last = self.target[i]
+            if self.rules.clip:  # into the range, then at most one step from the last target
+                deg = float(cut_short(deg, last, lo, hi, step))
+            elif not lo <= deg <= hi:
                 raise ValueError(f"servo {i}: {deg:.1f} deg is outside {lo:.0f}..{hi:.0f}")
-            if abs(deg - self.target[i]) > self.step_deg + 1e-6:
+            elif abs(deg - last) > step + 1e-6:
                 raise ValueError(
-                    f"servo {i}: {deg:.1f} deg is {abs(deg - self.target[i]):.1f} from the last "
-                    f"target, more than one step ({self.step_deg})"
+                    f"servo {i}: {deg:.1f} deg is {abs(deg - last):.1f} from the last "
+                    f"target, more than one step ({step})"
                 )
-        self.port.write(p.write_joints(degrees))
-        self.target.update(degrees)
+            out[i] = deg
+        self.port.write(p.write_joints(out))
+        self.target.update(out)
+        return out
 
     def release(self) -> None:
         """Every servo limp. Sent three times, because writes get no acknowledgement."""
@@ -210,7 +278,9 @@ class Mover(Watcher):
             why = "the dog says it is shutting down"
         elif self.latest is None or self.age > self.stale_s:
             why = f"no measurement for {self.age:.2f} s"
-        elif (tilt := self.tilt_deg(self.latest)) > self.max_tilt:
+        elif self.rules.tilt_deg is not None and (
+            (tilt := self.tilt_deg(self.latest)) > self.rules.tilt_deg
+        ):
             why = f"tilted {tilt:.0f} degrees"
         if why:
             self.release()

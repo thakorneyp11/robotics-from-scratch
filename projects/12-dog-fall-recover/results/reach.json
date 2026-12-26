@@ -1,0 +1,82 @@
+{
+ "worlds": 200,
+ "unit": "degrees past the firmware's range",
+ "scores": {
+  "recover": {
+   "dropped": {
+    "hip": {
+     "largest": 49.9,
+     "worlds_past": 160
+    },
+    "thigh": {
+     "largest": 15.3,
+     "worlds_past": 178
+    },
+    "calf": {
+     "largest": 0.2,
+     "worlds_past": 1
+    },
+    "arm": {
+     "largest": 0.0,
+     "worlds_past": 0
+    }
+   },
+   "shoved 2.5 N\u00b7s": {
+    "hip": {
+     "largest": 49.9,
+     "worlds_past": 117
+    },
+    "thigh": {
+     "largest": 15.3,
+     "worlds_past": 43
+    },
+    "calf": {
+     "largest": 20.0,
+     "worlds_past": 118
+    },
+    "arm": {
+     "largest": 0.0,
+     "worlds_past": 0
+    }
+   }
+  },
+  "policy": {
+   "dropped": {
+    "hip": {
+     "largest": 55.0,
+     "worlds_past": 160
+    },
+    "thigh": {
+     "largest": 13.0,
+     "worlds_past": 200
+    },
+    "calf": {
+     "largest": 8.6,
+     "worlds_past": 160
+    },
+    "arm": {
+     "largest": 0.0,
+     "worlds_past": 0
+    }
+   },
+   "shoved 2.5 N\u00b7s": {
+    "hip": {
+     "largest": 55.0,
+     "worlds_past": 117
+    },
+    "thigh": {
+     "largest": 13.2,
+     "worlds_past": 125
+    },
+    "calf": {
+     "largest": 20.0,
+     "worlds_past": 118
+    },
+    "arm": {
+     "largest": 0.0,
+     "worlds_past": 0
+    }
+   }
+  }
+ }
+}
